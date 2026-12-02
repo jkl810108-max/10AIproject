@@ -6,6 +6,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listJudgements } from './judgements.ts';
+import { SCOPE_OPTIONS, comparePeople, conditionsFromRules, getPresets, savePreset, searchPeople } from './search.ts';
+import type { SearchParams } from './search.ts';
+import { DEFAULT_SEARCH_SCOPES } from './lib/match.ts';
+import { JOBS } from './lib/jobs.ts';
 import { METRIC_LABEL, buildReport, renderMailDraft, renderManagerHtml } from './report.ts';
 import type { ChannelMetric } from './settings.ts';
 import { defaultCtx, getStatus, runClear, runImport, runImportInbox } from './actions.ts';
@@ -114,6 +118,16 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       if (req.method === 'GET' && url.pathname === '/api/resumes') return send(res, 200, listResumes(db));
       if (req.method === 'GET' && url.pathname === '/api/judgements') return send(res, 200, listJudgements(db));
+      if (req.method === 'GET' && url.pathname === '/api/search-presets') return send(res, 200, { presets: getPresets(db), scopes: SCOPE_OPTIONS, defaultScopes: DEFAULT_SEARCH_SCOPES, jobs: JOBS.map((j) => ({ code: j.code, title: j.title })) });
+      if (req.method === 'GET' && url.pathname === '/api/search-fill') return send(res, 200, { conditions: conditionsFromRules(url.searchParams.get('job') ?? '') });
+      if (req.method === 'POST' && (url.pathname === '/api/search' || url.pathname === '/api/compare' || url.pathname === '/api/search-presets')) {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        if (url.pathname === '/api/search') return send(res, 200, searchPeople(db, body as unknown as SearchParams));
+        if (url.pathname === '/api/compare') { const r = comparePeople(db, Array.isArray(body.keys) ? (body.keys as unknown[]).map(String) : [], String(body.conditions ?? '')); return send(res, r.ok ? 200 : 400, r); }
+        const r = savePreset(db, String(body.jobCode ?? ''), String(body.conditions ?? ''), Array.isArray(body.scopes) ? (body.scopes as unknown[]).map(String) : []);
+        return send(res, r.ok ? 200 : 400, r);
+      }
       if (req.method === 'GET' && url.pathname === '/api/dups') return send(res, 200, { suggestions: suggestions(db), ...listDecisions(db), fixLog: correctionLog(db) });
       if (req.method === 'GET' && url.pathname === '/api/fix') return send(res, 200, listFixTargets(db, url.searchParams.get('q') ?? ''));
       if (req.method === 'POST' && (url.pathname === '/api/dup-action' || url.pathname === '/api/fix')) {
@@ -198,7 +212,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6p
 h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable th,#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
 </style></head><body>
 <h1>履歷篩選系統（本機）</h1>
-<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button></div>
+<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">搜尋與比較</button></div>
 <div id="p1" class="page">
 <fieldset class="ops"><legend>匯入資料</legend>
 <div id="status" class="msg"></div>
@@ -247,9 +261,11 @@ h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;over
 <div id="p4" class="page" hidden></div>
 <div id="p5" class="page" hidden></div>
 <div id="p6" class="page" hidden></div>
+<div id="p7" class="page" hidden></div>
 <script src="/web/judge.js"></script>
 <script src="/web/report.js"></script>
 <script src="/web/dupes.js"></script>
+<script src="/web/search.js"></script>
 <script>
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};
