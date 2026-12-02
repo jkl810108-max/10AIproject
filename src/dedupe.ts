@@ -1,0 +1,122 @@
+// 去重：同一職缺、聯絡方式（電話或 Email）相同 → 合併為一位候選人，但每次投遞都保留。
+// 姓名相同但聯絡方式不同 → 不合併，只提示。不同職缺 → 分開看（但標示同一人亦投其他職缺）。
+// 規則為暫定版（Q19–Q21 待確認），邏輯集中在此檔，日後調整只改這裡。
+import type { IngestResult } from './ingest.ts';
+import type { Submission } from './types.ts';
+import { fullTimeMonths, overlaps } from './lib/exp.ts';
+import { normEmail, normPhone } from './lib/text.ts';
+
+export interface SubEntry {
+  id: number; // 在 submissions 陣列中的序號
+  file: string;
+  sub: Submission;
+  phone: string;
+  email: string;
+}
+
+export interface Candidate {
+  key: string;
+  jobCode: string;
+  primary: SubEntry; // 代表資料（經歷最完整者，同則取最新）
+  members: SubEntry[];
+  channels: string[];
+  firstReceivedAt: string;
+  lastReceivedAt: string;
+  fullTimeMonths: number;
+  fullTimeUnknownCount: number;
+  otherExperienceNotes: string[];
+  warnings: string[];
+  otherJobs: string[];
+  sameNameHints: string[];
+}
+
+class UF {
+  p: number[];
+  constructor(n: number) { this.p = Array.from({ length: n }, (_v, i) => i); }
+  find(x: number): number { return this.p[x] === x ? x : (this.p[x] = this.find(this.p[x])); }
+  union(a: number, b: number): void { this.p[this.find(a)] = this.find(b); }
+}
+
+function clusterBy(entries: SubEntry[]): Map<number, SubEntry[]> {
+  const uf = new UF(entries.length);
+  const seen = new Map<string, number>();
+  entries.forEach((e, i) => {
+    for (const k of [e.phone.length >= 9 ? `p:${e.phone}` : '', e.email ? `e:${e.email}` : '']) {
+      if (!k) continue;
+      const j = seen.get(k);
+      if (j === undefined) seen.set(k, i);
+      else uf.union(i, j);
+    }
+  });
+  const out = new Map<number, SubEntry[]>();
+  entries.forEach((e, i) => {
+    const r = uf.find(i);
+    out.set(r, [...(out.get(r) ?? []), e]);
+  });
+  return out;
+}
+
+export function monthsText(m: number): string {
+  const y = Math.floor(m / 12);
+  const r = m % 12;
+  return `${y ? `${y}年` : ''}${r || !y ? `${r}個月` : ''}`;
+}
+
+function expNote(e: Submission['experiences'][number]): string {
+  const period = e.start ? `${e.start.replace('-', '/')}～${e.ongoing ? '仍在職' : (e.end ?? '').replace('-', '/') || '?'}` : '期間不明';
+  return `[${e.employmentType}] ${e.company} ${e.title}（${period}${e.months !== null ? `，${e.months}個月` : ''}）`;
+}
+
+export function dedupe(results: IngestResult[]): { entries: SubEntry[]; candidates: Candidate[] } {
+  const entries: SubEntry[] = [];
+  for (const r of results) {
+    if (r.kind !== 'resume' || !r.submission) continue;
+    entries.push({ id: entries.length, file: r.file, sub: r.submission, phone: normPhone(r.submission.phone), email: normEmail(r.submission.email) });
+  }
+
+  // 全域「同一人」：跨職缺只用於提示
+  const personOf = new Map<number, number>();
+  const personCl = clusterBy(entries);
+  for (const [root, list] of personCl) for (const e of list) personOf.set(e.id, root);
+
+  const candidates: Candidate[] = [];
+  const jobs = [...new Set(entries.map((e) => e.sub.jobCode ?? '未對應'))];
+  for (const job of jobs) {
+    const inJob = entries.filter((e) => (e.sub.jobCode ?? '未對應') === job);
+    for (const list of clusterBy(inJob).values()) {
+      const sorted = [...list].sort((a, b) => a.sub.receivedAt.localeCompare(b.sub.receivedAt));
+      const primary = [...list].sort(
+        (a, b) => b.sub.experiences.length - a.sub.experiences.length || b.sub.receivedAt.localeCompare(a.sub.receivedAt),
+      )[0];
+      const ident = [...list.map((e) => e.phone).filter((p) => p.length >= 9)].sort()[0] ?? [...list.map((e) => e.email).filter(Boolean)].sort()[0] ?? `file:${list[0].file}`;
+      const ft = fullTimeMonths(primary.sub.experiences);
+      const warnings = [...new Set(list.flatMap((e) => e.sub.warnings))];
+      if (overlaps(primary.sub.experiences.filter((e) => e.employmentType === '正職'))) warnings.push('正職經歷期間有重疊，年資加總可能偏高（規則 Q10 待確認）');
+      if (ft.unknownCount) warnings.push(`有 ${ft.unknownCount} 段正職經歷月數不明（僅年份），未計入年資加總`);
+      const claimed = primary.sub.claimedYears;
+      candidates.push({
+        key: `${job}:${ident}`, jobCode: job, primary, members: sorted,
+        channels: [...new Set(sorted.map((e) => e.sub.channel))],
+        firstReceivedAt: sorted[0].sub.receivedAt, lastReceivedAt: sorted[sorted.length - 1].sub.receivedAt,
+        fullTimeMonths: ft.months ?? 0, fullTimeUnknownCount: ft.unknownCount,
+        otherExperienceNotes: primary.sub.experiences.filter((e) => e.employmentType !== '正職').map(expNote),
+        warnings: claimed ? [...warnings, `平台自填總年資「${claimed}」僅供對照，未用於計算`] : warnings,
+        otherJobs: [], sameNameHints: [],
+      });
+    }
+  }
+
+  // 提示：同一人亦投其他職缺；同名但聯絡方式不同
+  for (const c of candidates) {
+    const pid = personOf.get(c.primary.id);
+    c.otherJobs = [...new Set(entries.filter((e) => personOf.get(e.id) === pid && (e.sub.jobCode ?? '未對應') !== c.jobCode).map((e) => e.sub.jobCode ?? '未對應'))];
+    const names = new Set(c.members.map((m) => m.sub.name));
+    c.sameNameHints = [...new Set(
+      entries
+        .filter((e) => names.has(e.sub.name) && personOf.get(e.id) !== pid)
+        .map((e) => `${e.sub.jobCode ?? '未對應'} 同名「${e.sub.name}」但電話與 Email 皆不同，視為不同人（未合併）`),
+    )];
+  }
+  candidates.sort((a, b) => a.jobCode.localeCompare(b.jobCode) || a.firstReceivedAt.localeCompare(b.firstReceivedAt));
+  return { entries, candidates };
+}

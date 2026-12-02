@@ -1,0 +1,12 @@
+{
+  "_說明": "職缺基本資料，逐字取自 職缺說明_202610.docx。mustHave / niceToHave 由招募專員填寫（目前留空，待 A1–A3 確認）；系統在規則為空時不評分。",
+  "jobs": [
+    { "code": "J01", "title": "Java 後端工程師", "type": "全職", "keywords": ["Java後端", "Java 後端"], "salary": { "unit": "月薪", "min": 55000, "max": 80000 }, "location": "臺北市內湖區", "mustHave": [], "niceToHave": [] },
+    { "code": "J02", "title": "前端工程師", "type": "全職", "keywords": ["前端工程師"], "salary": { "unit": "月薪", "min": 45000, "max": 65000 }, "location": "臺北市內湖區", "mustHave": [], "niceToHave": [] },
+    { "code": "J03", "title": "系統分析師（SA）", "type": "全職", "keywords": ["系統分析師"], "salary": { "unit": "月薪", "min": 55000, "max": 75000 }, "location": "臺北市內湖區", "mustHave": [], "niceToHave": [] },
+    { "code": "J04", "title": "客服系統導入顧問", "type": "全職", "keywords": ["導入顧問"], "salary": { "unit": "月薪", "min": 40000, "max": 50000 }, "location": "臺北市內湖區（需出差）", "mustHave": [], "niceToHave": [] },
+    { "code": "J05", "title": "兼職客服專員", "type": "兼職", "keywords": ["兼職-客服專員", "兼職客服"], "salary": { "unit": "時薪", "min": 200, "max": 220 }, "location": "臺北市內湖區（近捷運內湖站）", "mustHave": [], "niceToHave": [] },
+    { "code": "J06", "title": "業務專員", "type": "全職", "keywords": ["業務專員"], "salary": { "unit": "底薪", "min": 35000, "max": 40000 }, "location": "臺北市內湖區（需外勤）", "mustHave": [], "niceToHave": [] },
+    { "code": "J07", "title": "行政專員", "type": "全職", "keywords": ["行政專員"], "salary": { "unit": "月薪", "min": 33000, "max": 38000 }, "location": "臺北市內湖區", "mustHave": [], "niceToHave": [] }
+  ]
+}

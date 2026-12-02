@@ -1,0 +1,21 @@
+{
+  "name": "resume-screening",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 履歷篩選與職缺媒合（本機版，個資不外送）",
+  "scripts": {
+    "import": "node src/cli.ts import",
+    "export": "node src/cli.ts export",
+    "check": "tsc --noEmit",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

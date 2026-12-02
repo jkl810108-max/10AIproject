@@ -1,0 +1,119 @@
+// SQLite（Node 內建 node:sqlite）。機器產生的表每次匯入重建；人工表（manual_review）永不被重建或覆蓋。
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { Candidate, SubEntry } from './dedupe.ts';
+import type { IngestResult } from './ingest.ts';
+
+const MACHINE_TABLES = ['evaluations', 'experiences', 'submissions', 'candidates', 'notices', 'emails'];
+
+export function openDb(path: string): DatabaseSync {
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec('PRAGMA foreign_keys = ON');
+  // 人工作業表：專員的決定與備註。以候選人穩定 key 對應，重跑匯入不會被洗掉。
+  db.exec(`CREATE TABLE IF NOT EXISTS manual_review (
+    candidate_key TEXT PRIMARY KEY,
+    decision TEXT CHECK (decision IN ('進面試','備取','不適合') OR decision IS NULL),
+    reason TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    replied_at TEXT,
+    updated_at TEXT NOT NULL
+  )`);
+  // 只增不改的歷史紀錄：每次覆核異動都留一筆，專員的決定與理由不會因覆寫而遺失。
+  db.exec(`CREATE TABLE IF NOT EXISTS review_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_key TEXT NOT NULL,
+    decision TEXT, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', replied_at TEXT,
+    logged_at TEXT NOT NULL
+  )`);
+  return db;
+}
+
+export function rebuildMachineTables(db: DatabaseSync): void {
+  for (const t of MACHINE_TABLES) db.exec(`DROP TABLE IF EXISTS ${t}`);
+  db.exec(`
+    CREATE TABLE emails (
+      file TEXT PRIMARY KEY, sha256 TEXT NOT NULL, subject TEXT, from_addr TEXT, mail_date TEXT, kind TEXT NOT NULL
+    );
+    CREATE TABLE candidates (
+      candidate_key TEXT PRIMARY KEY, job_code TEXT NOT NULL, name TEXT, phone TEXT, email TEXT, residence TEXT,
+      channels TEXT, submission_count INTEGER, first_received_at TEXT, last_received_at TEXT,
+      fulltime_months INTEGER, fulltime_unknown_count INTEGER, other_experience_notes TEXT,
+      warnings TEXT, other_jobs TEXT, same_name_hints TEXT, security_flags TEXT, primary_submission_id INTEGER
+    );
+    CREATE TABLE submissions (
+      id INTEGER PRIMARY KEY, file TEXT NOT NULL REFERENCES emails(file), candidate_key TEXT NOT NULL REFERENCES candidates(candidate_key),
+      channel TEXT, job_code TEXT, job_title_raw TEXT, received_at TEXT, received_at_source TEXT, mail_date TEXT, forwarded_by TEXT,
+      name TEXT, phone TEXT, email TEXT, residence TEXT, desired_salary TEXT, available_date TEXT, desired_location TEXT,
+      employment_status TEXT, education TEXT, skills TEXT, certs TEXT, languages TEXT, driver_license TEXT,
+      self_intro TEXT, autobiography TEXT /* 受限欄位：不匯出 */, screening_answer TEXT, claimed_years TEXT,
+      portfolio_urls TEXT, sensitive_removed TEXT, warnings TEXT, security_flags TEXT, free_text_experience TEXT
+    );
+    CREATE TABLE experiences (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, submission_id INTEGER NOT NULL REFERENCES submissions(id),
+      company TEXT, title TEXT, start TEXT, end TEXT, ongoing INTEGER, precision TEXT, declared_type TEXT,
+      employment_type TEXT, type_basis TEXT, months_stated INTEGER, months_computed INTEGER, months INTEGER,
+      industry TEXT, duties TEXT, evidence TEXT, notes TEXT
+    );
+    CREATE TABLE evaluations (
+      candidate_key TEXT NOT NULL, job_code TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('applied','recommended')),
+      status TEXT NOT NULL, rank INTEGER, rank_reason TEXT, detail TEXT, rules_version INTEGER,
+      PRIMARY KEY (candidate_key, job_code)
+    );
+    CREATE TABLE notices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT NOT NULL REFERENCES emails(file), type TEXT, summary TEXT,
+      sender_name TEXT, sender_email TEXT, related_candidate_key TEXT
+    );
+  `);
+}
+
+const j = (v: unknown): string => JSON.stringify(v);
+
+export function writeAll(db: DatabaseSync, results: IngestResult[], entries: SubEntry[], candidates: Candidate[]): void {
+  rebuildMachineTables(db);
+  db.exec('BEGIN');
+  try {
+    const insEmail = db.prepare('INSERT INTO emails VALUES (?,?,?,?,?,?)');
+    for (const r of results) insEmail.run(r.file, r.sha256, r.subject, r.fromAddr, r.mailDate, r.kind);
+
+    const keyOf = new Map<number, string>();
+    const insCand = db.prepare('INSERT INTO candidates VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    for (const c of candidates) {
+      for (const m of c.members) keyOf.set(m.id, c.key);
+      const p = c.primary.sub;
+      insCand.run(
+        c.key, c.jobCode, p.name, p.phone, p.email, p.residence, j(c.channels), c.members.length, c.firstReceivedAt, c.lastReceivedAt,
+        c.fullTimeMonths, c.fullTimeUnknownCount, j(c.otherExperienceNotes), j(c.warnings), j(c.otherJobs), j(c.sameNameHints),
+        j([...new Set(c.members.flatMap((m) => m.sub.securityFlags))]), c.primary.id,
+      );
+    }
+
+    const insSub = db.prepare(`INSERT INTO submissions VALUES (${new Array(32).fill('?').join(',')})`);
+    const insExp = db.prepare('INSERT INTO experiences (submission_id,company,title,start,end,ongoing,precision,declared_type,employment_type,type_basis,months_stated,months_computed,months,industry,duties,evidence,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    for (const e of entries) {
+      const s = e.sub;
+      insSub.run(
+        e.id, e.file, keyOf.get(e.id) as string, s.channel, s.jobCode, s.jobTitleRaw, s.receivedAt, s.receivedAtSource, s.mailDate, s.forwardedBy,
+        s.name, s.phone, s.email, s.residence, s.desiredSalary, s.availableDate, s.desiredLocation, s.employmentStatus, j(s.education),
+        s.skills, s.certs, s.languages, s.driverLicense, s.selfIntro, s.autobiography, s.screeningAnswer, s.claimedYears,
+        j(s.portfolioUrls), j(s.sensitiveRemoved), j(s.warnings), j(s.securityFlags), s.freeTextExperience,
+      );
+      for (const x of s.experiences)
+        insExp.run(e.id, x.company, x.title, x.start, x.end, x.ongoing ? 1 : 0, x.precision, x.declaredType, x.employmentType, x.typeBasis,
+          x.monthsStated, x.monthsComputed, x.months, x.industry, x.duties, x.evidence, j(x.notes));
+    }
+
+    // 非履歷通知；詢問信嘗試對應到已有候選人（以 Email 比對）
+    const insNotice = db.prepare('INSERT INTO notices (file,type,summary,sender_name,sender_email,related_candidate_key) VALUES (?,?,?,?,?,?)');
+    for (const r of results) {
+      if (!r.notice) continue;
+      const hit = candidates.find((c) => c.members.some((m) => m.email && m.email === r.notice?.senderEmail.toLowerCase()));
+      insNotice.run(r.file, r.notice.type, r.notice.summary + (hit ? `（對應已收履歷：${hit.primary.sub.name}／${hit.jobCode}，投遞 ${hit.lastReceivedAt.slice(0, 16).replace('T', ' ')}）` : ''), r.notice.senderName, r.notice.senderEmail, hit?.key ?? null);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}

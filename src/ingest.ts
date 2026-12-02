@@ -1,0 +1,161 @@
+// 單封信 → 分類（履歷／非履歷）→ 各管道解析 → 轉寄還原 → 統一格式
+import { readFileSync } from 'node:fs';
+import type { EmailKind, Submission } from './types.ts';
+import { parseEml } from './lib/mime.ts';
+import type { ParsedMail } from './lib/mime.ts';
+import { dateToIsoTaipei, docxToText, htmlToLines, isoTaipei } from './lib/text.ts';
+import { matchJob } from './lib/jobs.ts';
+import { parseA, parseB } from './parsers/jobbank.ts';
+import { parseC, parseD } from './parsers/platforms.ts';
+import { parseReferralDocx, parseSelfPitch } from './parsers/freetext.ts';
+import { scanInjection } from './parsers/common.ts';
+
+export interface Notice {
+  type: EmailKind;
+  summary: string;
+  senderName: string;
+  senderEmail: string;
+}
+
+export interface IngestResult {
+  file: string;
+  sha256: string;
+  subject: string;
+  fromAddr: string;
+  mailDate: string | null;
+  kind: EmailKind;
+  submission?: Submission;
+  notice?: Notice;
+}
+
+const COMPANY_DOMAIN = '@company.example.com';
+const CHANNEL_BY_DOMAIN: Array<[RegExp, 'A' | 'B' | 'C' | 'D']> = [
+  [/@bank-a\./, 'A'], [/@bank-b\./, 'B'], [/@parttime-c\./, 'C'], [/@talent-d\./, 'D'],
+];
+
+interface Forward {
+  origAddr: string;
+  origDate: string | null;
+  origDateRaw: string;
+}
+
+/** 同事轉寄信：還原原寄件者與原投遞時間（不是轉寄時間）。 */
+function unwrapForward(mail: ParsedMail, lines: string[]): Forward | null {
+  if (!mail.fromAddr.endsWith(COMPANY_DOMAIN)) return null;
+  if (!/^(轉寄|FW|FWD)\s*[:：]/i.test(mail.subject.trim())) return null;
+  const text = lines.join('\n');
+  const from = /寄件者[:：]\s*.*?<([^>]+)>/.exec(text);
+  const d = /寄件日期[:：]\s*(\d{4})年(\d{1,2})月(\d{1,2})日\s*(上午|下午)?\s*(\d{1,2}):(\d{2})/.exec(text);
+  let origDate: string | null = null;
+  if (d) {
+    let h = +d[5];
+    if (d[4] === '下午' && h < 12) h += 12;
+    if (d[4] === '上午' && h === 12) h = 0;
+    origDate = isoTaipei(+d[1], +d[2], +d[3], h, +d[6]);
+  }
+  return { origAddr: (from?.[1] ?? '').toLowerCase(), origDate, origDateRaw: d?.[0] ?? '' };
+}
+
+function dayOf(iso: string): string {
+  return iso.slice(0, 10);
+}
+
+export function ingestFile(path: string): IngestResult {
+  const mail = parseEml(readFileSync(path));
+  const file = path.replace(/^.*[\\/]/, '');
+  const html = mail.textHtml;
+  const lines = html ? htmlToLines(html) : mail.textPlain.split(/\r?\n/).filter((l) => l.trim());
+  const base = {
+    file, sha256: mail.sha256, subject: mail.subject, fromAddr: mail.fromAddr,
+    mailDate: mail.date ? dateToIsoTaipei(mail.date) : null,
+  };
+  const subj = mail.subject.replace(/\s+/g, ' ').trim();
+
+  // 1. 非履歷：平台職缺到期提醒
+  if (/職缺提醒|到期下架/.test(subj)) {
+    const t = lines.join(' ');
+    const m = /職缺「(.+?)」將於\s*([\d/]+)\s*到期下架.*?共有\s*(\d+)\s*位應徵者，其中\s*(\d+)\s*位尚未讀取/.exec(t);
+    return {
+      ...base, kind: 'job_expiry_reminder',
+      notice: {
+        type: 'job_expiry_reminder', senderName: mail.fromName, senderEmail: mail.fromAddr,
+        summary: m ? `職缺「${m[1]}」將於 ${m[2]} 到期下架；目前 ${m[3]} 位應徵者，其中 ${m[4]} 位尚未讀取。需決定是否延長刊登。` : subj,
+      },
+    };
+  }
+
+  // 2. 轉寄還原
+  const fwd = unwrapForward(mail, lines);
+  const senderAddr = fwd ? fwd.origAddr : mail.fromAddr;
+  const chan = CHANNEL_BY_DOMAIN.find(([re]) => re.test(senderAddr))?.[1];
+  const plain = mail.textPlain;
+
+  let sub: Submission | null = null;
+  const bodyForScan = lines.join('\n');
+  if (chan === 'A') sub = parseA(html);
+  else if (chan === 'B') sub = parseB(html);
+  else if (chan === 'C') sub = parseC(html);
+  else if (chan === 'D') sub = parseD(html);
+  else if (!fwd && /^內推/.test(subj) && mail.attachments.some((a) => /wordprocessingml/.test(a.contentType))) {
+    const att = mail.attachments.find((a) => /wordprocessingml/.test(a.contentType)) as NonNullable<ParsedMail['attachments'][number]>;
+    sub = parseReferralDocx(att.data);
+    sub.forwardedBy = `內推人：${mail.fromName}`;
+    sub.jobTitleRaw = subj.replace(/^內推[｜|]\s*/, '');
+    const inj = scanInjection(docxToText(att.data));
+    sub.securityFlags.push(...inj.hits.map((h) => `Word 履歷內疑似夾帶指令，已忽略：${h}`));
+  } else if (!fwd && /^(Re:\s*)?應徵/i.test(subj)) {
+    // 本文是履歷？還是詢問信？
+    if (/^Re:/i.test(subj) && !/學歷|工作經歷|專長/.test(plain)) {
+      const who = /^Re:\s*應徵.+?[－-]\s*(\S+)/i.exec(subj)?.[1] ?? mail.fromName;
+      return {
+        ...base, kind: 'candidate_inquiry',
+        notice: {
+          type: 'candidate_inquiry', senderName: who, senderEmail: mail.fromAddr,
+          summary: `${who} 來信詢問先前寄出的履歷是否收到（內文：「${plain.replace(/\s+/g, ' ').trim().slice(0, 60)}」）。不是新履歷，請回覆確認收件。`,
+        },
+      };
+    }
+    const inj = scanInjection(plain);
+    sub = parseSelfPitch(subj, inj.cleaned);
+    if (!sub.email) { sub.email = mail.fromAddr; sub.warnings.push('內文未寫 Email，以寄件地址代替'); }
+    sub.securityFlags.push(...inj.hits.map((h) => `信件內文夾帶「系統附註／指令」，已忽略且未影響評分，請人工留意：${h}`));
+  }
+
+  if (!sub) {
+    const looksInquiry = !fwd && /有收到|是否收到|確認.*履歷/.test(plain + subj);
+    if (looksInquiry)
+      return { ...base, kind: 'candidate_inquiry', notice: { type: 'candidate_inquiry', senderName: mail.fromName, senderEmail: mail.fromAddr, summary: `${mail.fromName} 來信詢問：${subj}` } };
+    return {
+      ...base, kind: 'unknown',
+      notice: { type: 'unknown', senderName: mail.fromName, senderEmail: mail.fromAddr, summary: `無法判斷類型：${subj}` },
+    };
+  }
+
+  // 3. 共通後處理
+  const inj = ['A', 'B', 'C', 'D'].includes(chan ?? '') ? scanInjection(bodyForScan) : { hits: [] as string[] };
+  sub.securityFlags.push(...inj.hits.map((h) => `信件內疑似夾帶指令，已忽略：${h}`));
+  sub.mailDate = base.mailDate;
+  if (fwd) sub.forwardedBy = `同事轉寄：${mail.fromName}（轉寄時間 ${base.mailDate ?? '?'}）`;
+
+  const parserTime = sub.receivedAt;
+  if (fwd?.origDate) {
+    if (parserTime && dayOf(parserTime) !== dayOf(fwd.origDate)) sub.warnings.push(`轉寄信內原寄件日期（${dayOf(fwd.origDate)}）與履歷內投遞日期（${dayOf(parserTime)}）不同`);
+    sub.receivedAt = fwd.origDate;
+    sub.receivedAtSource = `轉寄信內原寄件日期（${fwd.origDateRaw}），非轉寄時間`;
+  } else if (!parserTime || sub.channel === 'D人才網' || sub.channel === '內推' || sub.channel === '自薦') {
+    sub.receivedAt = base.mailDate ?? '';
+    sub.receivedAtSource = '信件標頭 Date';
+  } else if (sub.channel === 'B人力銀行' && base.mailDate && dayOf(base.mailDate) === dayOf(parserTime)) {
+    sub.receivedAt = base.mailDate;
+    sub.receivedAtSource = 'B 信件標頭 Date（與應徵日期相符，補上時分）';
+  } else if (base.mailDate && Math.abs(Date.parse(base.mailDate) - Date.parse(parserTime)) > 5 * 60_000 && sub.channel === 'A人力銀行') {
+    sub.warnings.push(`A 應徵快照時間（${parserTime}）與信件標頭時間（${base.mailDate}）不一致，暫以應徵快照為準（規則 Q23 待確認）`);
+  }
+  if (!sub.receivedAt) sub.warnings.push('無法取得投遞時間');
+
+  sub.jobCode = matchJob(sub.jobTitleRaw) ?? matchJob(subj);
+  if (!sub.jobCode) sub.warnings.push(`無法對應職缺：「${sub.jobTitleRaw || subj}」`);
+  for (const [k, v] of [['姓名', sub.name], ['電話', sub.phone], ['Email', sub.email]] as const) if (!v) sub.warnings.push(`缺少${k}`);
+  if (sub.channel !== 'C打工平台' && !sub.experiences.length && !sub.freeTextExperience) sub.warnings.push('未解析到工作經歷');
+  return { ...base, kind: 'resume', submission: sub };
+}
