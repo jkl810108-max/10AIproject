@@ -70,3 +70,11 @@ export function dateToIsoTaipei(d: Date): string {
   const t = new Date(d.getTime() + 8 * 3600_000);
   return isoTaipei(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate(), t.getUTCHours(), t.getUTCMinutes());
 }
+
+/** 「CJK 部首補充區」沒有標準的 NFKC 對應，只收實際遇過的（⻑ 常出現在「專長」）；遇到新的再補。 */
+const SUPPLEMENT_RADICALS: Record<string, string> = { '⻑': '長' };
+
+/** PDF 常把常用字存成「康熙部首」或「相容漢字」（⼯、⼩、⾦、⽉…），看起來一樣但比對會失敗；只轉這兩個區段，標點與全形空白維持原樣。 */
+export function fixCjkRadicals(s: string): string {
+  return s.replace(/[⺀-⿟豈-﫿]/g, (c) => SUPPLEMENT_RADICALS[c] ?? c.normalize('NFKC'));
+}

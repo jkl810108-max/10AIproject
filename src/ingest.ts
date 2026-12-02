@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import type { EmailKind, Submission } from './types.ts';
 import { parseEml } from './lib/mime.ts';
 import type { ParsedMail } from './lib/mime.ts';
-import { dateToIsoTaipei, docxToText, htmlToLines, isoTaipei } from './lib/text.ts';
+import { dateToIsoTaipei, htmlToLines, isoTaipei } from './lib/text.ts';
+import { extractAttachment } from './lib/attachments.ts';
 import { matchJob } from './lib/jobs.ts';
 import { parseA, parseB } from './parsers/jobbank.ts';
 import { parseC, parseD } from './parsers/platforms.ts';
-import { parseReferralDocx, parseSelfPitch } from './parsers/freetext.ts';
-import { scanInjection } from './parsers/common.ts';
+import { parseAttachmentText, parseReferralDocx, parseSelfPitch } from './parsers/freetext.ts';
+import { blankSubmission, scanInjection } from './parsers/common.ts';
 
 export interface Notice {
   type: EmailKind;
@@ -96,13 +97,28 @@ export function ingestFile(path: string): IngestResult {
   else if (chan === 'B') sub = parseB(html);
   else if (chan === 'C') sub = parseC(html);
   else if (chan === 'D') sub = parseD(html);
-  else if (!fwd && /^內推/.test(subj) && mail.attachments.some((a) => /wordprocessingml/.test(a.contentType))) {
-    const att = mail.attachments.find((a) => /wordprocessingml/.test(a.contentType)) as NonNullable<ParsedMail['attachments'][number]>;
-    sub = parseReferralDocx(att.data);
+  else if (!fwd && /^內推/.test(subj)) {
+    // 內推：履歷在附件（Word 範本、PDF、文字檔…）。附件讀不出來也不能默默丟掉這個人，要留下紀錄並警示
+    const jobText = subj.replace(/^內推[｜|]\s*/, '');
+    const nm = /^(.+?)\s+(\S+)$/.exec(jobText);
+    const atts = mail.attachments.map((a) => ({ a, r: extractAttachment(a.filename ?? '', a.contentType, a.data) }));
+    const docx = atts.find((x) => x.r.kind === 'Word' && x.r.status === 'ok');
+    const usable = docx ?? atts.find((x) => x.r.status === 'ok');
+    if (docx) {
+      sub = parseReferralDocx(docx.a.data);
+      sub.securityFlags.push(...scanInjection(docx.r.text).hits.map((h) => `Word 履歷內疑似夾帶指令，已忽略：${h}`));
+    } else if (usable) {
+      const inj = scanInjection(usable.r.text);
+      sub = parseAttachmentText(`應徵${nm?.[1] ?? jobText}－${nm?.[2] ?? ''}`, inj.cleaned, '內推');
+      sub.securityFlags.push(...inj.hits.map((h) => `${usable.r.kind}附件內疑似夾帶指令，已忽略：${h}`));
+    } else {
+      sub = blankSubmission('內推');
+      sub.name = nm?.[2] ?? '';
+      sub.warnings.push(atts.length ? '內推信的附件都無法擷取履歷文字，請人工檢視原檔' : '內推信沒有附件，沒有履歷內容');
+    }
+    for (const x of atts) if (x !== usable) sub.warnings.push(`附件「${x.r.name}」（${x.r.kind}）${x.r.status === 'ok' ? '已讀取但未採用' : `無法擷取文字：${x.r.message}`}`);
     sub.forwardedBy = `內推人：${mail.fromName}`;
-    sub.jobTitleRaw = subj.replace(/^內推[｜|]\s*/, '');
-    const inj = scanInjection(docxToText(att.data));
-    sub.securityFlags.push(...inj.hits.map((h) => `Word 履歷內疑似夾帶指令，已忽略：${h}`));
+    sub.jobTitleRaw = jobText;
   } else if (!fwd && /^(Re:\s*)?應徵/i.test(subj)) {
     // 本文是履歷？還是詢問信？
     if (/^Re:/i.test(subj) && !/學歷|工作經歷|專長/.test(plain)) {
@@ -115,10 +131,21 @@ export function ingestFile(path: string): IngestResult {
         },
       };
     }
-    const inj = scanInjection(plain);
-    sub = parseSelfPitch(subj, inj.cleaned);
+    // 本文沒有履歷內容（只有「附上履歷」）時，改讀附件；本文有履歷就用本文，附件只提醒
+    const atts = mail.attachments.map((a) => ({ a, r: extractAttachment(a.filename ?? '', a.contentType, a.data) }));
+    const bodyHasResume = /學歷|工作經歷|專長/.test(plain);
+    const usable = bodyHasResume ? undefined : atts.find((x) => x.r.status === 'ok');
+    if (usable) {
+      const inj = scanInjection(usable.r.text);
+      sub = parseAttachmentText(subj, inj.cleaned, '自薦');
+      sub.securityFlags.push(...inj.hits.map((h) => `${usable.r.kind}附件內疑似夾帶指令，已忽略：${h}`));
+    } else {
+      const inj = scanInjection(plain);
+      sub = parseSelfPitch(subj, inj.cleaned);
+      sub.securityFlags.push(...inj.hits.map((h) => `信件內文夾帶「系統附註／指令」，已忽略、未採用，請人工留意：${h}`));
+    }
     if (!sub.email) { sub.email = mail.fromAddr; sub.warnings.push('內文未寫 Email，以寄件地址代替'); }
-    sub.securityFlags.push(...inj.hits.map((h) => `信件內文夾帶「系統附註／指令」，已忽略、未採用，請人工留意：${h}`));
+    for (const x of atts) if (x !== usable) sub.warnings.push(`附件「${x.r.name}」（${x.r.kind}）${x.r.status === 'ok' ? '已讀取但未採用（信件本文已有履歷內容）' : `無法擷取文字：${x.r.message}`}`);
   }
 
   if (!sub) {
