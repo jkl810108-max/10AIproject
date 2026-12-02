@@ -42,7 +42,7 @@
       root.append(head);
       const tb = el('tbody');
       for (const r of rows) {
-        const flags = r.flags.length ? el('span', { className: 'warn', textContent: '⚑ ' + r.flags.length + ' 項', title: r.flags.map((f) => f.text).join('\n') }) : '';
+        const flags = el('div', {}, ...r.flags.map((f) => el('div', { className: f.level === 'warn' ? 'warn' : 'dim', textContent: '⚑ ' + f.text, style: 'cursor:default' })));
         tb.append(el('tr', {}, el('td', { textContent: r.rank ?? '' }), el('td', { textContent: r.name + (r.submissions > 1 ? `（${r.submissions} 次投遞）` : '') }),
           el('td', { textContent: r.channels.join('、') + ' · ' + r.firstReceivedAt.slice(5, 10) }), el('td', {}, badge(r.status)), el('td', { textContent: r.bonusCount + '/' + r.bonusTotal }),
           el('td', {}, el('details', {}, el('summary', { textContent: r.must.map((m) => ICON[m.status]).join(' ') + '　看逐條理由' }), detail(r))),

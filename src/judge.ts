@@ -4,6 +4,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import { has, matchResume, norm, JUDGE_SCOPES } from './lib/match.ts';
 import type { MatchExp, MatchView } from './lib/match.ts';
 import type { BonusRule, JobRules, MustRule, RulesFile } from './rules.ts';
+import { computeFlags } from './flags.ts';
+import type { Flag } from './flags.ts';
+import { JOBS } from './lib/jobs.ts';
+import { REPORT_CONFIG } from './settings.ts';
 
 export type Status = 'pass' | 'pending' | 'fail';
 export const STATUS_LABEL: Record<Status, string> = { pass: '符合', pending: '待確認', fail: '未達' };
@@ -263,13 +267,21 @@ export function loadJudgeViews(db: DatabaseSync): JudgeView[] {
 
 /** 依目前資料與規則重算全部判定，寫入 evaluations（機器表，每次匯入重建）。 */
 export function rescore(db: DatabaseSync, rules: RulesFile): JudgeOutput {
-  const out = judgeAll(loadJudgeViews(db), rules);
+  const views = loadJudgeViews(db);
+  const byKey = new Map(views.map((v) => [v.key, v]));
+  const out = judgeAll(views, rules);
+  // 旗標：只標示，不影響判定
+  const flagsOf = (key: string, job: string): Flag[] => {
+    const jd = JOBS.find((x) => x.code === job);
+    const v = byKey.get(key);
+    return jd && v ? computeFlags(v, jd, REPORT_CONFIG.asOf) : [];
+  };
   db.exec('DELETE FROM evaluations');
   const ins = db.prepare('INSERT INTO evaluations (candidate_key, job_code, kind, status, bonus_count, bonus_total, rank, rank_reason, detail, rules_version) VALUES (?,?,?,?,?,?,?,?,?,?)');
   db.exec('BEGIN');
   try {
-    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.bonus.length, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, relatedMonths: e.relatedMonths, allFulltimeMonths: e.allFulltimeMonths }), rules.version);
-    for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.bonus.length, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, relatedMonths: r.j.relatedMonths, allFulltimeMonths: r.j.allFulltimeMonths }), rules.version);
+    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.bonus.length, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, relatedMonths: e.relatedMonths, allFulltimeMonths: e.allFulltimeMonths, flags: flagsOf(e.candidateKey, e.jobCode) }), rules.version);
+    for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.bonus.length, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, relatedMonths: r.j.relatedMonths, allFulltimeMonths: r.j.allFulltimeMonths, flags: flagsOf(r.candidateKey, r.jobCode) }), rules.version);
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }
   return out;
