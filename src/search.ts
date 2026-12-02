@@ -9,7 +9,7 @@ import { DEFAULT_SEARCH_SCOPES, SCOPES, matchResume, parseConditions } from './l
 import type { CondResult } from './lib/match.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
 import { loadRules } from './rules.ts';
-import { monthsText } from './dedupe.ts';
+import { monthsText, tenureText } from './lib/exp.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -23,7 +23,7 @@ export interface SearchParams {
   channel?: string; job?: string; sort?: 'received' | 'hits' | 'tenure' | 'name'; showAll?: boolean;
 }
 export interface PersonView {
-  key: string; view: JudgeView; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; months: number; unknown: number;
+  key: string; view: JudgeView; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; months: number; unknown: number; tentative: number;
   judge: Array<{ job: string; status: string; bonus: number }>;
 }
 export interface SearchRow {
@@ -46,13 +46,14 @@ export function loadPeople(db: DatabaseSync): PersonView[] {
     return {
       key: best.key, view: best, name: best.name, jobs: [...new Set(vs.map((v) => v.jobCode))].sort(), channels: [...new Set(vs.flatMap((v) => v.channels))],
       firstReceivedAt: vs.map((v) => v.firstReceivedAt).sort()[0], months: (c.fulltime_months as number) ?? 0, unknown: (c.fulltime_unknown_count as number) ?? 0,
+      tentative: (c.fulltime_tentative_count as number) ?? 0,
       judge: vs.flatMap((v) => (ev.all(v.key) as Row[]).map((e) => ({ job: e.job_code as string, status: e.status as string, bonus: e.bonus_count as number }))),
     };
   });
 }
 
 const validScopes = (s: string[] | undefined): string[] => { const ok = new Set(SCOPES.map(([k]) => k)); const v = (s ?? []).filter((x) => ok.has(x)); return v.length ? v : DEFAULT_SEARCH_SCOPES; };
-const fulltimeText = (m: number, u: number): string => (m ? monthsText(m) + (u ? `（另有 ${u} 段月數不明）` : '') : u ? '不明（僅標示年份）' : '0');
+const fulltimeText = (pr: PersonView): string => tenureText({ months: pr.months, unknownCount: pr.unknown, tentativeCount: pr.tentative });
 
 export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number; shown: number; conditions: string[][]; rows: SearchRow[] } {
   const conds = parseConditions(p.conditions);
@@ -70,7 +71,7 @@ export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number
     const passes = !conds.length || (mode === 'all' ? matchedCount === conds.length : matchedCount > 0);
     if (!passes && !p.showAll) continue;
     rows.push({
-      key: pr.key, name: pr.name, jobs: pr.jobs, channels: pr.channels, firstReceivedAt: pr.firstReceivedAt, fulltime: fulltimeText(pr.months, pr.unknown),
+      key: pr.key, name: pr.name, jobs: pr.jobs, channels: pr.channels, firstReceivedAt: pr.firstReceivedAt, fulltime: fulltimeText(pr),
       months: pr.months, unknown: pr.unknown, matchedCount, passes, judge: pr.judge,
       conditions: res.map((r) => ({ alts: r.alts, matched: r.matched, hits: r.hits.slice(0, 3) })),
     });
@@ -106,7 +107,7 @@ export function comparePeople(db: DatabaseSync, keys: string[], conditions = '')
     const v = pr.view;
     cols.push({
       key: pr.key, name: pr.name, jobs: pr.jobs.map(jt).join('、'), channels: pr.channels.join('、'), firstReceivedAt: pr.firstReceivedAt.slice(0, 16).replace('T', ' '),
-      education: v.education.join('；') || '未提供', fulltime: fulltimeText(pr.months, pr.unknown), judge: pr.judge.map((j) => `${j.job} ${STATUS_ZH[j.status] ?? j.status}（加分 ${j.bonus}）`).join('、') || '未評分',
+      education: v.education.join('；') || '未提供', fulltime: fulltimeText(pr), judge: pr.judge.map((j) => `${j.job} ${STATUS_ZH[j.status] ?? j.status}（加分 ${j.bonus}）`).join('、') || '未評分',
       experiences: v.experiences.map((e) => `${e.company}／${e.title}（${e.start ?? '?'}，${e.employmentType}${e.months ? `，${monthsText(e.months)}` : ''}）`).join('\n') || (v.freeText ? '敘述文字（見履歷）' : '未提供'),
       skills: v.skills || '未提供', certs: v.certs || '未提供', languages: v.languages || '未提供', driverLicense: v.driverLicense || '未提供', residence: v.residence || '未提供',
       availableDate: v.availableDate || '未提供', desiredSalary: v.desiredSalary || '未提供',

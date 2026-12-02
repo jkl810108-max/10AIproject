@@ -76,7 +76,7 @@
         el('td', { textContent: last.conditions.length ? r.matchedCount + '/' + last.conditions.length : '—' }), el('td', {}, ...(r.conditions.length ? r.conditions.map(hitCell) : [el('span', { className: 'dim', textContent: '（沒有設定條件）' })]))));
     }
     if (!last.rows.length) tb.append(el('tr', {}, el('td', { colSpan: 9, textContent: '沒有符合的人。可以改成「命中任一條件」，或勾「顯示全部履歷」看每個人命中哪些。' })));
-    out.append(el('div', { className: 'wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...['', '姓名', '應徵', '管道', '首次投遞', '正職年資', '判定', '命中', '命中依據（欄位＋原文）'].map((t) => el('th', { textContent: t })))), tb)));
+    out.append(el('div', { className: 'wrap' }, window.fxTable([4, 10, 9, 9, 9, 8, 11, 6, 34], el('thead', {}, el('tr', {}, ...['', '姓名', '應徵', '管道', '首次投遞', '正職年資', '判定', '命中', '命中依據（欄位＋原文）'].map((t) => el('th', { textContent: t })))), tb)));
   }
 
   async function compare() {
@@ -88,7 +88,7 @@
     const head = el('tr', {}, el('th', { textContent: '項目' }), ...j.cols.map((c) => el('th', { textContent: c.name })));
     const body = j.rows.map(([f, label]) => el('tr', { style: j.differs[f] ? 'background:#fff7e0' : '' }, el('th', { textContent: label + (j.differs[f] ? ' ≠' : ''), style: 'background:#eef3f9;color:#222;text-align:left' }), ...j.cols.map((c) => el('td', { textContent: c[f], style: 'white-space:pre-line' }))));
     if (j.cols[0].hits.length) j.cols[0].hits.forEach((h, i) => body.push(el('tr', {}, el('th', { textContent: '條件：' + h.alts.join(' 或 '), style: 'background:#eef3f9;color:#222;text-align:left' }), ...j.cols.map((c) => el('td', { textContent: c.hits[i].matched ? '✔ 命中' : '✘ 沒有', className: c.hits[i].matched ? 'ok' : 'err' })))));
-    cmp.append(el('h2', { textContent: '並排比較（有差異的項目標成淡黃色）' }), el('div', { className: 'wrap', style: 'max-height:none' }, el('table', {}, el('thead', {}, head), el('tbody', {}, ...body))));
+    cmp.append(el('h2', { textContent: '並排比較（有差異的項目標成淡黃色）' }), el('div', { className: 'wrap', style: 'max-height:none' }, window.fxTable([18, ...j.cols.map(() => 82 / j.cols.length)], el('thead', {}, head), el('tbody', {}, ...body))));
     cmp.scrollIntoView({ block: 'start' });
   }
 

@@ -64,7 +64,8 @@ export function rebuildMachineTables(db: DatabaseSync): void {
       candidate_key TEXT PRIMARY KEY, job_code TEXT NOT NULL, name TEXT, phone TEXT, email TEXT, residence TEXT,
       channels TEXT, submission_count INTEGER, first_received_at TEXT, last_received_at TEXT,
       fulltime_months INTEGER, fulltime_unknown_count INTEGER, other_experience_notes TEXT,
-      warnings TEXT, other_jobs TEXT, same_name_hints TEXT, security_flags TEXT, primary_submission_id INTEGER
+      warnings TEXT, other_jobs TEXT, same_name_hints TEXT, security_flags TEXT, primary_submission_id INTEGER,
+      fulltime_tentative_count INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE submissions (
       id INTEGER PRIMARY KEY, file TEXT NOT NULL REFERENCES emails(file), candidate_key TEXT NOT NULL REFERENCES candidates(candidate_key),
@@ -100,14 +101,14 @@ export function writeAll(db: DatabaseSync, results: IngestResult[], entries: Sub
     for (const r of results) insEmail.run(r.file, r.sha256, r.subject, r.fromAddr, r.mailDate, r.kind);
 
     const keyOf = new Map<number, string>();
-    const insCand = db.prepare('INSERT INTO candidates VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    const insCand = db.prepare('INSERT INTO candidates VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     for (const c of candidates) {
       for (const m of c.members) keyOf.set(m.id, c.key);
       const p = c.primary.sub;
       insCand.run(
         c.key, c.jobCode, p.name, p.phone, p.email, p.residence, j(c.channels), c.members.length, c.firstReceivedAt, c.lastReceivedAt,
         c.fullTimeMonths, c.fullTimeUnknownCount, j(c.otherExperienceNotes), j(c.warnings), j(c.otherJobs), j(c.sameNameHints),
-        j([...new Set(c.members.flatMap((m) => m.sub.securityFlags))]), c.primary.id,
+        j([...new Set(c.members.flatMap((m) => m.sub.securityFlags))]), c.primary.id, c.fullTimeTentativeCount,
       );
     }
 

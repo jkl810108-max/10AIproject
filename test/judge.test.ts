@@ -57,10 +57,20 @@ describe('相關正職年資（J01：2 年 Java）', () => {
     assert.equal(mustOf(j, 'java-years').status, 'fail');
     assert.match(mustOf(j, 'java-years').evidence.join(''), /兼職，不計入正職年資/);
   });
-  it('工作性質未註明 → 待確認（不當成正職，也不直接判未達）', () => {
+  it('工作性質未註明 → 年資照期間計入、標「正職待確認」，判待確認並寫明原因（不歸零、不當成符合）', () => {
     const j = judge(view({ ...sql, experiences: [exp({ start: '2020-01', months: 48, typeBasis: 'assumed' })] }), 'J01', rules.jobs.J01);
     assert.equal(j.status, 'pending');
-    assert.match(mustOf(j, 'java-years').reason, /待確認/);
+    assert.match(mustOf(j, 'java-years').reason, /4 年.*已達 2 年.*工作性質未註明（正職待確認）/);
+    assert.match(mustOf(j, 'java-years').evidence.join(''), /計入（正職待確認）.*原文：/);
+    assert.equal(j.relatedMonths, 48);
+    assert.equal(j.relatedConfirmedMonths, 0);
+    assert.equal(j.allFulltimeMonths, 48);
+    assert.equal(j.allTentativeCount, 1);
+  });
+  it('工作性質未註明但期間不足 → 未達（即使當成正職也不夠）', () => {
+    const j = judge(view({ ...sql, experiences: [exp({ start: '2025-01', months: 6, typeBasis: 'assumed' })] }), 'J01', rules.jobs.J01);
+    assert.equal(mustOf(j, 'java-years').status, 'fail');
+    assert.match(mustOf(j, 'java-years').reason, /已含正職待確認的經歷/);
   });
   it('只寫年份、無法算月數 → 待確認', () => {
     const j = judge(view({ ...sql, experiences: [exp({ start: '2020', months: null as unknown as number, precision: 'year' })] }), 'J01', rules.jobs.J01);
@@ -103,7 +113,7 @@ describe('履歷沒寫＝待確認，寫了不符＝未達（D12）', () => {
   });
 });
 
-describe('J04 出差、J05 排班：依 A1 一律待確認（需電話），並附參考資訊', () => {
+describe('J04 出差依 A1 一律待確認；J05 排班改用 C 平台篩選題答案判定（暫定）', () => {
   it('J04 即使履歷寫可配合出差，仍待確認，只把原文當參考', () => {
     const cs = [exp({ start: '2020-01', months: 48, company: '客服公司', title: '客服專員', duties: '客服中心接聽，可配合出差' })];
     const j = judge(view({ jobCode: 'J04', experiences: cs }), 'J04', rules.jobs.J04);
@@ -111,10 +121,18 @@ describe('J04 出差、J05 排班：依 A1 一律待確認（需電話），並�
     assert.match(mustOf(j, 'travel').evidence.join(''), /仍需電話確認/);
     assert.equal(j.status, 'pending');
   });
-  it('J05 排班一律待確認，但顯示系統算出的時數', () => {
+  it('J05：可排班每週 ≥ 24 小時且每次 ≥ 4 小時 → 符合，並引用篩選題回答', () => {
     const j = judge(view({ jobCode: 'J05', screening: '週三、五、六 10:00-19:00' }), 'J05', rules.jobs.J05);
-    assert.equal(j.status, 'pending');
+    assert.equal(j.status, 'pass');
     assert.match(mustOf(j, 'schedule').reason, /每週最多 27 小時/);
+    assert.match(mustOf(j, 'schedule').evidence.join(''), /篩選題「固定可排班的星期與時段區間？」回答：週三、五、六 10:00-19:00/);
+  });
+  it('J05：寫了但不足 → 未達（保留理由）；沒寫或看不懂 → 待確認', () => {
+    const night = judge(view({ jobCode: 'J05', screening: '平日晚上 18:00-22:00' }), 'J05', rules.jobs.J05);
+    assert.equal(night.status, 'fail');
+    assert.match(mustOf(night, 'schedule').reason, /每週最多 20 小時，未達 24 小時/);
+    assert.equal(judge(view({ jobCode: 'J05', screening: '' }), 'J05', rules.jobs.J05).status, 'pending');
+    assert.equal(judge(view({ jobCode: 'J05', screening: '看狀況再說' }), 'J05', rules.jobs.J05).status, 'pending');
   });
   it('排班解析：平日晚上 4 小時 × 5 天 = 20 小時；平日／週末詞不會把「日」誤當週日', () => {
     assert.equal(parseSchedule('平日晚上 18:00-22:00')?.weekly, 20);
@@ -156,14 +174,64 @@ describe('加分與排序（B4–B6）', () => {
   });
 });
 
+describe('同義詞表（config/synonyms.json，暫定）', () => {
+  const sa = [exp({ start: '2020-01', months: 48, title: '系統分析師', duties: '需求訪談、撰寫規格書' })];
+  it('規則只寫「流程圖」時，履歷寫 BPMN 也算命中；理由註明依同義詞表比對', () => {
+    const r = { must: [{ id: 'flow', label: '流程圖', type: 'keyword' as const, groups: [['流程圖']] }], bonus: [] };
+    const j = judge(view({ jobCode: 'J03', skills: 'BPMN' }), 'J03', r);
+    assert.equal(j.status, 'pass');
+    assert.match(j.must[0].reason, /BPMN（履歷寫「BPMN」，依同義詞表「流程圖」視同「流程圖」）/);
+  });
+  it('規則只寫 SRS 時，履歷寫「規格書」也算命中（同義詞組）', () => {
+    const r = { must: [{ id: 'srs', label: 'SRS', type: 'keyword' as const, groups: [['SRS']] }], bonus: [] };
+    const j = judge(view({ jobCode: 'J03', skills: '規格書撰寫' }), 'J03', r);
+    assert.equal(j.status, 'pass');
+    assert.match(j.must[0].reason, /規格書.*視同「SRS」/);
+  });
+  it('只寫「規格書」、沒有任何流程圖字眼 → 仍是待確認（同義詞不會把規格書當成流程圖）', () => {
+    const j = judge(view({ jobCode: 'J03', experiences: sa }), 'J03', rules.jobs.J03);
+    assert.equal(mustOf(j, 'srs-flow').status, 'pending');
+    assert.match(mustOf(j, 'srs-flow').reason, /流程圖 或 BPMN.*（含同義詞）/);
+  });
+});
+
+describe('年資：判定與履歷資料表共用 tenure()', () => {
+  it('在職至今計到基準日 2026-10；未註明工作性質照期間計入並標正職待確認；兼職不計', async () => {
+    const { monthsBetween, tenure, tenureText } = await import('../src/lib/exp.ts');
+    assert.equal(monthsBetween('2020-09', null), 74); // 2020-09 ～ 2026-10（含頭尾）
+    const xs = [exp({ start: '2020-09', months: 74, typeBasis: 'assumed' }), exp({ start: '2019-01', months: 12, employmentType: '兼職' })];
+    const t = tenure(xs);
+    assert.deepEqual([t.months, t.confirmedMonths, t.tentativeCount], [74, 0, 1]);
+    assert.match(tenureText(t), /^6年2個月（含 1 段工作性質未註明，正職待確認）$/);
+    assert.equal(judge(view({ experiences: xs }), 'J01', rules.jobs.J01).allFulltimeMonths, t.months);
+  });
+});
+
 describe('跨職缺推薦', () => {
+  it('投 J01、但系統分析經歷符合 J03 年資、只缺流程圖 → J03「可能適合」，理由附經歷原文', () => {
+    const v = view({
+      key: 'w', name: '吳', jobCode: 'J01', appliedJobs: ['J01'], skills: '需求訪談、規格書、UAT、SQL、Java',
+      experiences: [exp({ start: '2021-02', months: 69, company: '祥億系統', title: '系統分析師', duties: '負責客服派工系統需求訪談與規格書撰寫、帶領 UAT' })],
+    });
+    const out = judgeAll([v], rules);
+    const r = out.recommended.find((x) => x.jobCode === 'J03')!;
+    assert.equal(r.tier, 'possible');
+    const sa = r.j.must.find((m) => m.id === 'sa-years')!;
+    assert.equal(sa.status, 'pass');
+    assert.match(sa.evidence.join(''), /計入：2021-02 祥億系統 系統分析師.*原文：.*<mark>系統分析<\/mark>師/);
+    assert.ok(!r.j.must.some((m) => m.status === 'fail'));
+  });
+  it('只因「需電話確認」而待確認、沒有任何一條已符合 → 不列入可能適合', () => {
+    const out = judgeAll([view({ key: 'z', jobCode: 'J01', appliedJobs: ['J01'] })], rules);
+    assert.ok(!out.recommended.some((x) => x.jobCode === 'J05'), 'J05 沒有篩選題答案、沒有任何條件符合，不應列入');
+  });
   it('必要條件全過、且沒投過的職缺才推薦；不計入該職缺人數', () => {
     const v = view({
       key: 'x', jobCode: 'J02', appliedJobs: ['J02'], skills: 'MySQL、HTML、CSS、JavaScript',
       experiences: [exp({ start: '2019-01', months: 40, title: 'Java 後端工程師' }), exp({ start: '2023-01', months: 6, title: '前端工程師', duties: 'Vue' })],
     });
     const out = judgeAll([v], rules);
-    assert.ok(out.recommended.some((r) => r.jobCode === 'J01'), '應推薦 J01');
+    assert.ok(out.recommended.some((r) => r.jobCode === 'J01' && r.tier === 'recommend'), '應「建議推薦」J01');
     assert.ok(!out.recommended.some((r) => r.jobCode === 'J02'), '已投的職缺不重複推薦');
     assert.equal(out.applied.filter((a) => a.jobCode === 'J01').length, 0, '不算進 J01 的候選人');
   });

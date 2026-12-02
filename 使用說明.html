@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>履歷篩選系統｜安裝與使用說明</title>
+<style>
+  body{font-family:"Microsoft JhengHei","PingFang TC",sans-serif;margin:0;color:#222;background:#f4f7fb;line-height:1.7}
+  main{max-width:880px;margin:0 auto;padding:24px 20px 60px}
+  h1{font-size:24px;margin:0 0 4px;color:#2f5d8a}
+  h2{font-size:19px;margin:32px 0 8px;padding-bottom:4px;border-bottom:2px solid #2f5d8a;color:#2f5d8a}
+  h3{font-size:16px;margin:18px 0 6px}
+  .card{background:#fff;border:1px solid #d6e0ee;border-radius:8px;padding:14px 18px;margin:12px 0}
+  .status{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .dot{width:12px;height:12px;border-radius:50%;background:#999;display:inline-block}
+  .on .dot{background:#1b7a2b}.off .dot{background:#b00020}
+  .btn{display:inline-block;background:#2f5d8a;color:#fff;text-decoration:none;padding:8px 18px;border-radius:6px;font-weight:bold}
+  .btn[aria-disabled=true]{background:#9aa9b9;pointer-events:none}
+  ol.steps{counter-reset:s;list-style:none;padding:0}
+  ol.steps>li{counter-increment:s;position:relative;padding-left:44px;margin:14px 0}
+  ol.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:#2f5d8a;color:#fff;text-align:center;line-height:30px;font-weight:bold}
+  code,kbd{background:#eef3f9;border:1px solid #d6e0ee;border-radius:4px;padding:0 5px;font-family:Consolas,monospace;font-size:.92em}
+  table{border-collapse:collapse;width:100%;background:#fff}
+  th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}
+  th{background:#2f5d8a;color:#fff;white-space:nowrap}
+  td:first-child{white-space:nowrap}
+  .warn{background:#fff7e0;border-left:4px solid #a15c00;padding:8px 12px;margin:10px 0}
+  .note{color:#555;font-size:14px}
+  details{background:#fff;border:1px solid #d6e0ee;border-radius:6px;padding:8px 14px;margin:8px 0}
+  summary{cursor:pointer;font-weight:bold}
+</style>
+</head>
+<body>
+<main>
+<h1>履歷篩選系統（本機）</h1>
+<p class="note">匯入 .eml 履歷信 → 自動解析、去重、判定 → 在本機網頁檢視與人工覆核。全部在這台電腦上執行，不會連到任何外部 AI 或雲端服務。</p>
+
+<div class="card status" id="st">
+  <span class="dot"></span><span id="stText">正在檢查系統是否已啟動…</span>
+  <a class="btn" id="openBtn" href="http://127.0.0.1:3000/" target="_blank" aria-disabled="true">開啟系統</a>
+</div>
+
+<h2>一、第一次使用（只要做一次）</h2>
+<ol class="steps">
+  <li><b>安裝 Node.js 26 以上版本</b><br>
+    到 <a href="https://nodejs.org/" target="_blank">https://nodejs.org/</a> 下載 Windows 安裝檔（26 版或更新），一路按「下一步」安裝即可。<br>
+    <span class="note">已經裝過的話可以跳過；版本太舊時，啟動檔會提醒您更新。</span></li>
+  <li><b>把整個專案資料夾放在電腦上</b><br>
+    如果下載的是 .zip，請先「解壓縮全部」，不要直接在壓縮檔裡面執行。</li>
+  <li><b>雙擊資料夾裡的 <code>啟動系統.bat</code></b><br>
+    第一次會自動安裝必要套件（需要網路，約 1 分鐘），完成後瀏覽器會自動打開系統。<br>
+    <span class="note">若 Windows 跳出「Windows 已保護您的電腦」，請按「其他資訊」→「仍要執行」。</span></li>
+</ol>
+
+<h2>二、每次使用</h2>
+<ol class="steps">
+  <li>雙擊 <code>啟動系統.bat</code>，會出現一個黑色視窗，瀏覽器自動開啟 <code>http://127.0.0.1:3000</code>。</li>
+  <li>使用期間<b>不要關掉黑色視窗</b>；關掉它系統就會結束。</li>
+  <li>系統已經在執行時，也可以直接按本頁上方的「開啟系統」。</li>
+</ol>
+
+<h2>三、匯入履歷信</h2>
+<div class="card">
+  在「<b>履歷資料表</b>」分頁最上方的「匯入資料」區：
+  <ul>
+    <li>匯入來源選「整個資料夾」或「單封或多封信件（.eml）」，再按「匯入資料」。</li>
+    <li>信件會複製一份到專案的 <code>data/inbox</code>，原本的檔案不會被移動或修改。</li>
+    <li>可以分很多次匯入，系統會累加；內容相同的信只算一次。</li>
+    <li>從 Outlook 等信箱把信件另存成 <code>.eml</code> 檔即可匯入。</li>
+  </ul>
+</div>
+
+<h2>四、各分頁做什麼</h2>
+<table>
+  <thead><tr><th>分頁</th><th>用途</th></tr></thead>
+  <tbody>
+    <tr><td>履歷資料表</td><td>所有已匯入的履歷，同一人投多個職缺會合併成一列。可依管道、正職年資、證照、語言、期望薪資篩選。</td></tr>
+    <tr><td>履歷覆核</td><td>以「人＋職缺」為單位標記進面試／備取／不適合（理由必填）、登記已回覆；可產生婉拒信<b>草稿</b>、開啟給主管的面試名單。</td></tr>
+    <tr><td>非履歷郵件</td><td>職缺到期提醒、應徵者詢問等不是履歷的信。可移到垃圾桶、還原或永久刪除。</td></tr>
+    <tr><td>判定結果</td><td>依各職缺的必要條件判定符合／待確認／未達，加分條件只用來排序；附逐條理由、提醒旗標與跨職缺推薦。篩選條件和履歷資料表相同。</td></tr>
+    <tr><td>週報</td><td>最近 7 天的統計、給主管的信件草稿；可下載只有彙總數字（沒有姓名）的主管版。</td></tr>
+    <tr><td>重複與修正</td><td>系統建議的疑似重複由您確認是否合併；也可人工修正解析錯的欄位（要寫原因，可還原）。</td></tr>
+    <tr><td>搜尋與比較</td><td>自訂關鍵字條件，列出每個人命中的詞與原文；勾選 2–4 人並排比較。</td></tr>
+  </tbody>
+</table>
+<p class="note">判定規則、旗標、週報的設定都在 <code>config/</code> 資料夾，目前都是「暫定」值。</p>
+
+<h2>五、資料與隱私</h2>
+<div class="warn">
+  <b><code>data/</code> 資料夾裡是候選人的個資</b>（資料庫、信件副本、備份）。請不要把它上傳、寄出或分享給別人；要把專案給別人時，請先刪掉 <code>data/</code> 資料夾。
+</div>
+<ul>
+  <li>網頁只開在本機（<code>127.0.0.1</code>），同一個網路的其他電腦連不進來。</li>
+  <li>系統<b>不會寄任何信</b>，婉拒信與週報信都只是草稿，需要您自己寄出。</li>
+  <li>性別、年齡、生日、婚姻、身高體重、國籍等欄位不會被儲存或顯示。</li>
+  <li>您做的覆核決定、理由、合併與修正，重新匯入時不會被覆蓋。</li>
+  <li>「刪除全部資料」需輸入 <code>del</code> 確認，刪除前會先把資料庫備份到 <code>data</code> 資料夾。</li>
+</ul>
+
+<h2>六、常見問題</h2>
+<details><summary>雙擊後顯示「這台電腦還沒有安裝 Node.js」</summary>
+  <p>請依第一章安裝 Node.js 26 以上版本。安裝完成後，<b>先關掉原本的黑色視窗</b>再重新雙擊 <code>啟動系統.bat</code>。</p></details>
+<details><summary>套件安裝失敗</summary>
+  <p>第一次啟動需要網路。請確認網路正常後再雙擊一次。公司網路若有限制，請洽 IT 人員協助執行 <code>npm ci</code>。</p></details>
+<details><summary>顯示「連接埠 3000 已被使用」</summary>
+  <p>通常是系統已經在另一個黑色視窗執行中，直接按本頁上方的「開啟系統」即可。若找不到那個視窗，可以重新開機後再啟動。</p></details>
+<details><summary>瀏覽器沒有自動打開，或顯示「無法連線」</summary>
+  <p>確認黑色視窗還開著，且有出現「操作中心已啟動」字樣，然後在瀏覽器網址列輸入 <code>http://127.0.0.1:3000</code>。</p></details>
+<details><summary>黑色視窗裡有亂碼</summary>
+  <p>這是 Windows 主控台的字型或編碼問題，不影響系統運作，網頁畫面會正常顯示中文。</p></details>
+<details><summary>剛下載的專案裡沒有任何履歷</summary>
+  <p>正常。範例信與資料庫都放在 <code>data/</code>，基於隱私不會隨專案一起提供，請自己匯入 .eml 信件。</p></details>
+
+<h2>七、給技術人員</h2>
+<table>
+  <thead><tr><th>用途</th><th>指令（在專案資料夾執行）</th></tr></thead>
+  <tbody>
+    <tr><td>安裝套件</td><td><code>npm ci</code></td></tr>
+    <tr><td>啟動網頁</td><td><code>node src/cli.ts serve</code>（加 <code>--open</code> 會自動開瀏覽器）</td></tr>
+    <tr><td>終端機匯入</td><td><code>node src/cli.ts import &lt;資料夾&gt;</code></td></tr>
+    <tr><td>型別檢查</td><td><code>npx tsc --noEmit</code></td></tr>
+    <tr><td>測試</td><td><code>node --test test/</code>（<code>data/inbox</code> 沒有 100 封以上的範例信時，部分測試會自動略過）</td></tr>
+  </tbody>
+</table>
+<p class="note">需要 Node.js 26 以上（使用原生 TypeScript 與內建 <code>node:sqlite</code>），沒有建置步驟。</p>
+</main>
+
+<script>
+  // 檢查本機系統是否已在執行（只連 127.0.0.1，不連任何外部網站）
+  const st = document.getElementById('st'), txt = document.getElementById('stText'), btn = document.getElementById('openBtn');
+  async function check() {
+    try {
+      await fetch('http://127.0.0.1:3000/', { mode: 'no-cors', cache: 'no-store' });
+      st.className = 'card status on'; txt.textContent = '系統正在執行中。'; btn.setAttribute('aria-disabled', 'false');
+    } catch {
+      st.className = 'card status off'; txt.textContent = '系統尚未啟動：請雙擊專案資料夾裡的「啟動系統.bat」。'; btn.setAttribute('aria-disabled', 'true');
+    }
+  }
+  check(); setInterval(check, 4000);
+</script>
+</body>
+</html>

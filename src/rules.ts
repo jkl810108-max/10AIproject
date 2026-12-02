@@ -24,7 +24,9 @@ export interface MustRule {
 
 export interface BonusRule { id: string; label: string; type: BonusType; groups?: string[][]; min?: number }
 export interface JobRules { must: MustRule[]; bonus: BonusRule[] }
-export interface RulesFile { version: number; provisional: boolean; note: string; jobs: Record<string, JobRules> }
+/** 跨職缺推薦的「可能適合」層（暫定）：沒有未達、有待確認，且至少 minPassMust 條必要條件已符合。 */
+export interface RecommendConfig { note?: string; possible?: { enabled?: boolean; minPassMust?: number } }
+export interface RulesFile { version: number; provisional: boolean; note: string; jobs: Record<string, JobRules>; recommend?: RecommendConfig }
 
 export function validateRules(r: RulesFile): string[] {
   const errs: string[] = [];

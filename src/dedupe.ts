@@ -3,7 +3,7 @@
 // 規則為暫定版（Q19–Q21 待確認），邏輯集中在此檔，日後調整只改這裡。
 import type { IngestResult } from './ingest.ts';
 import type { Submission } from './types.ts';
-import { fullTimeMonths, overlaps } from './lib/exp.ts';
+import { overlaps, tenure } from './lib/exp.ts';
 import { normEmail, normPhone } from './lib/text.ts';
 import { pairKey } from './dupes.ts';
 import type { Decisions } from './dupes.ts';
@@ -27,6 +27,7 @@ export interface Candidate {
   lastReceivedAt: string;
   fullTimeMonths: number;
   fullTimeUnknownCount: number;
+  fullTimeTentativeCount: number;
   otherExperienceNotes: string[];
   warnings: string[];
   otherJobs: string[];
@@ -63,11 +64,7 @@ function clusterBy(entries: SubEntry[], dec: Decisions): Map<number, SubEntry[]>
   return out;
 }
 
-export function monthsText(m: number): string {
-  const y = Math.floor(m / 12);
-  const r = m % 12;
-  return `${y ? `${y}年` : ''}${r || !y ? `${r}個月` : ''}`;
-}
+export { monthsText } from './lib/exp.ts';
 
 function expNote(e: Submission['experiences'][number]): string {
   const period = e.start ? `${e.start.replace('-', '/')}～${e.ongoing ? '仍在職' : (e.end ?? '').replace('-', '/') || '?'}` : '期間不明';
@@ -96,16 +93,17 @@ export function dedupe(results: IngestResult[], dec: Decisions = { same: [], dif
         (a, b) => b.sub.experiences.length - a.sub.experiences.length || b.sub.receivedAt.localeCompare(a.sub.receivedAt),
       )[0];
       const ident = [...list.map((e) => e.phone).filter((p) => p.length >= 9)].sort()[0] ?? [...list.map((e) => e.email).filter(Boolean)].sort()[0] ?? `file:${list[0].file}`;
-      const ft = fullTimeMonths(primary.sub.experiences);
+      const ft = tenure(primary.sub.experiences); // 與判定頁同一個計算函式
       const warnings = [...new Set(list.flatMap((e) => e.sub.warnings))];
-      if (overlaps(primary.sub.experiences.filter((e) => e.employmentType === '正職'))) warnings.push('正職經歷期間有重疊，年資加總可能偏高（規則 Q10 待確認）');
-      if (ft.unknownCount) warnings.push(`有 ${ft.unknownCount} 段正職經歷月數不明（僅年份），未計入年資加總`);
+      if (overlaps(primary.sub.experiences.filter((e) => e.employmentType === '正職'))) warnings.push('正職經歷期間有重疊，重疊的月份只算一次（規則 Q10 待確認）');
+      if (ft.unknownCount) warnings.push(`有 ${ft.unknownCount} 段經歷月數不明（僅年份），未計入年資加總`);
+      if (ft.tentativeCount) warnings.push(`有 ${ft.tentativeCount} 段經歷未註明工作性質，年資已照期間計入，但標示「正職待確認」`);
       const claimed = primary.sub.claimedYears;
       candidates.push({
         key: `${job}:${ident}`, jobCode: job, primary, members: sorted,
         channels: [...new Set(sorted.map((e) => e.sub.channel))],
         firstReceivedAt: sorted[0].sub.receivedAt, lastReceivedAt: sorted[sorted.length - 1].sub.receivedAt,
-        fullTimeMonths: ft.months ?? 0, fullTimeUnknownCount: ft.unknownCount,
+        fullTimeMonths: ft.months, fullTimeUnknownCount: ft.unknownCount, fullTimeTentativeCount: ft.tentativeCount,
         otherExperienceNotes: primary.sub.experiences.filter((e) => e.employmentType !== '正職').map(expNote),
         warnings: claimed ? [...warnings, `平台自填總年資「${claimed}」僅供對照，未用於計算`] : warnings,
         otherJobs: [], sameNameHints: [],

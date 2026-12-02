@@ -18,7 +18,7 @@ import { candidateKeysOf, carryReview, correctionLog, listDecisions, listFixTarg
 import type { DecisionInput, FixInput } from './dupes.ts';
 import type { ActionResult, Ctx } from './actions.ts';
 import { openDb } from './db.ts';
-import { listCandidates, managerList, rejectionDraft, saveReview } from './review.ts';
+import { listCandidates, managerList, rejectionDraft, rejectionDrafts, saveReview } from './review.ts';
 import { listResumes } from './resumes.ts';
 import { listMails, moveMail } from './mails.ts';
 import type { MailAction } from './mails.ts';
@@ -167,6 +167,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       if (req.method === 'GET' && url.pathname === '/api/candidates') return send(res, 200, listCandidates(db));
       if (req.method === 'GET' && url.pathname === '/manager-list') return send(res, 200, renderManagerList(), 'text/html; charset=utf-8');
+      if (req.method === 'GET' && url.pathname === '/api/rejection-drafts') return send(res, 200, rejectionDrafts(db)); // 只產草稿，系統不寄信
       if (req.method === 'GET' && url.pathname === '/api/rejection-draft') {
         const r = rejectionDraft(db, url.searchParams.get('key') ?? '');
         return send(res, r.ok ? 200 : 400, r);
@@ -189,7 +190,7 @@ export function createReviewServer(opts: string | Ctx): Server {
     const cell = (s: string) => `<td>${esc(s)}</td>`;
     return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>面試名單（給用人主管）</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;margin:24px;color:#222}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;font-size:14px;text-align:left;vertical-align:top}th{background:#2f5d8a;color:#fff}.n{color:#666;font-size:13px}</style></head><body>
-<h1>面試名單（給用人主管）</h1><p class="n">只列招募專員已勾選「進面試」者；不含聯絡方式，也不含性別、年齡等個人屬性。</p>
+<h1>面試名單（給用人主管）</h1><p class="n">只列招募專員已勾選「進面試」者；不含聯絡方式，也不含任何受保護的個人屬性（系統依規定不保存）。</p>
 <table><tr><th>職缺</th><th>姓名</th><th>學歷</th><th>正職年資</th><th>專員理由</th><th>作品集／連結</th></tr>
 ${rows.map((r) => `<tr>${cell(`${r.jobCode} ${r.job}`)}${cell(r.name)}${cell(r.education)}${cell(r.fulltime)}${cell(r.reason)}${cell(r.links.join('\n'))}</tr>`).join('') || '<tr><td colspan="6">目前沒有勾選進面試的人</td></tr>'}</table></body></html>`;
   }
@@ -198,7 +199,10 @@ ${rows.map((r) => `<tr>${cell(`${r.jobCode} ${r.job}`)}${cell(r.name)}${cell(r.e
 
 export function startServer(opts: string | Ctx, port = 3000): Promise<Server> {
   const s = createReviewServer(opts);
-  return new Promise((resolve) => s.listen(port, '127.0.0.1', () => resolve(s)));
+  return new Promise((resolve, reject) => {
+    s.once('error', reject); // 例如連接埠已被占用（EADDRINUSE），交給呼叫端處理，不要讓程式直接崩潰
+    s.listen(port, '127.0.0.1', () => { s.off('error', reject); resolve(s); });
+  });
 }
 
 const PAGE = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>履歷篩選系統</title>
@@ -209,7 +213,8 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6p
 .od{color:#b00020;font-weight:bold}.warn{color:#a15c00;cursor:help}.sec{color:#b00020;cursor:help}.msg{min-height:1.2em;font-size:13px}.ok{color:#1b7a2b}.err{color:#b00020}
 .danger{border-top:1px dashed #b00020;padding-top:8px;color:#b00020}.clr{border:1px solid #b00020;color:#b00020;background:#fff}.ops{border:1px solid #2f5d8a;border-radius:6px;margin-bottom:16px}.ops legend{font-weight:bold;color:#2f5d8a}.primary{background:#2f5d8a;color:#fff}.log{white-space:pre-wrap;font-size:13px;background:#f7f7f7;border:1px solid #ddd;padding:8px;min-height:1.5em}button:disabled{opacity:.5}
 .filters{background:#f4f7fb;border:1px solid #d6e0ee;border-radius:6px;padding:8px}.tabs{display:flex;gap:8px;margin-bottom:14px}.tab{padding:8px 22px;border:1px solid #2f5d8a;background:#fff;color:#2f5d8a;cursor:pointer}.tab.on{background:#2f5d8a;color:#fff}.page[hidden]{display:none}
-h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable th,#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
+h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}
+table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fx td{overflow-wrap:anywhere;word-break:break-word}.fx td input:not([type=checkbox]),.fx td select{width:100%;box-sizing:border-box}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
 </style></head><body>
 <h1>履歷篩選系統（本機）</h1>
 <div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">搜尋與比較</button></div>
@@ -239,29 +244,45 @@ h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;over
 <input id="rsmin" type="number" min="0" placeholder="最低" style="width:80px" disabled> ～ <input id="rsmax" type="number" min="0" placeholder="最高" style="width:80px" disabled></label>
 <button id="rreset">重設條件</button>
 </div>
-<div class="wrap"><table id="rtable"><colgroup><col style="width:9%"><col style="width:6%"><col style="width:13%"><col style="width:11%"><col style="width:8%"><col style="width:6%"><col style="width:7%"><col style="width:6%"><col style="width:6%"><col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:8%"><col style="width:5%"></colgroup><thead><tr><th>職缺</th><th>姓名</th><th>聯絡資料</th><th>投遞</th><th>學歷</th><th>正職年資</th><th>技能</th><th>證照</th><th>語言</th><th>期望薪資</th><th>可到職日</th><th>作品集</th><th>工作經歷</th><th>提醒</th></tr></thead><tbody id="rrows"></tbody></table></div>
+<div class="wrap"><table id="rtable" class="fx"><colgroup><col style="width:8%"><col style="width:5.5%"><col style="width:11%"><col style="width:10.5%"><col style="width:6.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:5%"><col style="width:5%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:7.5%"><col style="width:6%"></colgroup><thead><tr><th>職缺</th><th>姓名</th><th>聯絡資料</th><th>投遞</th><th>學歷</th><th>正職年資</th><th>技能</th><th>證照</th><th>語言</th><th>期望薪資</th><th>可到職日</th><th>作品集</th><th>工作經歷</th><th>提醒</th></tr></thead><tbody id="rrows"></tbody></table></div>
 </div>
 <div id="p2" class="page" hidden>
 <h1>履歷覆核</h1>
 <div class="bar"><label>職缺 <select id="job"><option value="">全部</option></select></label>
 <label>狀態 <select id="flt"><option value="">全部</option><option value="todo">尚未決定</option><option value="od">逾期未回覆</option><option value="進面試">進面試</option><option value="備取">備取</option><option value="不適合">不適合</option></select></label>
 <a href="/manager-list" target="_blank">開啟給主管的面試名單</a><span class="msg" id="msg"></span></div>
-<table><thead><tr><th>職缺</th><th>姓名／聯絡</th><th>管道</th><th>首次投遞</th><th>提醒</th><th>決定</th><th>理由（必填）</th><th>備註</th><th>已回覆</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<table class="fx"><colgroup><col style="width:11%"><col style="width:17%"><col style="width:8%"><col style="width:9.5%"><col style="width:7%"><col style="width:10.5%"><col style="width:13%"><col style="width:10.5%"><col style="width:6%"><col style="width:7.5%"></colgroup><thead><tr><th>職缺</th><th>姓名／聯絡</th><th>管道</th><th>首次投遞</th><th>提醒</th><th>決定</th><th>理由（必填）</th><th>備註</th><th>已回覆</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <div id="draft"></div>
+<h2>婉拒信草稿清單（已標「不適合」的人）</h2>
+<p class="msg">系統不會寄出任何信件。請逐封確認內容後，複製到您的信箱自行寄出；寄出後可在上表勾「已回覆」。草稿不含內部判斷理由。</p>
+<div class="bar"><button id="rdreload">重新整理清單</button><button id="rdcopyall">複製全部草稿</button><span class="msg" id="rdmsg"></span></div>
+<div id="rdlist"></div>
 </div>
 <div id="p3" class="page" hidden>
 <h1>非履歷郵件（職缺到期提醒、應徵者詢問、無法判斷）</h1>
 <p class="msg">履歷信不會出現在這裡。移到垃圾桶不會刪檔，可隨時還原；要永久刪除須先放進垃圾桶。</p>
 <span class="msg" id="mmsg"></span>
 <h2>郵件匣</h2>
-<div class="wrap"><table><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>摘要</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div>
+<div class="wrap"><table class="fx"><colgroup><col style="width:9%"><col style="width:18%"><col style="width:22%"><col style="width:11%"><col style="width:30%"><col style="width:10%"></colgroup><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>摘要</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div>
 <h2>垃圾桶</h2>
-<div class="wrap"><table><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>丟棄時間</th><th></th></tr></thead><tbody id="trows"></tbody></table></div>
+<div class="wrap"><table class="fx"><colgroup><col style="width:9%"><col style="width:18%"><col style="width:22%"><col style="width:11%"><col style="width:30%"><col style="width:10%"></colgroup><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>丟棄時間</th><th></th></tr></thead><tbody id="trows"></tbody></table></div>
 </div>
 <div id="p4" class="page" hidden></div>
 <div id="p5" class="page" hidden></div>
 <div id="p6" class="page" hidden></div>
 <div id="p7" class="page" hidden></div>
+<script>
+window.matchResume=(d,f)=>{if(f.ch&&!d.channels.includes(f.ch))return false;
+const yr=parseFloat(f.yr);if(yr>0){const ok=d.fulltimeMonths>=yr*12||(f.yu&&d.fulltimeUnknown>0&&d.fulltimeMonths<yr*12);if(!ok)return false}
+if(f.cs==='has'&&!d.certs.trim())return false;if(f.cs==='none'&&d.certs.trim())return false;
+const ck=(f.ck||'').trim().toLowerCase();if(ck&&!d.certs.toLowerCase().includes(ck))return false;
+const lk=(f.lk||'').trim().toLowerCase();if(lk&&!d.languages.toLowerCase().includes(lk))return false;
+if(f.st&&d.salaryType!==f.st)return false;
+if(f.st==='月薪'||f.st==='時薪'){const lo=parseFloat(f.lo),hi=parseFloat(f.hi);if(lo>=0&&!(d.salaryAmount>=lo))return false;if(hi>=0&&!(d.salaryAmount<=hi))return false}
+const q=(f.q||'').trim().toLowerCase();if(q){const exp=d.experiences.map(x=>x.company+'｜'+x.title+'｜'+x.period+'｜'+x.type+'｜'+x.months).join(' ');if(!(d.name+' '+d.skills+' '+exp+' '+d.certs).toLowerCase().includes(q))return false}
+return true};
+window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.className='fx';const g=document.createElement('colgroup');for(const w of widths){const c=document.createElement('col');c.style.width=w+'%';g.append(c)}t.append(g,...kids);return t};
+</script>
 <script src="/web/judge.js"></script>
 <script src="/web/report.js"></script>
 <script src="/web/dupes.js"></script>
@@ -276,29 +297,34 @@ for(const d of data){if(job&&d.jobCode!==job)continue;if(f==='todo'&&d.decision)
 const dec=el('select',{},...['','進面試','備取','不適合'].map(v=>new Option(v||'（未決定）',v)));dec.value=d.decision||'';
 const rs=el('input',{className:'reason',value:d.reason,placeholder:'一句理由'});const nt=el('input',{value:d.note,placeholder:'備註'});const rp=el('input',{type:'checkbox',checked:!!d.repliedAt,title:d.repliedAt||''});
 const tip=[...d.warnings].join('\\n');const stip=d.securityFlags.join('\\n');
-const save=el('button',{textContent:'儲存',onclick:async()=>{const r=await fetch('/api/review',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-By':'recruit-ui'},body:JSON.stringify({key:d.key,decision:dec.value||null,reason:rs.value,note:nt.value,replied:rp.checked})});const j=await r.json();if(j.ok){say('已儲存：'+d.name,true);await load()}else say(j.error,false)}});
+const save=el('button',{textContent:'儲存',onclick:async()=>{const r=await fetch('/api/review',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-By':'recruit-ui'},body:JSON.stringify({key:d.key,decision:dec.value||null,reason:rs.value,note:nt.value,replied:rp.checked})});const j=await r.json();if(j.ok){say('已儲存：'+d.name,true);await load();loadDrafts()}else say(j.error,false)}});
 const letter=d.decision==='不適合'?el('button',{textContent:'婉拒信草稿',onclick:async()=>{const j=await (await fetch('/api/rejection-draft?key='+encodeURIComponent(d.key))).json();$('#draft').replaceChildren(j.ok?el('div',{className:'draft',textContent:'收件人：'+j.to+'\\n主旨：'+j.subject+'\\n\\n'+j.body}):el('div',{className:'err',textContent:j.error}))}}):'';
 tb.append(el('tr',{},el('td',{textContent:d.jobCode+' '+d.jobTitle}),el('td',{},d.name,el('br'),el('small',{textContent:d.phone+' '+d.email})),el('td',{textContent:d.channels.join('、')+(d.submissions>1?'（'+d.submissions+'次投遞）':'')}),el('td',{textContent:d.firstReceivedAt.slice(0,16).replace('T',' ')}),
 el('td',{},d.overdue?el('span',{className:'od',textContent:'逾期 '+d.daysElapsed+' 天 '}):'',tip?el('span',{className:'warn',textContent:'⚠',title:tip}):'',stip?el('span',{className:'sec',textContent:' 🛡夾帶指令',title:stip}):''),
 el('td',{},dec),el('td',{},rs),el('td',{},nt),el('td',{},rp),el('td',{},save,letter)))}}
 $('#job').onchange=render;$('#flt').onchange=render;load();
+let rdData=[];const draftText=(x)=>'收件人：'+x.to+'\\n主旨：'+x.subject+'\\n\\n'+x.body;
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch{return false}}
+async function loadDrafts(){const j=await (await fetch('/api/rejection-drafts')).json();rdData=Array.isArray(j)?j:[];
+$('#rdmsg').className='msg';$('#rdmsg').textContent='共 '+rdData.length+' 封草稿';
+$('#rdlist').replaceChildren(...(rdData.length?rdData.map(x=>{const pre=el('div',{className:'draft',textContent:draftText(x)});
+const cp=el('button',{textContent:'複製這封',onclick:async()=>{const ok=await copyText(draftText(x));$('#rdmsg').className='msg '+(ok?'ok':'err');$('#rdmsg').textContent=ok?'已複製：'+x.name+'（請到信箱貼上並自行寄出）':'無法自動複製，請手動選取文字複製'}});
+return el('details',{className:'filters',style:'margin-bottom:6px'},el('summary',{textContent:x.jobCode+' '+x.job+'｜'+x.name+'｜'+x.to+(x.repliedAt?'｜已回覆':'｜尚未回覆')}),cp,pre)}):[el('p',{className:'dim',textContent:'目前沒有標示「不適合」的人。'})]))}
+$('#rdreload').onclick=loadDrafts;
+$('#rdcopyall').onclick=async()=>{if(!rdData.length)return;const ok=await copyText(rdData.map(draftText).join('\\n\\n==========\\n\\n'));$('#rdmsg').className='msg '+(ok?'ok':'err');$('#rdmsg').textContent=ok?'已複製 '+rdData.length+' 封草稿（系統不會寄信，請自行寄出）':'無法自動複製，請逐封展開後手動複製'};
+loadDrafts();
 function more(preview,lines,cls){return el('details',{className:'more'},el('summary',{},el('span',{className:'pv '+(cls||''),textContent:preview,title:preview})),el('div',{className:'body'},...lines.map(t=>el('div',{textContent:t}))))}
 const none=()=>el('span',{className:'dim',textContent:'—'});
 let rdata=[];
 async function loadResumes(){const j=await (await fetch('/api/resumes')).json();rdata=Array.isArray(j)?j:[];const sel=$('#rjob');const cur=sel.value;sel.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.jobs.map(j=>j.code+' '+j.title)))].sort().forEach(x=>sel.add(new Option(x,x.split(' ')[0])));sel.value=cur;const cc=$('#rch'),cv=cc.value;cc.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.channels))].sort().forEach(x=>cc.add(new Option(x,x)));cc.value=cv;renderResumes()}
-function renderResumes(){const job=$('#rjob').value,q=$('#rq').value.trim().toLowerCase();const tb=$('#rrows');tb.replaceChildren();let n=0;
+function renderResumes(){const job=$('#rjob').value;const tb=$('#rrows');tb.replaceChildren();let n=0;
+const f={q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked,cs:$('#rcs').value,ck:$('#rcert').value,lk:$('#rlang').value,st:$('#rsal').value,lo:$('#rsmin').value,hi:$('#rsmax').value};
 for(const d of rdata){if(job&&!d.jobs.some(j=>j.code===job))continue;
-const ch=$('#rch').value;if(ch&&!d.channels.includes(ch))continue;
-const yr=parseFloat($('#ryr').value);if(yr>0){const ok=d.fulltimeMonths>=yr*12||($('#ryu').checked&&d.fulltimeUnknown>0&&d.fulltimeMonths<yr*12);if(!ok)continue}
-const cs=$('#rcs').value;if(cs==='has'&&!d.certs.trim())continue;if(cs==='none'&&d.certs.trim())continue;
-const ck=$('#rcert').value.trim().toLowerCase();if(ck&&!d.certs.toLowerCase().includes(ck))continue;
-const lk=$('#rlang').value.trim().toLowerCase();if(lk&&!d.languages.toLowerCase().includes(lk))continue;
-const st=$('#rsal').value;if(st&&d.salaryType!==st)continue;
-if(st==='月薪'||st==='時薪'){const lo=parseFloat($('#rsmin').value),hi=parseFloat($('#rsmax').value);if(lo>=0&&!(d.salaryAmount>=lo))continue;if(hi>=0&&!(d.salaryAmount<=hi))continue}
-const exp=d.experiences.map(x=>x.company+'｜'+x.title+'｜'+x.period+'｜'+x.type+'｜'+x.months).join(' ');
-if(q&&!(d.name+' '+d.skills+' '+exp+' '+d.certs).toLowerCase().includes(q))continue;n++;
+if(!window.matchResume(d,f))continue;n++;
 const expLines=d.experiences.map(x=>x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'+(x.duties?'：'+x.duties:''));
-const ex=d.experiences.length?more(d.experiences.length+' 段：'+d.experiences[0].company,expLines):(d.freeTextExperience?more('敘述文字（點開看原文）',[d.freeTextExperience]):none());
+const scr=d.screeningAnswer?more('排班：'+d.screeningAnswer,['篩選題「固定可排班的星期與時段區間？」','回答：'+d.screeningAnswer]):null;
+const ex=d.experiences.length?more(d.experiences.length+' 段：'+d.experiences[0].company,expLines):(d.freeTextExperience?more('敘述文字（點開看原文）',[d.freeTextExperience]):(scr||none()));
+if(scr&&ex!==scr)ex.append(scr);
 if(d.otherExperienceNotes.length)ex.append(el('div',{className:'n',textContent:'非正職備註：'+d.otherExperienceNotes.join('；')}));
 const tip=[...d.warnings].join('\\n');const stip=d.securityFlags.join('\\n');
 const nameCell=el('td',{},d.name);if(d.sameNameHints.length)nameCell.append(el('div',{className:'warn'},more('👥 同名不同人',d.sameNameHints)));

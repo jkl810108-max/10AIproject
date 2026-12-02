@@ -1,8 +1,11 @@
 // 必要條件判定：符合（必要條件都過）／待確認（需要再打電話問）／未達（必要條件有一條不符）。
 // 不淘汰：未達也保留紀錄。加分條件每條 1 分，只用來排序。受保護的個人資料與自傳不參與判定。
 import type { DatabaseSync } from 'node:sqlite';
-import { has, matchResume, norm, JUDGE_SCOPES } from './lib/match.ts';
+import { has, matchResume, norm, snippet, JUDGE_SCOPES } from './lib/match.ts';
 import type { MatchExp, MatchView } from './lib/match.ts';
+import { monthsUnion, tenure, tenureKind } from './lib/exp.ts';
+import type { TenureKind } from './lib/exp.ts';
+import { expandGroups, synonymNote } from './lib/synonyms.ts';
 import type { BonusRule, JobRules, MustRule, RulesFile } from './rules.ts';
 import { computeFlags } from './flags.ts';
 import type { Flag } from './flags.ts';
@@ -25,7 +28,10 @@ export interface MustResult { id: string; label: string; status: Status; reason:
 export interface BonusHit { id: string; label: string; evidence: string }
 export interface Judgement {
   candidateKey: string; jobCode: string; status: Status; must: MustResult[]; bonus: BonusHit[]; bonusTotal: number;
-  relatedMonths: number | null; allFulltimeMonths: number;
+  /** 相關年資（明載正職＋正職待確認）；relatedConfirmedMonths 只算明載正職。 */
+  relatedMonths: number | null; relatedConfirmedMonths: number | null;
+  /** 全部正職年資（與履歷資料表同一個計算函式 tenure()）。 */
+  allFulltimeMonths: number; allTentativeCount: number;
 }
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -36,22 +42,7 @@ export function fmtMonths(n: number): string {
   return `${y ? `${y} 年` : ''}${m ? `${y ? ' ' : ''}${m} 個月` : y ? '' : '0 個月'}`;
 }
 
-const NON_FULLTIME = ['兼職', '實習', '接案/自由工作'];
-const isConflict = (e: JudgeExp): boolean => e.notes.some((n) => n.includes('但職稱／公司含'));
-/** 可以放心算進正職年資：履歷明載全職、沒有矛盾、有起訖月份。 */
-const countsAsFulltime = (e: JudgeExp): boolean => e.employmentType === '正職' && e.typeBasis !== 'assumed' && !isConflict(e) && e.precision === 'month' && !!e.months && !!e.start;
-
-/** 月份聯集：重疊的期間不重複計算。 */
-export function monthsUnion(exps: JudgeExp[]): number {
-  const set = new Set<number>();
-  for (const e of exps) {
-    const m = /^(\d{4})-(\d{2})$/.exec(e.start ?? '');
-    if (!m || !e.months) continue;
-    const base = +m[1] * 12 + +m[2] - 1;
-    for (let i = 0; i < e.months; i++) set.add(base + i);
-  }
-  return set.size;
-}
+export { monthsUnion }; // 年資計算統一放在 lib/exp.ts（履歷資料表與判定共用）
 
 const groupsMatch = (text: string, groups: string[][]): string[] | null => {
   const hits: string[] = [];
@@ -94,38 +85,62 @@ export function parseSchedule(ans: string): Schedule | null {
 
 const scheduleCalc = (s: Schedule): string => `週${s.days.map((d) => '一二三四五六日'[d]).join('、')}，每次 ${s.hours} 小時，每週最多 ${s.weekly} 小時`;
 
-function evalYears(r: MustRule, v: JudgeView): MustResult {
-  const need = (r.minYears as number) * 12;
-  const related: Array<{ e: JudgeExp; label: string; hits: string[] }> = [];
-  const lines: string[] = [];
-  let unknown = false;
+interface RelatedItem { e: JudgeExp; label: string; hits: string[]; text: string; excluded: string[]; kind: TenureKind; why: string }
+
+/** 與 years 規則相關的每一段經歷（比對時套用同義詞表），並標出年資歸類（與履歷資料表共用 tenureKind）。 */
+function relatedItems(r: MustRule, v: JudgeView): RelatedItem[] {
+  const groups = expandGroups(r.groups ?? []);
+  const out: RelatedItem[] = [];
   for (const e of v.experiences) {
     const text = `${e.company} ${e.title}\n${e.duties}`;
-    const hits = groupsMatch(text, r.groups ?? []);
+    const hits = groupsMatch(text, groups);
     if (!hits) continue;
-    const label = `${e.start ?? '?'} ${e.company} ${e.title}`.trim();
-    const ex = (r.exclude ?? []).filter((w) => w && norm(text).includes(norm(w)));
-    if (ex.length) { lines.push(`不計入：${esc(label)}（含「${esc(ex.join('、'))}」，依規則不列計）`); continue; }
-    if (countsAsFulltime(e)) { related.push({ e, label, hits }); continue; }
-    if (NON_FULLTIME.includes(e.employmentType)) { lines.push(`不計入：${esc(label)}（${esc(e.employmentType)}，不計入正職年資）`); continue; }
-    unknown = true;
-    const why = isConflict(e) ? '工作性質標示與職稱矛盾' : e.typeBasis === 'assumed' ? '工作性質未註明' : '期間只有年份，無法計算月數';
-    lines.push(`待確認：${esc(label)}（${why}）`);
+    const { kind, why } = tenureKind(e);
+    out.push({ e, label: `${e.start ?? '?'} ${e.company} ${e.title}`.trim(), hits, text, excluded: (r.exclude ?? []).filter((w) => w && norm(text).includes(norm(w))), kind, why });
   }
-  const got = monthsUnion(related.map((x) => x.e));
-  const ev = [...related.map((x) => `計入：${esc(x.label)}（${fmtMonths(x.e.months as number)}，命中「${esc(x.hits.join('、'))}」）`), ...lines];
+  return out;
+}
+
+const hitText = (r: MustRule, hits: string[]): string => hits.map((h, i) => `「${esc(h)}」${esc(synonymNote(h, (r.groups ?? [])[i] ?? []))}`).join('、');
+/** 原文引用：該段經歷的公司、職稱與工作內容，標出命中的詞。 */
+const quote = (x: RelatedItem): string => `原文：${snippet(x.text, x.hits, 40)}`;
+
+function evalYears(r: MustRule, v: JudgeView): MustResult {
+  const need = (r.minYears as number) * 12;
+  const items = relatedItems(r, v);
+  const counted = items.filter((x) => !x.excluded.length && (x.kind === 'confirmed' || x.kind === 'tentative'));
+  const confirmed = counted.filter((x) => x.kind === 'confirmed');
+  const tentative = counted.filter((x) => x.kind === 'tentative');
+  const unknown = items.filter((x) => !x.excluded.length && x.kind === 'unknownPeriod');
+  const ev: string[] = [];
+  for (const x of counted) {
+    const tag = x.kind === 'confirmed' ? '計入' : '計入（正職待確認）';
+    ev.push(`${tag}：${esc(x.label)}（${fmtMonths(x.e.months as number)}，${esc(x.why)}；命中${hitText(r, x.hits)}）－${quote(x)}`);
+  }
+  for (const x of items) {
+    if (x.excluded.length) ev.push(`不計入：${esc(x.label)}（含「${esc(x.excluded.join('、'))}」，依規則不列計）－${quote(x)}`);
+    else if (x.kind === 'excluded') ev.push(`不計入：${esc(x.label)}（${esc(x.why)}）－${quote(x)}`);
+    else if (x.kind === 'unknownPeriod') ev.push(`待確認：${esc(x.label)}（${esc(x.why)}）－${quote(x)}`);
+  }
+  const gotC = monthsUnion(confirmed.map((x) => x.e));
+  const gotAll = monthsUnion(counted.map((x) => x.e));
   const base = { id: r.id, label: r.label, evidence: ev };
-  if (got >= need) return { ...base, status: 'pass', reason: `相關正職經驗 ${fmtMonths(got)}，達 ${r.minYears} 年` };
-  if (unknown) return { ...base, status: 'pending', reason: `可確認的相關正職經驗 ${fmtMonths(got)}；另有經歷的工作性質或期間待確認` };
+  if (gotC >= need) return { ...base, status: 'pass', reason: `相關正職經驗 ${fmtMonths(gotC)}，達 ${r.minYears} 年` };
+  if (gotAll >= need) {
+    const whys = [...new Set(tentative.map((x) => x.why.replace(/，正職待確認$/, '')))].join('、');
+    return { ...base, status: 'pending', reason: `相關經驗 ${fmtMonths(gotAll)}，已達 ${r.minYears} 年；但其中 ${tentative.length} 段${whys}（正職待確認），需確認是否為正職${gotC ? `（明載正職的部分為 ${fmtMonths(gotC)}）` : ''}` };
+  }
+  if (unknown.length) return { ...base, status: 'pending', reason: `可計算的相關經驗 ${fmtMonths(gotAll)}${tentative.length ? '（含正職待確認）' : ''}；另有 ${unknown.length} 段經歷只寫年份，月數待確認` };
   if (!v.hasStructuredExp) return { ...base, status: 'pending', reason: v.freeText ? '經歷為敘述文字，無法逐段計算，需人工確認' : '履歷沒有條列工作經歷，需詢問' };
-  return { ...base, status: 'fail', reason: `相關正職經驗 ${fmtMonths(got)}，未達 ${r.minYears} 年` };
+  return { ...base, status: 'fail', reason: `相關經驗 ${fmtMonths(gotAll)}${tentative.length ? '（已含正職待確認的經歷）' : ''}，未達 ${r.minYears} 年` };
 }
 
 function evalKeyword(r: MustRule, v: JudgeView): MustResult {
-  const crs = matchResume(v, r.groups ?? [], JUDGE_SCOPES);
-  const missing = crs.filter((c) => !c.matched).map((c) => c.alts.join(' 或 '));
-  const evidence = crs.flatMap((c) => c.hits.slice(0, 1).map((h) => `${esc(h.field)}：${h.snippet}`));
-  if (!missing.length) return { id: r.id, label: r.label, status: 'pass', reason: `履歷提到：${crs.map((c) => c.hits[0].kw[0]).join('、')}`, evidence };
+  const groups = r.groups ?? [];
+  const crs = matchResume(v, expandGroups(groups), JUDGE_SCOPES);
+  const missing = crs.map((c, i) => (c.matched ? '' : groups[i].join(' 或 ') + (c.alts.length > groups[i].length ? '（含同義詞）' : ''))).filter(Boolean);
+  const evidence = crs.flatMap((c, i) => c.hits.slice(0, 1).map((h) => `${esc(h.field)}：${h.snippet}${esc(synonymNote(h.kw[0], groups[i]))}`));
+  if (!missing.length) return { id: r.id, label: r.label, status: 'pass', reason: `履歷提到：${crs.map((c, i) => c.hits[0].kw[0] + synonymNote(c.hits[0].kw[0], groups[i])).join('、')}`, evidence };
   return { id: r.id, label: r.label, status: 'pending', reason: `履歷沒有寫到：${missing.join('；')}（需詢問）`, evidence };
 }
 
@@ -141,8 +156,9 @@ function evalSchedule(r: MustRule, v: JudgeView, forceManual: boolean): MustResu
   const ans = v.screening.trim();
   if (!ans) return { id: r.id, label: r.label, status: 'pending', reason: '履歷沒有可排班時段的資料，需詢問', evidence: [] };
   const s = parseSchedule(ans);
-  if (!s) return { id: r.id, label: r.label, status: 'pending', reason: `無法從回答判斷排班時數，需詢問（回答：${ans}）`, evidence: [`篩選題回答：${esc(ans)}`] };
-  const ev = [`篩選題回答：${esc(ans)}`, `系統計算：${scheduleCalc(s)}`];
+  const q = '篩選題「固定可排班的星期與時段區間？」回答：';
+  if (!s) return { id: r.id, label: r.label, status: 'pending', reason: `無法從回答判斷排班時數，需詢問（回答：${ans}）`, evidence: [`${q}${esc(ans)}`] };
+  const ev = [`${q}${esc(ans)}`, `系統計算：${scheduleCalc(s)}`];
   if (forceManual) return { id: r.id, label: r.label, status: 'pending', reason: `需電話確認（系統計算僅供參考：${scheduleCalc(s)}）`, evidence: ev };
   const wOk = s.weekly >= (r.minWeeklyHours ?? 24);
   const hOk = s.hours >= (r.minSessionHours ?? 4);
@@ -158,7 +174,7 @@ function evalManual(r: MustRule, v: JudgeView): MustResult {
   }
   const evidence: string[] = [];
   if (r.hintGroups?.length) {
-    const crs = matchResume(v, r.hintGroups, JUDGE_SCOPES);
+    const crs = matchResume(v, expandGroups(r.hintGroups), JUDGE_SCOPES);
     if (crs.every((c) => c.matched)) evidence.push(...crs.flatMap((c) => c.hits.slice(0, 1).map((h) => `履歷提到（仍需電話確認）－${esc(h.field)}：${h.snippet}`)));
   }
   return { id: r.id, label: r.label, status: 'pending', reason: `需電話確認：${r.question}`, evidence };
@@ -176,8 +192,8 @@ function evalMust(r: MustRule, v: JudgeView): MustResult {
 
 function evalBonus(r: BonusRule, v: JudgeView): BonusHit | null {
   if (r.type === 'keyword') {
-    const crs = matchResume(v, r.groups ?? [], JUDGE_SCOPES);
-    if (crs.length && crs.every((c) => c.matched)) return { id: r.id, label: r.label, evidence: `${esc(crs[0].hits[0].field)}：${crs[0].hits[0].snippet}` };
+    const crs = matchResume(v, expandGroups(r.groups ?? []), JUDGE_SCOPES);
+    if (crs.length && crs.every((c) => c.matched)) return { id: r.id, label: r.label, evidence: `${esc(crs[0].hits[0].field)}：${crs[0].hits[0].snippet}${esc(synonymNote(crs[0].hits[0].kw[0], (r.groups ?? [])[0] ?? []))}` };
   } else if (r.type === 'toeic') {
     const txt = `${v.languages} ${v.certs} ${v.selfIntro}`;
     const m = /(?:多益|toeic)\D{0,6}(\d{3})/i.exec(txt.normalize('NFKC'));
@@ -195,32 +211,52 @@ export function judge(v: JudgeView, job: string, rules: JobRules): Judgement {
   const status: Status = st.includes('fail') ? 'fail' : st.includes('pending') ? 'pending' : 'pass';
   const bonus = rules.bonus.map((b) => evalBonus(b, v)).filter((b): b is BonusHit => !!b);
   const yearsRule = rules.must.find((r) => r.type === 'years');
-  const related = yearsRule
-    ? monthsUnion(v.experiences.filter((e) => countsAsFulltime(e) && groupsMatch(`${e.company} ${e.title}\n${e.duties}`, yearsRule.groups ?? []) && !(yearsRule.exclude ?? []).some((w) => w && norm(`${e.company} ${e.title}\n${e.duties}`).includes(norm(w)))))
-    : null;
+  const counted = yearsRule ? relatedItems(yearsRule, v).filter((x) => !x.excluded.length && (x.kind === 'confirmed' || x.kind === 'tentative')) : null;
+  const all = tenure(v.experiences); // 與履歷資料表同一個計算函式
   return {
-    candidateKey: v.key, jobCode: job, status, must, bonus, bonusTotal: rules.bonus.length, relatedMonths: related,
-    allFulltimeMonths: monthsUnion(v.experiences.filter(countsAsFulltime)),
+    candidateKey: v.key, jobCode: job, status, must, bonus, bonusTotal: rules.bonus.length,
+    relatedMonths: counted ? monthsUnion(counted.map((x) => x.e)) : null,
+    relatedConfirmedMonths: counted ? monthsUnion(counted.filter((x) => x.kind === 'confirmed').map((x) => x.e)) : null,
+    allFulltimeMonths: all.months, allTentativeCount: all.tentativeCount,
   };
 }
 
-export interface Ranked extends Judgement { rank: number | null; rankReason: string }
+export interface Ranked extends Judgement { rank: number | null; pendingRank: number | null; rankReason: string }
 
-/** 排序：符合 → 待確認 → 未達；同層分數（符合的加分條件數）高者先，同分依投遞時間先到先排。名次只給「符合」者。 */
+const tenureLine = (j: Judgement): string => {
+  const rel = j.relatedMonths === null ? '' : `相關正職年資 ${fmtMonths(j.relatedMonths)}${j.relatedConfirmedMonths !== null && j.relatedConfirmedMonths < j.relatedMonths ? `（含正職待確認；明載正職 ${fmtMonths(j.relatedConfirmedMonths)}）` : ''}；`;
+  return `${rel}全部正職年資 ${fmtMonths(j.allFulltimeMonths)}${j.allTentativeCount ? `（含 ${j.allTentativeCount} 段工作性質未註明，正職待確認）` : ''}`;
+};
+
+/**
+ * 排序：符合 → 待確認 → 未達；同層分數（符合的加分條件數）高者先，同分依投遞時間先到先排。
+ * 名次（rank）只給「符合」者；待確認者另給「待確認中的順序」（pendingRank），方便安排電話確認，不是名次。
+ */
 export function rankJob(rows: Array<{ j: Judgement; v: JudgeView }>): Ranked[] {
   const sorted = [...rows].sort((a, b) => STATUS_ORDER[a.j.status] - STATUS_ORDER[b.j.status] || b.j.bonus.length - a.j.bonus.length || a.v.firstReceivedAt.localeCompare(b.v.firstReceivedAt));
-  let pos = 0;
+  let pos = 0, pend = 0;
   return sorted.map(({ j }) => {
     if (j.status === 'pass') pos++;
-    const rel = j.relatedMonths === null ? '' : `相關正職年資 ${fmtMonths(j.relatedMonths)}；`;
+    if (j.status === 'pending') pend++;
+    const order = j.status === 'pass' ? '。排序：分數高者先，同分依投遞時間先到先排' : j.status === 'pending' ? `。待確認中排第 ${pend}（同樣依分數高者先、同分先到先排；確認後才會有正式名次）` : '';
     return {
-      ...j, rank: j.status === 'pass' ? pos : null,
-      rankReason: `${STATUS_LABEL[j.status]}；加分 ${j.bonus.length}/${j.bonusTotal} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label).join('、')}）` : ''}；${rel}全部正職年資 ${fmtMonths(j.allFulltimeMonths)}${j.status === 'pass' ? '。排序：分數高者先，同分依投遞時間先到先排' : ''}`,
+      ...j, rank: j.status === 'pass' ? pos : null, pendingRank: j.status === 'pending' ? pend : null,
+      rankReason: `${STATUS_LABEL[j.status]}；加分 ${j.bonus.length}/${j.bonusTotal} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label).join('、')}）` : ''}；${tenureLine(j)}${order}`,
     };
   });
 }
 
-export interface JudgeOutput { applied: Ranked[]; recommended: Array<{ candidateKey: string; jobCode: string; j: Judgement }> }
+/** 跨職缺推薦的兩層：recommend＝必要條件全符合；possible＝沒有未達、有待確認，且至少一條必要條件已符合（暫定，見 rules.json 的 recommend）。 */
+export type RecommendTier = 'recommend' | 'possible';
+export interface Recommendation { candidateKey: string; jobCode: string; tier: RecommendTier; j: Judgement }
+export interface JudgeOutput { applied: Ranked[]; recommended: Recommendation[] }
+
+export function recommendTier(j: Judgement, rules: RulesFile): RecommendTier | null {
+  if (j.status === 'pass') return 'recommend';
+  const p = rules.recommend?.possible;
+  if (j.status !== 'pending' || p?.enabled === false) return null;
+  return j.must.filter((m) => m.status === 'pass').length >= (p?.minPassMust ?? 1) ? 'possible' : null;
+}
 
 export function judgeAll(views: JudgeView[], rules: RulesFile): JudgeOutput {
   const applied: Ranked[] = [];
@@ -228,13 +264,14 @@ export function judgeAll(views: JudgeView[], rules: RulesFile): JudgeOutput {
     const rows = views.filter((v) => v.jobCode === job).map((v) => ({ v, j: judge(v, job, rules.jobs[job]) }));
     applied.push(...rankJob(rows));
   }
-  // 跨職缺推薦：必要條件全過、且本人沒投過的職缺；另列，不計入該職缺的符合人數
-  const recommended: JudgeOutput['recommended'] = [];
+  // 跨職缺推薦：本人沒投過的職缺；分「建議推薦」與「可能適合」兩層，都另列，不計入該職缺的符合人數
+  const recommended: Recommendation[] = [];
   for (const v of views) {
     for (const job of Object.keys(rules.jobs)) {
       if (v.appliedJobs.includes(job)) continue;
       const j = judge(v, job, rules.jobs[job]);
-      if (j.status === 'pass') recommended.push({ candidateKey: v.key, jobCode: job, j });
+      const tier = recommendTier(j, rules);
+      if (tier) recommended.push({ candidateKey: v.key, jobCode: job, tier, j });
     }
   }
   return { applied, recommended };
@@ -280,8 +317,9 @@ export function rescore(db: DatabaseSync, rules: RulesFile): JudgeOutput {
   const ins = db.prepare('INSERT INTO evaluations (candidate_key, job_code, kind, status, bonus_count, bonus_total, rank, rank_reason, detail, rules_version) VALUES (?,?,?,?,?,?,?,?,?,?)');
   db.exec('BEGIN');
   try {
-    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.bonus.length, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, relatedMonths: e.relatedMonths, allFulltimeMonths: e.allFulltimeMonths, flags: flagsOf(e.candidateKey, e.jobCode) }), rules.version);
-    for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.bonus.length, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, relatedMonths: r.j.relatedMonths, allFulltimeMonths: r.j.allFulltimeMonths, flags: flagsOf(r.candidateKey, r.jobCode) }), rules.version);
+    const tenureOf = (j: Judgement) => ({ relatedMonths: j.relatedMonths, relatedConfirmedMonths: j.relatedConfirmedMonths, allFulltimeMonths: j.allFulltimeMonths, allTentativeCount: j.allTentativeCount });
+    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.bonus.length, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, ...tenureOf(e), pendingRank: e.pendingRank, flags: flagsOf(e.candidateKey, e.jobCode) }), rules.version);
+    for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.bonus.length, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, ...tenureOf(r.j), tier: r.tier, flags: flagsOf(r.candidateKey, r.jobCode) }), rules.version);
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }
   return out;

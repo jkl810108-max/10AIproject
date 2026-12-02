@@ -5,7 +5,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
 import { normEmail, normPhone } from './lib/text.ts';
-import { monthsText } from './dedupe.ts';
+import { monthsText, tenureText } from './lib/exp.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -28,7 +28,9 @@ export interface ResumeRow {
   sameNameHints: string[];
   desiredSalary: string; availableDate: string; desiredLocation: string; employmentStatus: string;
   education: string[]; skills: string; certs: string; languages: string; portfolioUrls: string[];
-  fulltime: string; fulltimeMonths: number; fulltimeUnknown: number; salaryType: string; salaryAmount: number | null;
+  fulltime: string; fulltimeMonths: number; fulltimeUnknown: number; fulltimeTentative: number; salaryType: string; salaryAmount: number | null;
+  /** C 打工平台的篩選題答案（可排班時段）原文。 */
+  screeningAnswer: string;
   otherExperienceNotes: string[]; experiences: ExperienceRow[]; freeTextExperience: string;
   warnings: string[]; securityFlags: string[];
 }
@@ -99,6 +101,7 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
     const { keys, mine, show, c } = p;
     const ft = c.fulltime_months as number;
     const unknown = c.fulltime_unknown_count as number;
+    const tentative = (c.fulltime_tentative_count as number) ?? 0;
     const jobs: JobApplied[] = keys
       .map((k) => candByKey.get(k) as Row)
       .map((x) => ({ code: x.job_code as string, title: jobTitle(x.job_code as string), candidateKey: x.candidate_key as string, submissions: x.submission_count as number }))
@@ -119,12 +122,13 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
       desiredLocation: (show.desired_location as string) ?? '', employmentStatus: (show.employment_status as string) ?? '',
       education: arr(show.education), skills: (show.skills as string) ?? '', certs: (show.certs as string) ?? '', languages: (show.languages as string) ?? '',
       portfolioUrls: arr(show.portfolio_urls),
-      fulltimeMonths: ft, fulltimeUnknown: unknown, ...salaryFields((show.desired_salary as string) ?? ''),
-      fulltime: ft ? monthsText(ft) + (unknown ? `（另有 ${unknown} 段月數不明）` : '') : unknown ? '不明（僅標示年份）' : '0',
+      fulltimeMonths: ft, fulltimeUnknown: unknown, fulltimeTentative: tentative, ...salaryFields((show.desired_salary as string) ?? ''),
+      fulltime: tenureText({ months: ft, unknownCount: unknown, tentativeCount: tentative }),
+      screeningAnswer: (show.screening_answer as string) ?? '',
       otherExperienceNotes: arr(c.other_experience_notes),
       experiences: (exps.all(show.id as number) as Row[]).map((x) => ({
         company: (x.company as string) ?? '', title: (x.title as string) ?? '', period: period(x),
-        type: (x.employment_type as string) ?? '', months: x.months === null || x.months === undefined ? '不明' : monthsText(x.months as number),
+        type: x.type_basis === 'assumed' ? '未註明（正職待確認）' : (x.employment_type as string) ?? '', months: x.months === null || x.months === undefined ? '不明' : monthsText(x.months as number),
         duties: (x.duties as string) ?? '',
       })),
       freeTextExperience: (show.free_text_experience as string) ?? '',

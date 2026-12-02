@@ -53,15 +53,69 @@ export function classifyEmployment(
   return { type: '正職', basis: 'assumed', note: '履歷未標示工作性質，依履歷內容視為正職，請人工確認' };
 }
 
-export function fullTimeMonths(exps: Experience[]): { months: number | null; unknownCount: number } {
-  let total = 0;
-  let unknown = 0;
+export function monthsText(m: number): string {
+  const y = Math.floor(m / 12);
+  const r = m % 12;
+  return `${y ? `${y}年` : ''}${r || !y ? `${r}個月` : ''}`;
+}
+
+// ---------------------------------------------------------------- 正職年資（履歷資料表、判定、主管名單、搜尋共用同一套）
+/** 年資計算需要的經歷欄位（Experience 與判定用的 JudgeExp 都符合）。 */
+export interface TenureExp { start: string | null; months: number | null; employmentType: string; typeBasis: string; precision: string; notes: string[] }
+/**
+ * confirmed：履歷明載正職、有起訖月份 → 計入。
+ * tentative：工作性質未註明／標示無法辨識／標示與職稱矛盾 → 仍照期間計入，但標「正職待確認」。
+ * excluded：兼職、實習、接案（含工讀、打工字樣）→ 一律不計入。
+ * unknownPeriod：只有年份或期間不完整 → 無法計算月數，不計入、列為月數不明。
+ */
+export type TenureKind = 'confirmed' | 'tentative' | 'excluded' | 'unknownPeriod';
+const NON_FULLTIME = ['兼職', '實習', '接案/自由工作'];
+
+export function tenureKind(e: TenureExp): { kind: TenureKind; why: string } {
+  if (NON_FULLTIME.includes(e.employmentType)) return { kind: 'excluded', why: `${e.employmentType}，不計入正職年資` };
+  if (e.precision !== 'month' || !e.start || !e.months) return { kind: 'unknownPeriod', why: '期間只有年份或不完整，無法計算月數' };
+  if (e.employmentType !== '正職') return { kind: 'tentative', why: '工作性質標示無法辨識，正職待確認' };
+  if (e.typeBasis === 'assumed') return { kind: 'tentative', why: '工作性質未註明，正職待確認' };
+  if (e.notes.some((n) => n.includes('但職稱／公司含'))) return { kind: 'tentative', why: '工作性質標示與職稱矛盾，正職待確認' };
+  return { kind: 'confirmed', why: '履歷明載正職' };
+}
+
+/** 月份聯集：重疊的期間不重複計算（起始月起算 months 個月）。 */
+export function monthsUnion(exps: Array<Pick<TenureExp, 'start' | 'months'>>): number {
+  const set = new Set<number>();
   for (const e of exps) {
-    if (e.employmentType !== '正職') continue;
-    if (e.months === null) unknown++;
-    else total += e.months;
+    const m = /^(\d{4})-(\d{2})$/.exec(e.start ?? '');
+    if (!m || !e.months) continue;
+    const base = +m[1] * 12 + +m[2] - 1;
+    for (let i = 0; i < e.months; i++) set.add(base + i);
   }
-  return { months: total, unknownCount: unknown };
+  return set.size;
+}
+
+export interface Tenure {
+  /** 正職年資（明載正職＋正職待確認，重疊不重複）。 */
+  months: number;
+  /** 只算明載正職的部分。 */
+  confirmedMonths: number;
+  /** 計入但「正職待確認」的段數。 */
+  tentativeCount: number;
+  /** 月數不明（只有年份）的段數。 */
+  unknownCount: number;
+}
+
+export function tenure(exps: TenureExp[]): Tenure {
+  const k = exps.map((e) => ({ e, kind: tenureKind(e).kind }));
+  const of = (...ks: TenureKind[]) => k.filter((x) => ks.includes(x.kind)).map((x) => x.e);
+  return {
+    months: monthsUnion(of('confirmed', 'tentative')), confirmedMonths: monthsUnion(of('confirmed')),
+    tentativeCount: of('tentative').length, unknownCount: of('unknownPeriod').length,
+  };
+}
+
+/** 年資的顯示文字（各頁一致）。 */
+export function tenureText(t: Pick<Tenure, 'months' | 'tentativeCount' | 'unknownCount'>): string {
+  if (!t.months) return t.unknownCount ? '不明（僅標示年份）' : '0';
+  return monthsText(t.months) + (t.tentativeCount ? `（含 ${t.tentativeCount} 段工作性質未註明，正職待確認）` : '') + (t.unknownCount ? `（另有 ${t.unknownCount} 段月數不明）` : '');
 }
 
 /** 任兩段（月份精度）經歷的月份有重疊（起訖月皆含）。 */

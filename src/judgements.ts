@@ -9,12 +9,14 @@ const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(
 
 export interface JudgementRow {
   key: string; name: string; jobCode: string; channels: string[]; firstReceivedAt: string; submissions: number;
-  status: 'pass' | 'pending' | 'fail'; rank: number | null; bonusCount: number; bonusTotal: number; rankReason: string;
-  must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; allFulltimeMonths: number;
+  status: 'pass' | 'pending' | 'fail'; rank: number | null; pendingRank: number | null; bonusCount: number; bonusTotal: number; rankReason: string;
+  must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; relatedConfirmedMonths: number | null; allFulltimeMonths: number; allTentativeCount: number;
   decision: string | null; reason: string; flags: Array<{ kind: string; level: string; text: string }>;
 }
 export interface RecommendedRow {
   key: string; name: string; appliedJobs: string[]; targetJob: string; bonusCount: number; bonusTotal: number; must: MustResult[]; bonus: BonusHit[];
+  /** recommend＝建議推薦（必要條件全符合）；possible＝可能適合（有待確認、無未達）。 */
+  tier: 'recommend' | 'possible'; status: 'pass' | 'pending';
 }
 export interface JudgementsOut {
   rulesVersion: number; note: string;
@@ -33,15 +35,16 @@ export function listJudgements(db: DatabaseSync): JudgementsOut {
     ORDER BY e.job_code, CASE e.status WHEN 'pass' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, e.bonus_count DESC, c.first_received_at`).all() as Row[];
   const recs = db.prepare(`
     SELECT e.*, c.name, c.job_code AS applied_job, c.other_jobs FROM evaluations e JOIN candidates c ON c.candidate_key = e.candidate_key
-    WHERE e.kind = 'recommended' ORDER BY e.job_code, e.bonus_count DESC, c.first_received_at`).all() as Row[];
+    WHERE e.kind = 'recommended' ORDER BY e.job_code, CASE e.status WHEN 'pass' THEN 0 ELSE 1 END, e.bonus_count DESC, c.first_received_at`).all() as Row[];
   const jobs = JOBS.map((j) => {
     const mine = rows.filter((r) => r.job_code === j.code).map((r): JudgementRow => {
-      const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; allFulltimeMonths: number; flags?: JudgementRow['flags'] };
+      const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; relatedConfirmedMonths?: number | null; allFulltimeMonths: number; allTentativeCount?: number; pendingRank?: number | null; flags?: JudgementRow['flags'] };
       return {
         key: r.candidate_key as string, name: r.name as string, jobCode: j.code, channels: arr(r.channels), firstReceivedAt: r.first_received_at as string,
-        submissions: r.submission_count as number, status: r.status as JudgementRow['status'], rank: (r.rank as number) ?? null,
+        submissions: r.submission_count as number, status: r.status as JudgementRow['status'], rank: (r.rank as number) ?? null, pendingRank: d.pendingRank ?? null,
         bonusCount: r.bonus_count as number, bonusTotal: r.bonus_total as number, rankReason: (r.rank_reason as string) ?? '', must: d.must, bonus: d.bonus,
-        relatedMonths: d.relatedMonths, allFulltimeMonths: d.allFulltimeMonths, decision: (r.decision as string) ?? null, reason: (r.reason as string) ?? '', flags: d.flags ?? [],
+        relatedMonths: d.relatedMonths, relatedConfirmedMonths: d.relatedConfirmedMonths ?? d.relatedMonths, allFulltimeMonths: d.allFulltimeMonths, allTentativeCount: d.allTentativeCount ?? 0,
+        decision: (r.decision as string) ?? null, reason: (r.reason as string) ?? '', flags: d.flags ?? [],
       };
     });
     const counts = { pass: 0, pending: 0, fail: 0 };
@@ -49,8 +52,12 @@ export function listJudgements(db: DatabaseSync): JudgementsOut {
     return { code: j.code, title: j.title, counts, rows: mine };
   });
   const recommended = recs.map((r): RecommendedRow => {
-    const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[] };
-    return { key: r.candidate_key as string, name: r.name as string, appliedJobs: [r.applied_job as string, ...arr(r.other_jobs)], targetJob: r.job_code as string, bonusCount: r.bonus_count as number, bonusTotal: r.bonus_total as number, must: d.must, bonus: d.bonus };
+    const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[]; tier?: RecommendedRow['tier'] };
+    const status = r.status as RecommendedRow['status'];
+    return {
+      key: r.candidate_key as string, name: r.name as string, appliedJobs: [r.applied_job as string, ...arr(r.other_jobs)], targetJob: r.job_code as string,
+      bonusCount: r.bonus_count as number, bonusTotal: r.bonus_total as number, must: d.must, bonus: d.bonus, status, tier: d.tier ?? (status === 'pass' ? 'recommend' : 'possible'),
+    };
   });
   return {
     rulesVersion: rules.version, note: rules.note, jobs, recommended,

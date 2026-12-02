@@ -32,7 +32,7 @@
     const act = (action, label, cls) => el('button', { textContent: label, className: cls || '', onclick: async () => { if ((await post('/api/dup-action', { action, shaA: sg.shaA, shaB: sg.shaB, note: note.value, basis: sg.basis })).ok) load(); } });
     return el('div', { className: 'filters', style: 'margin-bottom:10px' },
       el('b', { textContent: LV[sg.level], style: `color:${COLOR[sg.level]}` }), el('span', { textContent: sg.sameJob ? '　（同一職缺）' : '　（不同職缺）' }),
-      el('div', { className: 'wrap', style: 'max-height:none;margin:6px 0' }, el('table', {}, tb)),
+      el('div', { className: 'wrap', style: 'max-height:none;margin:6px 0' }, window.fxTable([12, 44, 44], tb)),
       el('div', { textContent: '相同：' + (sg.basis.join('；') || '—') }), el('div', { className: 'warn', textContent: sg.conflicts.length ? '不同：' + sg.conflicts.join('、') : '' }),
       el('div', { className: 'bar' }, note, act('same', '確認是同一人，合併', 'primary'), act('different', '不是同一人')));
   }
@@ -47,7 +47,7 @@
     dupBox.append(el('details', {}, el('summary', { textContent: `僅姓名相同、其他都不同：${weak.length} 組（多半是不同人，需要時才看）` }), ...weak.map(card)));
 
     dupBox.append(el('h2', { textContent: '您已做的判定（可取消）' }));
-    dupBox.append(el('div', { className: 'wrap', style: 'max-height:none' }, el('table', {}, el('thead', {}, el('tr', {}, ...['判定', '履歷 A', '履歷 B', '備註', '時間', ''].map((t) => el('th', { textContent: t })))),
+    dupBox.append(el('div', { className: 'wrap', style: 'max-height:none' }, window.fxTable([15, 25, 25, 15, 12, 8], el('thead', {}, el('tr', {}, ...['判定', '履歷 A', '履歷 B', '備註', '時間', ''].map((t) => el('th', { textContent: t })))),
       el('tbody', {}, ...(j.decisions.length ? j.decisions.map((d) => el('tr', {}, el('td', { textContent: d.decision === 'same' ? '同一人（已合併）' : '不是同一人' }), el('td', { textContent: d.a }), el('td', { textContent: d.b }), el('td', { textContent: d.note }), el('td', { textContent: d.decidedAt }),
         el('td', {}, el('button', { textContent: d.decision === 'same' ? '取消合併' : '撤銷', onclick: async () => { if ((await post('/api/dup-action', { action: 'undo', id: d.id })).ok) load(); } })))) : [el('tr', {}, el('td', { colSpan: 6, textContent: '還沒有人工判定' }))])))));
     dupBox.append(el('details', {}, el('summary', { textContent: '處理紀錄（合併、取消、判定、撤銷）' }), el('div', {}, ...j.log.map((l) => el('div', { className: 'dim', textContent: `${l.at}　${l.label}：${l.a} ／ ${l.b}${l.note ? '（' + l.note + '）' : ''}` })))));
