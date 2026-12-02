@@ -33,7 +33,7 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
     return {
       key: r.candidate_key as string, jobCode: r.job_code as string, jobTitle: jobTitle(r.job_code as string), name: r.name as string,
       phone: r.phone as string, email: r.email as string, channels: arr(r.channels), submissions: r.submission_count as number,
-      firstReceivedAt: r.first_received_at as string, daysElapsed: days, overdue: days > REPORT_CONFIG.overdue.days && !r.replied_at,
+      firstReceivedAt: r.first_received_at as string, daysElapsed: days, overdue: days > REPORT_CONFIG.overdue.days && !r.replied_at && !r.decision, // 已勾已回覆、或已標決定，就不算逾期
       warnings: arr(r.warnings), securityFlags: arr(r.security_flags),
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,
     };

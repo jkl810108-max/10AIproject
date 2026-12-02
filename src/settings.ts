@@ -2,9 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+export type ChannelMetric = 'pass_rate' | 'pass_pending_rate' | 'pass_count';
 export interface ReportConfig {
   asOf: string;
   overdue: { days: number };
+  report: { metric: ChannelMetric; minSample: number };
 }
 
 export const REPORT_CONFIG: ReportConfig = JSON.parse(
