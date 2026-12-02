@@ -4,9 +4,18 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Candidate, SubEntry } from './dedupe.ts';
 import type { IngestResult } from './ingest.ts';
+import { rescore } from './judge.ts';
+import { loadRules } from './rules.ts';
 
 // evaluations 為已移除的舊評分表，仍列在此以便清掉舊資料庫裡殘留的表
 const MACHINE_TABLES = ['evaluations', 'experiences', 'submissions', 'candidates', 'notices', 'emails'];
+
+/** 判定表；舊資料庫（尚未用新版重新匯入）也要能讀，所以開啟時就確保存在。 */
+const EVALUATIONS_DDL = `CREATE TABLE IF NOT EXISTS evaluations (
+  candidate_key TEXT NOT NULL, job_code TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('applied','recommended')),
+  status TEXT NOT NULL, bonus_count INTEGER, bonus_total INTEGER, rank INTEGER, rank_reason TEXT, detail TEXT, rules_version INTEGER,
+  PRIMARY KEY (candidate_key, job_code)
+)`;
 
 export function openDb(path: string): DatabaseSync {
   mkdirSync(dirname(path), { recursive: true });
@@ -33,6 +42,7 @@ export function openDb(path: string): DatabaseSync {
     sha256 TEXT PRIMARY KEY,
     trashed_at TEXT NOT NULL
   )`);
+  db.exec(EVALUATIONS_DDL);
   return db;
 }
 
@@ -67,6 +77,7 @@ export function rebuildMachineTables(db: DatabaseSync): void {
       sender_name TEXT, sender_email TEXT, related_candidate_key TEXT
     );
   `);
+  db.exec(EVALUATIONS_DDL);
 }
 
 const j = (v: unknown): string => JSON.stringify(v);
@@ -117,4 +128,5 @@ export function writeAll(db: DatabaseSync, results: IngestResult[], entries: Sub
     db.exec('ROLLBACK');
     throw err;
   }
+  rescore(db, loadRules()); // 資料重建後依目前規則重算判定
 }
