@@ -1,23 +1,9 @@
 {
-  "_說明": "週報的統計定義。標示 provisional 的項目是暫定版，使用者尚未確認，可直接修改此檔。",
-  "weekStart": "2026-09-28",
-  "weekEnd": "2026-10-04",
   "asOf": "2026-10-05",
   "overdue": {
     "provisional": true,
     "days": 3,
     "unit": "日曆天",
-    "rule": "以今天日期減去『最早一次投遞日期』，天數大於 days 即為逾期；已填 replied_at 者不算。",
-    "defaultUnreplied": true,
-    "note": "郵件匯出沒有寄件匣，無法得知誰已回覆；未填回覆時間者一律視為未回覆（待 Q25 確認）。"
-  },
-  "scarcestJob": {
-    "provisional": true,
-    "definition": "候選池最薄：本週去重後人數最少的職缺。職缺說明沒有名額與急迫度，待 Q26 提供後改版。"
-  },
-  "channelQuality": {
-    "provisional": true,
-    "definition": "符合封數 ÷ 該管道收信封數。『符合』需要必要條件，待 A1–A3 確認後才能計算。",
-    "available": false
+    "rule": "以今天日期減去『最早一次投遞日期』，天數大於 days 即為逾期；已填 replied_at 者不算。"
   }
 }

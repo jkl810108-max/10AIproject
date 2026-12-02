@@ -3,10 +3,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export interface ReportConfig {
-  weekStart: string;
-  weekEnd: string;
   asOf: string;
-  overdue: { days: number; defaultUnreplied: boolean };
+  overdue: { days: number };
 }
 
 export const REPORT_CONFIG: ReportConfig = JSON.parse(
