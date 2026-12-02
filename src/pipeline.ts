@@ -2,6 +2,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dedupe } from './dedupe.ts';
+import { applyCorrections, loadCorrections, loadDecisions } from './dupes.ts';
 import type { Candidate, SubEntry } from './dedupe.ts';
 import { openDb, writeAll } from './db.ts';
 import { ingestFile } from './ingest.ts';
@@ -20,9 +21,10 @@ export interface ImportOutcome {
 export function importDir(dir: string, dbPath: string = DB_PATH): ImportOutcome {
   const files = readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.eml')).sort();
   const results = files.map((f) => ingestFile(join(dir, f)));
-  const { entries, candidates } = dedupe(results);
   const db = openDb(dbPath);
-  writeAll(db, results, entries, candidates);
+  applyCorrections(results, loadCorrections(db)); // 人工修正在去重之前套用
+  const { entries, candidates, links } = dedupe(results, loadDecisions(db));
+  writeAll(db, results, entries, candidates, links);
   db.close();
   return { results, entries, candidates };
 }
@@ -50,9 +52,10 @@ export function importInbox(dbPath: string = DB_PATH): InboxOutcome {
       results.push({ ...res, file: `${b}/${f}` });
     }
   }
-  const { entries, candidates } = dedupe(results);
   const db = openDb(dbPath);
-  writeAll(db, results, entries, candidates);
+  applyCorrections(results, loadCorrections(db));
+  const { entries, candidates, links } = dedupe(results, loadDecisions(db));
+  writeAll(db, results, entries, candidates, links);
   db.close();
   return { results, entries, candidates, batches: batches.length, skippedDuplicates: skipped };
 }

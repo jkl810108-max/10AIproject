@@ -7,6 +7,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
 import { normEmail, normPhone } from './lib/text.ts';
 import { REPORT_CONFIG } from './settings.ts';
+import { pendingSuggestionCount } from './dupes.ts';
 import type { ChannelMetric } from './settings.ts';
 
 type Row = Record<string, unknown>;
@@ -34,7 +35,7 @@ export interface NoticeItem { type: string; summary: string; sender: string; dat
 export interface Report {
   asOf: string; weekStart: string; weekEnd: string;
   metric: ChannelMetric; metricLabel: string; minSample: number; overdueDays: number;
-  overview: { mails: number; resumes: number; nonResume: number; people: number; candidates: number; mergedExtra: number; forwarded: number };
+  overview: { mails: number; resumes: number; nonResume: number; people: number; candidates: number; mergedExtra: number; forwarded: number; dupPending: number };
   channels: ChannelStat[]; bestChannel: ChannelStat | null; jobs: JobStat[]; scarcest: JobStat | null;
   overdue: OverdueItem[]; notices: NoticeItem[]; provisional: string[];
   email: string[];
@@ -80,6 +81,7 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
     const o2 = owner.get(k);
     if (o2) parent.set(find(c.candidate_key as string), find(o2)); else owner.set(k, c.candidate_key as string);
   }
+  for (const l of all('SELECT a, b FROM candidate_links')) if (parent.has(l.a as string) && parent.has(l.b as string)) parent.set(find(l.a as string), find(l.b as string));
   const people = new Set(cands.map((c) => find(c.candidate_key as string))).size;
 
   const status = (key: string): string | null => (evals.get(key)?.status as string) ?? null;
@@ -143,7 +145,7 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
     asOf, weekStart, weekEnd, metric, metricLabel: METRIC_LABEL[metric], minSample, overdueDays,
     overview: {
       mails: subs.length + nonResume.length, resumes: subs.length, nonResume: nonResume.length, people, candidates: cands.length,
-      mergedExtra: subs.length - cands.length, forwarded: subs.filter((s) => String(s.forwarded_by ?? '').startsWith('同事轉寄')).length,
+      mergedExtra: subs.length - cands.length, dupPending: pendingSuggestionCount(db), forwarded: subs.filter((s) => String(s.forwarded_by ?? '').startsWith('同事轉寄')).length,
     },
     channels, bestChannel, jobs, scarcest, overdue, notices,
     provisional: [
@@ -162,7 +164,7 @@ export function mailLines(r: Report): string[] {
   const o = r.overview;
   const b = r.bestChannel;
   const s = r.scarcest;
-  const lines = [`上週（${md(r.weekStart)}–${md(r.weekEnd)}）招募信箱共收到 ${o.mails} 封信，其中履歷 ${o.resumes} 封、應徵者 ${o.people} 人（重複投遞已合併計算，少計 ${o.mergedExtra} 封），非履歷信件 ${o.nonResume} 封不列入統計。`];
+  const lines = [`上週（${md(r.weekStart)}–${md(r.weekEnd)}）招募信箱共收到 ${o.mails} 封信，其中履歷 ${o.resumes} 封、應徵者 ${o.people} 人（重複投遞已合併計算，少計 ${o.mergedExtra} 封${o.dupPending ? `；另有 ${o.dupPending} 組疑似重複待確認，確認後人數可能再減少` : ""}），非履歷信件 ${o.nonResume} 封不列入統計。`];
   if (b) {
     const mv = r.metric === 'pass_count' ? `符合 ${b.pass} 封` : r.metric === 'pass_pending_rate' ? `符合＋待確認率 ${pct(b.passPendingRate)}` : `符合率 ${pct(b.passRate)}`;
     const main = b.jobs[0];

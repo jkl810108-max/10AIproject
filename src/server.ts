@@ -2,14 +2,16 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listJudgements } from './judgements.ts';
 import { METRIC_LABEL, buildReport, renderMailDraft, renderManagerHtml } from './report.ts';
 import type { ChannelMetric } from './settings.ts';
 import { defaultCtx, getStatus, runClear, runImport, runImportInbox } from './actions.ts';
-import { inboxDirOf } from './pipeline.ts';
+import { importInbox, inboxDirOf } from './pipeline.ts';
+import { candidateKeysOf, carryReview, correctionLog, listDecisions, listFixTargets, recordDecision, saveCorrection, suggestions, undoDecision } from './dupes.ts';
+import type { DecisionInput, FixInput } from './dupes.ts';
 import type { ActionResult, Ctx } from './actions.ts';
 import { openDb } from './db.ts';
 import { listCandidates, managerList, rejectionDraft, saveReview } from './review.ts';
@@ -112,6 +114,28 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       if (req.method === 'GET' && url.pathname === '/api/resumes') return send(res, 200, listResumes(db));
       if (req.method === 'GET' && url.pathname === '/api/judgements') return send(res, 200, listJudgements(db));
+      if (req.method === 'GET' && url.pathname === '/api/dups') return send(res, 200, { suggestions: suggestions(db), ...listDecisions(db), fixLog: correctionLog(db) });
+      if (req.method === 'GET' && url.pathname === '/api/fix') return send(res, 200, listFixTargets(db, url.searchParams.get('q') ?? ''));
+      if (req.method === 'POST' && (url.pathname === '/api/dup-action' || url.pathname === '/api/fix')) {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        let r: { ok: true } | { ok: false; error: string };
+        let carry: { old: string[]; shas: string[] } | null = null;
+        if (url.pathname === '/api/fix') r = saveCorrection(db, body as unknown as FixInput);
+        else if (body.action === 'undo') r = undoDecision(db, Number(body.id));
+        else {
+          const inp = body as unknown as DecisionInput;
+          carry = inp.action === 'same' ? { old: candidateKeysOf(db, [inp.shaA, inp.shaB]), shas: [inp.shaA, inp.shaB] } : null;
+          r = recordDecision(db, inp);
+        }
+        if (!r.ok) return send(res, 400, r);
+        // 人工判定與修正都在「匯入時」套用：記下後立刻用專案內的信件副本重新計算（您的覆核決定不會被動到）
+        const root = inboxDirOf(ctx.dbPath);
+        if (!existsSync(root) || !readdirSync(root).length) return send(res, 200, { ok: true, rebuilt: false, message: '已記錄；因為資料不是從網頁匯入的，下次匯入時才會套用。' });
+        importInbox(ctx.dbPath);
+        if (carry) { const now = candidateKeysOf(db, carry.shas); if (now.length === 1) carryReview(db, carry.old, now[0]); }
+        return send(res, 200, { ok: true, rebuilt: true, message: '已套用，候選人與判定已重新計算。' });
+      }
       if (req.method === 'GET' && (url.pathname === '/api/report' || url.pathname === '/report-manager.html')) {
         const metric = url.searchParams.get('metric') ?? undefined;
         const n = (k: string, max: number): number | undefined => { const v = url.searchParams.get(k); return v !== null && /^\d+$/.test(v) && +v <= max ? +v : undefined; };
@@ -174,7 +198,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6p
 h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable th,#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
 </style></head><body>
 <h1>履歷篩選系統（本機）</h1>
-<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button></div>
+<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button></div>
 <div id="p1" class="page">
 <fieldset class="ops"><legend>匯入資料</legend>
 <div id="status" class="msg"></div>
@@ -222,8 +246,10 @@ h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;over
 </div>
 <div id="p4" class="page" hidden></div>
 <div id="p5" class="page" hidden></div>
+<div id="p6" class="page" hidden></div>
 <script src="/web/judge.js"></script>
 <script src="/web/report.js"></script>
+<script src="/web/dupes.js"></script>
 <script>
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};

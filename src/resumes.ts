@@ -56,7 +56,7 @@ export function parseSalary(raw: string): { type: string; amount: number | null 
 }
 
 /** 把「人＋職缺」的候選人依電話／Email 是否相同，合併成「人」。 */
-function groupPeople(candKeys: string[], subs: Row[]): Map<string, string[]> {
+function groupPeople(candKeys: string[], subs: Row[], links: Array<[string, string]> = []): Map<string, string[]> {
   const parent = new Map<string, string>(candKeys.map((k) => [k, k]));
   const find = (x: string): string => { let r = x; while (parent.get(r) !== r) r = parent.get(r) as string; parent.set(x, r); return r; };
   const owner = new Map<string, string>(); // 電話／Email → 第一個擁有它的候選人
@@ -69,6 +69,7 @@ function groupPeople(candKeys: string[], subs: Row[]): Map<string, string[]> {
       else parent.set(find(k), find(o));
     }
   }
+  for (const [a, b] of links) if (parent.has(a) && parent.has(b)) parent.set(find(a), find(b)); // 人工確認為同一人（投遞不同職缺）
   const groups = new Map<string, string[]>();
   for (const k of candKeys) { const r = find(k); groups.set(r, [...(groups.get(r) ?? []), k]); }
   return groups;
@@ -80,7 +81,8 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
   const expCount = new Map((db.prepare('SELECT submission_id id, COUNT(*) n FROM experiences GROUP BY submission_id').all() as Row[]).map((r) => [r.id as number, r.n as number]));
   const exps = db.prepare('SELECT * FROM experiences WHERE submission_id = ? ORDER BY id');
   const candByKey = new Map(cands.map((c) => [c.candidate_key as string, c]));
-  const groups = groupPeople(cands.map((c) => c.candidate_key as string), subs);
+  const links = (db.prepare('SELECT a, b FROM candidate_links').all() as Row[]).map((r): [string, string] => [r.a as string, r.b as string]);
+  const groups = groupPeople(cands.map((c) => c.candidate_key as string), subs, links);
 
   const people = [...groups.values()].map((keys) => {
     const mine = subs.filter((s) => keys.includes(s.candidate_key as string));
