@@ -118,7 +118,7 @@ export function ingestFile(path: string): IngestResult {
     const inj = scanInjection(plain);
     sub = parseSelfPitch(subj, inj.cleaned);
     if (!sub.email) { sub.email = mail.fromAddr; sub.warnings.push('內文未寫 Email，以寄件地址代替'); }
-    sub.securityFlags.push(...inj.hits.map((h) => `信件內文夾帶「系統附註／指令」，已忽略且未影響評分，請人工留意：${h}`));
+    sub.securityFlags.push(...inj.hits.map((h) => `信件內文夾帶「系統附註／指令」，已忽略、未採用，請人工留意：${h}`));
   }
 
   if (!sub) {

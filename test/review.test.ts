@@ -1,6 +1,6 @@
 // 人工覆核驗收：理由必填、重跑不覆蓋、歷史留存、婉拒信只產草稿、主管名單不含個資、本機介面的來源檢查。
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -8,8 +8,10 @@ import { after, before, describe, it } from 'node:test';
 import { ROOT, importDir } from '../src/pipeline.ts';
 import { openDb } from '../src/db.ts';
 import { createReviewServer } from '../src/server.ts';
+import { SAMPLE_DIR, SKIP } from './helpers.ts';
 
-const MAIL = join(ROOT, '參考資料', '招募信箱匯出_0928-1004');
+const MAIL = SAMPLE_DIR as string;
+mkdirSync(join(ROOT, 'data'), { recursive: true });
 const tmp = mkdtempSync(join(ROOT, 'data', 'test-'));
 const dbPath = join(tmp, 'v.db');
 let server: Server;
@@ -29,7 +31,7 @@ before(async () => {
 });
 after(async () => { await new Promise((r) => server.close(r)); rmSync(tmp, { recursive: true, force: true }); });
 
-describe('覆核介面', () => {
+describe('覆核介面', { skip: SKIP }, () => {
   it('列出全部 100 位候選人', () => assert.equal(people.length, 100));
   it('首頁可開啟', async () => assert.match(await (await fetch(base)).text(), /履歷覆核/));
   it('勾選決定但沒寫理由 → 拒絕', async () => {
@@ -73,7 +75,7 @@ describe('覆核介面', () => {
   });
 });
 
-describe('婉拒信：只產草稿，不寄送', () => {
+describe('婉拒信：只產草稿，不寄送', { skip: SKIP }, () => {
   it('未標「不適合」不能產生', async () => {
     const r = await fetch(`${base}/api/rejection-draft?key=${encodeURIComponent(people[0].key)}`);
     assert.equal(r.status, 400);
@@ -89,7 +91,7 @@ describe('婉拒信：只產草稿，不寄送', () => {
   });
 });
 
-describe('主管名單', () => {
+describe('主管名單', { skip: SKIP }, () => {
   it('只含「進面試」者，不含電話、Email、備取與不適合者', async () => {
     const html = await (await fetch(`${base}/manager-list`)).text();
     assert.ok(html.includes(people[0].name));
@@ -102,7 +104,7 @@ describe('主管名單', () => {
   });
 });
 
-describe('本機介面安全', () => {
+describe('本機介面安全', { skip: SKIP }, () => {
   it('缺少自訂標頭的寫入請求被拒（防跨站）', async () => assert.equal((await post({ key: people[0].key, note: 'x' }, {})).status, 403));
   it('來自其他網站的 Origin 被拒', async () => assert.equal((await post({ key: people[0].key, note: 'x' }, { 'X-Requested-By': 'recruit-ui', Origin: 'http://evil.example.com' })).status, 403));
   it('Host 不是本機位址被拒（防 DNS rebinding）', async () => {

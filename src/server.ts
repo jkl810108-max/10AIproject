@@ -2,8 +2,16 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { defaultCtx, getStatus, runClear, runImport, runImportInbox } from './actions.ts';
+import { inboxDirOf } from './pipeline.ts';
+import type { ActionResult, Ctx } from './actions.ts';
 import { openDb } from './db.ts';
 import { listCandidates, managerList, rejectionDraft, saveReview } from './review.ts';
+import { listResumes } from './resumes.ts';
+import { listMails, moveMail } from './mails.ts';
+import type { MailAction } from './mails.ts';
 import type { ReviewInput } from './review.ts';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -23,16 +31,80 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-export function createReviewServer(dbPath: string): Server {
-  const db = openDb(dbPath);
+function readBuffer(req: IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    let n = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => { n += c.length; if (n > limit) { reject(new Error('檔案太大')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+/** 匯入檔案在專案內的存放處（位於 data/，已列入 .gitignore，不會上傳）。 */
+const inboxDir = (ctx: Ctx): string => inboxDirOf(ctx.dbPath);
+
+export function createReviewServer(opts: string | Ctx): Server {
+  const ctx: Ctx = typeof opts === 'string' ? { ...defaultCtx(), dbPath: opts } : opts;
+  const db = openDb(ctx.dbPath);
   const server = createServer(async (req, res) => {
     try {
       const port = (server.address() as AddressInfo).port;
       const okHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
       if (!okHosts.includes(req.headers.host ?? '')) return send(res, 403, { error: 'Host 不允許' });
       const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+      const guard = (): boolean => {
+        const origin = req.headers.origin;
+        return req.headers['x-requested-by'] === 'recruit-ui' && !(origin && !okHosts.some((h) => origin === `http://${h}`));
+      };
+
+      if (req.method === 'GET' && url.pathname === '/api/status') return send(res, 200, getStatus(ctx));
+      if (req.method === 'POST' && url.pathname === '/api/mail-upload') {
+        // 把使用者在網頁選的外部資料夾裡的 .eml 逐封複製進專案（data/inbox/<批次>/），之後從專案內的副本匯入
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const batch = url.searchParams.get('batch') ?? '';
+        const name = basename(url.searchParams.get('name') ?? '');
+        if (!/^\d{14}$/.test(batch)) return send(res, 400, { ok: false, message: '批次代碼不正確', files: [] });
+        if (!name.toLowerCase().endsWith('.eml') || name.startsWith('.')) return send(res, 400, { ok: false, message: '只接受 .eml 檔案', files: [] });
+        const buf = await readBuffer(req, 25 * 1024 * 1024);
+        const dir = join(inboxDir(ctx), batch);
+        mkdirSync(dir, { recursive: true });
+        let target = join(dir, name);
+        for (let i = 2; existsSync(target); i++) target = join(dir, `${name.slice(0, -4)}_${i}.eml`);
+        writeFileSync(target, buf);
+        return send(res, 200, { ok: true, message: '已複製', files: [] });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/run') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as { action?: string; dir?: string; batch?: string };
+        const { action } = body;
+        if (body.batch !== undefined && !/^\d{14}$/.test(body.batch)) return send(res, 400, { ok: false, message: '批次代碼不正確', files: [] });
+        // 網頁匯入：把新批次複製進專案後，累加處理所有批次；只重建機器產生的資料表，人工覆核資料表不會被動到
+        let r: ActionResult;
+        switch (action) {
+          case 'import': r = body.batch !== undefined ? runImportInbox(ctx) : runImport(ctx, body.dir); break;
+          default: return send(res, 400, { ok: false, message: '未知的動作', files: [] });
+        }
+        return send(res, r.ok ? 200 : 400, r);
+      }
+      if (req.method === 'POST' && url.pathname === '/api/clear') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const { confirm } = JSON.parse(await readBody(req)) as { confirm?: string };
+        if (confirm !== 'del') return send(res, 400, { ok: false, message: '未確認：請輸入「del」才會執行。', files: [] });
+        const r = runClear(ctx, true); // 全部刪除（含人工覆核紀錄與信件副本）
+        return send(res, r.ok ? 200 : 400, r);
+      }
 
       if (req.method === 'GET' && url.pathname === '/') return send(res, 200, PAGE, 'text/html; charset=utf-8');
+      if (req.method === 'GET' && url.pathname === '/api/mails') return send(res, 200, listMails(db));
+      if (req.method === 'POST' && url.pathname === '/api/mail-move') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const { sha256, action } = JSON.parse(await readBody(req)) as { sha256?: string; action?: string };
+        if (!['trash', 'restore', 'delete'].includes(action ?? '')) return send(res, 400, { ok: false, error: '未知的動作' });
+        const r = moveMail(db, sha256 ?? '', action as MailAction, inboxDir(ctx));
+        return send(res, r.ok ? 200 : 400, r);
+      }
+      if (req.method === 'GET' && url.pathname === '/api/resumes') return send(res, 200, listResumes(db));
       if (req.method === 'GET' && url.pathname === '/api/candidates') return send(res, 200, listCandidates(db));
       if (req.method === 'GET' && url.pathname === '/manager-list') return send(res, 200, renderManagerList(), 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/rejection-draft') {
@@ -40,8 +112,7 @@ export function createReviewServer(dbPath: string): Server {
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'POST' && url.pathname === '/api/review') {
-        const origin = req.headers.origin;
-        if (req.headers['x-requested-by'] !== 'recruit-ui' || (origin && !okHosts.some((h) => origin === `http://${h}`))) return send(res, 403, { error: '請求來源不允許' });
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const input = JSON.parse(await readBody(req)) as ReviewInput;
         const r = saveReview(db, input);
         return send(res, r.ok ? 200 : 400, r);
@@ -59,36 +130,79 @@ export function createReviewServer(dbPath: string): Server {
     return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>面試名單（給用人主管）</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;margin:24px;color:#222}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;font-size:14px;text-align:left;vertical-align:top}th{background:#2f5d8a;color:#fff}.n{color:#666;font-size:13px}</style></head><body>
 <h1>面試名單（給用人主管）</h1><p class="n">只列招募專員已勾選「進面試」者；不含聯絡方式，也不含性別、年齡等個人屬性。</p>
-<table><tr><th>職缺</th><th>姓名</th><th>學歷</th><th>正職年資</th><th>評分摘要</th><th>專員理由</th><th>作品集／連結</th></tr>
-${rows.map((r) => `<tr>${cell(`${r.jobCode} ${r.job}`)}${cell(r.name)}${cell(r.education)}${cell(r.fulltime)}${cell(r.evaluation)}${cell(r.reason)}${cell(r.links.join('\n'))}</tr>`).join('') || '<tr><td colspan="7">目前沒有勾選進面試的人</td></tr>'}</table></body></html>`;
+<table><tr><th>職缺</th><th>姓名</th><th>學歷</th><th>正職年資</th><th>專員理由</th><th>作品集／連結</th></tr>
+${rows.map((r) => `<tr>${cell(`${r.jobCode} ${r.job}`)}${cell(r.name)}${cell(r.education)}${cell(r.fulltime)}${cell(r.reason)}${cell(r.links.join('\n'))}</tr>`).join('') || '<tr><td colspan="6">目前沒有勾選進面試的人</td></tr>'}</table></body></html>`;
   }
   return server;
 }
 
-export function startServer(dbPath: string, port = 3000): Promise<Server> {
-  const s = createReviewServer(dbPath);
+export function startServer(opts: string | Ctx, port = 3000): Promise<Server> {
+  const s = createReviewServer(opts);
   return new Promise((resolve) => s.listen(port, '127.0.0.1', () => resolve(s)));
 }
 
-const PAGE = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>履歷覆核</title>
+const PAGE = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>履歷篩選系統</title>
 <style>
 body{font-family:"Microsoft JhengHei",sans-serif;margin:16px;color:#222}h1{font-size:20px;margin:0 0 8px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0 12px}select,input,button,textarea{font:inherit;padding:4px 6px}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 8px;font-size:13px;vertical-align:top;text-align:left}th{background:#2f5d8a;color:#fff;position:sticky;top:0}
 .od{color:#b00020;font-weight:bold}.warn{color:#a15c00;cursor:help}.sec{color:#b00020;cursor:help}.msg{min-height:1.2em;font-size:13px}.ok{color:#1b7a2b}.err{color:#b00020}
-.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
+.danger{border-top:1px dashed #b00020;padding-top:8px;color:#b00020}.clr{border:1px solid #b00020;color:#b00020;background:#fff}.ops{border:1px solid #2f5d8a;border-radius:6px;margin-bottom:16px}.ops legend{font-weight:bold;color:#2f5d8a}.primary{background:#2f5d8a;color:#fff}.log{white-space:pre-wrap;font-size:13px;background:#f7f7f7;border:1px solid #ddd;padding:8px;min-height:1.5em}button:disabled{opacity:.5}
+.filters{background:#f4f7fb;border:1px solid #d6e0ee;border-radius:6px;padding:8px}.tabs{display:flex;gap:8px;margin-bottom:14px}.tab{padding:8px 22px;border:1px solid #2f5d8a;background:#fff;color:#2f5d8a;cursor:pointer}.tab.on{background:#2f5d8a;color:#fff}.page[hidden]{display:none}
+h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable th,#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
 </style></head><body>
-<h1>履歷覆核（本機）</h1>
+<h1>履歷篩選系統（本機）</h1>
+<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button></div>
+<div id="p1" class="page">
+<fieldset class="ops"><legend>匯入資料</legend>
+<div id="status" class="msg"></div>
+<input type="file" id="pick" multiple accept=".eml" hidden>
+<div class="bar"><label>匯入來源 <select id="mode"><option value="dir">整個資料夾</option><option value="files">單封或多封信件（.eml，可多選）</option></select></label>
+<button class="primary" id="doImport">匯入資料</button></div>
+<div class="bar danger">
+<span>危險區：</span>
+<button class="clr">刪除全部資料</button>
+<small>刪除前會自動備份資料庫到 data 資料夾；需輸入「del」確認。</small>
+</div>
+<div id="log" class="log"></div>
+</fieldset>
+<h1>履歷資料表（所有已匯入的履歷）</h1>
+<div class="bar"><label>職缺 <select id="rjob"><option value="">全部</option></select></label>
+<label>搜尋 <input id="rq" placeholder="姓名／技能／公司"></label><span class="msg" id="rcount"></span></div>
+<div class="bar filters">
+<label>管道 <select id="rch"><option value="">全部</option></select></label>
+<label>正職年資至少 <input id="ryr" type="number" min="0" step="0.5" style="width:64px"> 年</label>
+<label><input type="checkbox" id="ryu"> 含年資不明者</label>
+<label>證照 <select id="rcs"><option value="">不限</option><option value="has">有證照</option><option value="none">無證照</option></select><input id="rcert" placeholder="關鍵字，如 TOC-QA" style="width:130px"></label>
+<label>語言 <input id="rlang" placeholder="如 英文、日文" style="width:110px"></label>
+<label>期望薪資 <select id="rsal"><option value="">全部</option><option value="月薪">月薪</option><option value="時薪">時薪</option><option value="面議">面議</option><option value="未填">未填</option></select>
+<input id="rsmin" type="number" min="0" placeholder="最低" style="width:80px" disabled> ～ <input id="rsmax" type="number" min="0" placeholder="最高" style="width:80px" disabled></label>
+<button id="rreset">重設條件</button>
+</div>
+<div class="wrap"><table id="rtable"><colgroup><col style="width:9%"><col style="width:6%"><col style="width:13%"><col style="width:11%"><col style="width:8%"><col style="width:6%"><col style="width:7%"><col style="width:6%"><col style="width:6%"><col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:8%"><col style="width:5%"></colgroup><thead><tr><th>職缺</th><th>姓名</th><th>聯絡資料</th><th>投遞</th><th>學歷</th><th>正職年資</th><th>技能</th><th>證照</th><th>語言</th><th>期望薪資</th><th>可到職日</th><th>作品集</th><th>工作經歷</th><th>提醒</th></tr></thead><tbody id="rrows"></tbody></table></div>
+</div>
+<div id="p2" class="page" hidden>
+<h1>履歷覆核</h1>
 <div class="bar"><label>職缺 <select id="job"><option value="">全部</option></select></label>
 <label>狀態 <select id="flt"><option value="">全部</option><option value="todo">尚未決定</option><option value="od">逾期未回覆</option><option value="進面試">進面試</option><option value="備取">備取</option><option value="不適合">不適合</option></select></label>
 <a href="/manager-list" target="_blank">開啟給主管的面試名單</a><span class="msg" id="msg"></span></div>
-<table><thead><tr><th>職缺</th><th>姓名／聯絡</th><th>管道</th><th>首次投遞</th><th>評分</th><th>提醒</th><th>決定</th><th>理由（必填）</th><th>備註</th><th>已回覆</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>職缺</th><th>姓名／聯絡</th><th>管道</th><th>首次投遞</th><th>提醒</th><th>決定</th><th>理由（必填）</th><th>備註</th><th>已回覆</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <div id="draft"></div>
+</div>
+<div id="p3" class="page" hidden>
+<h1>非履歷郵件（職缺到期提醒、應徵者詢問、無法判斷）</h1>
+<p class="msg">履歷信不會出現在這裡。移到垃圾桶不會刪檔，可隨時還原；要永久刪除須先放進垃圾桶。</p>
+<span class="msg" id="mmsg"></span>
+<h2>郵件匣</h2>
+<div class="wrap"><table><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>摘要</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div>
+<h2>垃圾桶</h2>
+<div class="wrap"><table><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>丟棄時間</th><th></th></tr></thead><tbody id="trows"></tbody></table></div>
+</div>
 <script>
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};
 function say(t,ok){const m=$('#msg');m.textContent=t;m.className='msg '+(ok?'ok':'err')}
-async function load(){data=await (await fetch('/api/candidates')).json();const js=[...new Set(data.map(d=>d.jobCode+' '+d.jobTitle))];const sel=$('#job');if(sel.options.length==1)js.forEach(j=>sel.add(new Option(j,j.split(' ')[0])));render()}
+async function load(){const j=await (await fetch('/api/candidates')).json();data=Array.isArray(j)?j:[];const js=[...new Set(data.map(d=>d.jobCode+' '+d.jobTitle))];const sel=$('#job');if(sel.options.length==1)js.forEach(j=>sel.add(new Option(j,j.split(' ')[0])));render()}
 function render(){const job=$('#job').value,f=$('#flt').value;const tb=$('#rows');tb.replaceChildren();
 for(const d of data){if(job&&d.jobCode!==job)continue;if(f==='todo'&&d.decision)continue;if(f==='od'&&!d.overdue)continue;if(['進面試','備取','不適合'].includes(f)&&d.decision!==f)continue;
 const dec=el('select',{},...['','進面試','備取','不適合'].map(v=>new Option(v||'（未決定）',v)));dec.value=d.decision||'';
@@ -97,8 +211,70 @@ const tip=[...d.warnings].join('\\n');const stip=d.securityFlags.join('\\n');
 const save=el('button',{textContent:'儲存',onclick:async()=>{const r=await fetch('/api/review',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-By':'recruit-ui'},body:JSON.stringify({key:d.key,decision:dec.value||null,reason:rs.value,note:nt.value,replied:rp.checked})});const j=await r.json();if(j.ok){say('已儲存：'+d.name,true);await load()}else say(j.error,false)}});
 const letter=d.decision==='不適合'?el('button',{textContent:'婉拒信草稿',onclick:async()=>{const j=await (await fetch('/api/rejection-draft?key='+encodeURIComponent(d.key))).json();$('#draft').replaceChildren(j.ok?el('div',{className:'draft',textContent:'收件人：'+j.to+'\\n主旨：'+j.subject+'\\n\\n'+j.body}):el('div',{className:'err',textContent:j.error}))}}):'';
 tb.append(el('tr',{},el('td',{textContent:d.jobCode+' '+d.jobTitle}),el('td',{},d.name,el('br'),el('small',{textContent:d.phone+' '+d.email})),el('td',{textContent:d.channels.join('、')+(d.submissions>1?'（'+d.submissions+'次投遞）':'')}),el('td',{textContent:d.firstReceivedAt.slice(0,16).replace('T',' ')}),
-el('td',{textContent:d.status?(d.status+(d.rank?' #'+d.rank:'')):'未評分',title:d.rankReason||''}),
 el('td',{},d.overdue?el('span',{className:'od',textContent:'逾期 '+d.daysElapsed+' 天 '}):'',tip?el('span',{className:'warn',textContent:'⚠',title:tip}):'',stip?el('span',{className:'sec',textContent:' 🛡夾帶指令',title:stip}):''),
 el('td',{},dec),el('td',{},rs),el('td',{},nt),el('td',{},rp),el('td',{},save,letter)))}}
 $('#job').onchange=render;$('#flt').onchange=render;load();
+function more(preview,lines,cls){return el('details',{className:'more'},el('summary',{},el('span',{className:'pv '+(cls||''),textContent:preview,title:preview})),el('div',{className:'body'},...lines.map(t=>el('div',{textContent:t}))))}
+const none=()=>el('span',{className:'dim',textContent:'—'});
+let rdata=[];
+async function loadResumes(){const j=await (await fetch('/api/resumes')).json();rdata=Array.isArray(j)?j:[];const sel=$('#rjob');const cur=sel.value;sel.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.jobs.map(j=>j.code+' '+j.title)))].sort().forEach(x=>sel.add(new Option(x,x.split(' ')[0])));sel.value=cur;const cc=$('#rch'),cv=cc.value;cc.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.channels))].sort().forEach(x=>cc.add(new Option(x,x)));cc.value=cv;renderResumes()}
+function renderResumes(){const job=$('#rjob').value,q=$('#rq').value.trim().toLowerCase();const tb=$('#rrows');tb.replaceChildren();let n=0;
+for(const d of rdata){if(job&&!d.jobs.some(j=>j.code===job))continue;
+const ch=$('#rch').value;if(ch&&!d.channels.includes(ch))continue;
+const yr=parseFloat($('#ryr').value);if(yr>0){const ok=d.fulltimeMonths>=yr*12||($('#ryu').checked&&d.fulltimeUnknown>0&&d.fulltimeMonths<yr*12);if(!ok)continue}
+const cs=$('#rcs').value;if(cs==='has'&&!d.certs.trim())continue;if(cs==='none'&&d.certs.trim())continue;
+const ck=$('#rcert').value.trim().toLowerCase();if(ck&&!d.certs.toLowerCase().includes(ck))continue;
+const lk=$('#rlang').value.trim().toLowerCase();if(lk&&!d.languages.toLowerCase().includes(lk))continue;
+const st=$('#rsal').value;if(st&&d.salaryType!==st)continue;
+if(st==='月薪'||st==='時薪'){const lo=parseFloat($('#rsmin').value),hi=parseFloat($('#rsmax').value);if(lo>=0&&!(d.salaryAmount>=lo))continue;if(hi>=0&&!(d.salaryAmount<=hi))continue}
+const exp=d.experiences.map(x=>x.company+'｜'+x.title+'｜'+x.period+'｜'+x.type+'｜'+x.months).join(' ');
+if(q&&!(d.name+' '+d.skills+' '+exp+' '+d.certs).toLowerCase().includes(q))continue;n++;
+const expLines=d.experiences.map(x=>x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'+(x.duties?'：'+x.duties:''));
+const ex=d.experiences.length?more(d.experiences.length+' 段：'+d.experiences[0].company,expLines):(d.freeTextExperience?more('敘述文字（點開看原文）',[d.freeTextExperience]):none());
+if(d.otherExperienceNotes.length)ex.append(el('div',{className:'n',textContent:'非正職備註：'+d.otherExperienceNotes.join('；')}));
+const tip=[...d.warnings].join('\\n');const stip=d.securityFlags.join('\\n');
+const nameCell=el('td',{},d.name);if(d.sameNameHints.length)nameCell.append(el('div',{className:'warn'},more('👥 同名不同人',d.sameNameHints)));
+const ship=more(d.firstReceivedAt.slice(5,10)+' · '+d.channels.join('、')+(d.submissions>1?' · '+d.submissions+'次':''),d.submissionDetails.map(x=>x.receivedAt.slice(0,16).replace('T',' ')+'｜'+x.channel+'｜'+x.jobCode+' '+x.jobTitle+(x.forwardedBy?'｜'+x.forwardedBy:'')+(x.receivedAtSource&&x.receivedAtSource!=='mail'?'｜時間來源：'+x.receivedAtSource:'')),'wide');
+tb.append(el('tr',{},el('td',{className:'jobs',textContent:d.jobs.map(j=>j.code+' '+j.title).join('\\n')}),nameCell,el('td',{},el('div',{textContent:d.phone+(d.residence?' · '+d.residence:'')}),el('div',{className:'sub',textContent:d.email})),el('td',{},ship),
+el('td',{},d.education.length?more(d.education[0]+(d.education.length>1?' 等'+d.education.length+'項':''),d.education):none()),el('td',{textContent:d.fulltime}),
+el('td',{},d.skills?more(d.skills,[d.skills]):none()),el('td',{},d.certs?more(d.certs,[d.certs]):none()),el('td',{},d.languages?more(d.languages,[d.languages]):none()),
+el('td',{textContent:d.desiredSalary}),el('td',{textContent:d.availableDate}),el('td',{},d.portfolioUrls.length?more(d.portfolioUrls[0],d.portfolioUrls):none()),el('td',{},ex),
+el('td',{},tip?el('span',{className:'warn',textContent:'⚠ '+d.warnings.length+' 項',title:tip}):'',stip?el('span',{className:'sec',textContent:' 🛡夾帶指令',title:stip}):'')))}
+$('#rcount').textContent='符合 '+n+' / 共 '+rdata.length+' 位（同一人投多個職缺或多個管道已合併為一列；滑鼠移到 ⚠ 可看提醒內容）'}
+async function loadMails(){const j=await (await fetch('/api/mails')).json();const box=Array.isArray(j.inbox)?j.inbox:[],tr=Array.isArray(j.trash)?j.trash:[];
+const act=(m,a,t)=>el('button',{textContent:t,onclick:async()=>{if(a==='delete'&&!confirm('永久刪除這封信？專案內的信件副本也會刪除，無法復原。'))return;const r=await fetch('/api/mail-move',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({sha256:m.sha256,action:a})});const x=await r.json();$('#mmsg').className='msg '+(x.ok?'ok':'err');$('#mmsg').textContent=x.ok?x.message:x.error;await loadMails();await status()}});
+const base=(m)=>[el('td',{textContent:m.kindLabel}),el('td',{textContent:m.from}),el('td',{textContent:m.subject}),el('td',{textContent:m.date.slice(0,16).replace('T',' ')})];
+$('#mrows').replaceChildren(...(box.length?box.map(m=>el('tr',{},...base(m),el('td',{textContent:m.summary}),el('td',{},act(m,'trash','移到垃圾桶')))):[el('tr',{},el('td',{colSpan:6,textContent:'目前沒有非履歷郵件'}))]));
+$('#trows').replaceChildren(...(tr.length?tr.map(m=>el('tr',{},...base(m),el('td',{textContent:m.trashedAt.slice(0,16).replace('T',' ')}),el('td',{},act(m,'restore','還原'),act(m,'delete','永久刪除')))):[el('tr',{},el('td',{colSpan:6,textContent:'垃圾桶是空的'}))]))}
+function salaryUi(){const on=['月薪','時薪'].includes($('#rsal').value);$('#rsmin').disabled=!on;$('#rsmax').disabled=!on;if(!on){$('#rsmin').value='';$('#rsmax').value=''}}
+for(const id of ['rjob','rch','rcs','rsal','ryu'])$('#'+id).onchange=()=>{salaryUi();renderResumes()};
+for(const id of ['rq','ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).oninput=renderResumes;
+$('#rreset').onclick=()=>{for(const id of ['rjob','rch','rcs','rsal','rq','ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).value='';$('#ryu').checked=false;salaryUi();renderResumes()};
+loadResumes();
+const H={'X-Requested-By':'recruit-ui'};
+function logIt(r){const l=$('#log');l.className='log '+(r.ok?'ok':'err');l.textContent=(r.ok?'成功：':'未完成：')+r.message+(r.errors&&r.errors.length?'\\n- '+r.errors.join('\\n- '):'')}
+async function status(){const s=await (await fetch('/api/status')).json();
+$('#status').textContent='候選人 '+s.candidates+' 位｜投遞 '+s.submissions+' 筆';
+}
+async function busy(on){document.querySelectorAll('button').forEach(b=>b.disabled=on)}
+async function runAct(action,batch){busy(true);$('#log').className='log';$('#log').textContent='執行中…';
+try{const r=await fetch('/api/run',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({action:action,batch:batch})});logIt(await r.json())}catch(e){logIt({ok:false,message:String(e)})}
+busy(false);await status();await load();await loadResumes();await loadMails()}
+$('#doImport').onclick=()=>{const p=$('#pick');p.value='';p.webkitdirectory=$('#mode').value==='dir';p.click()};
+function showPage(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));history.replaceState(null,'','#'+id)}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
+showPage(['#p2','#p3'].includes(location.hash)?location.hash.slice(1):'p1');
+$('#pick').onchange=async()=>{const fs=[...$('#pick').files].filter(f=>f.name.toLowerCase().endsWith('.eml'));
+if(!fs.length){logIt({ok:false,message:'選的內容裡沒有 .eml 信件，沒有匯入。'});return}
+const d=new Date(),p=(n)=>String(n).padStart(2,'0');const batch=''+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());
+busy(true);let n=0;
+try{for(const f of fs){const r=await fetch('/api/mail-upload?batch='+batch+'&name='+encodeURIComponent(f.name),{method:'POST',headers:H,body:f});const j=await r.json();if(!j.ok)throw new Error(f.name+'：'+j.message);n++;$('#log').className='log';$('#log').textContent='複製進專案中… '+n+'/'+fs.length}}
+catch(e){busy(false);logIt({ok:false,message:'複製失敗，未匯入：'+String(e)});return}
+busy(false);await runAct('import',batch)};
+document.querySelectorAll('.clr').forEach(b=>b.onclick=async()=>{
+const c=prompt('將刪除全部資料：候選人、投遞、經歷、專員的勾選／理由／備註，以及專案內複製的信件副本（你電腦上的原始信件不受影響）。\\n刪除前會自動備份資料庫。\\n確定請輸入：del');
+if(c!=='del'){logIt({ok:false,message:'已取消，沒有刪除任何資料。'});return}
+busy(true);try{const r=await fetch('/api/clear',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({confirm:c})});logIt(await r.json())}catch(e){logIt({ok:false,message:String(e)})}
+busy(false);await status();await load();await loadResumes();await loadMails()});
+loadMails();status();
 </script></body></html>`;

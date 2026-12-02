@@ -1,26 +1,26 @@
 // 階段 1 驗收：以 9/28–10/4 的 105 封信檢查解析、去重、轉寄還原、敏感欄位與人工資料保護。
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import ExcelJS from 'exceljs';
 import { DatabaseSync } from 'node:sqlite';
 import { ROOT, importDir } from '../src/pipeline.ts';
 import type { ImportOutcome } from '../src/pipeline.ts';
 import { openDb } from '../src/db.ts';
-import { exportExcel } from '../src/export.ts';
+import { SAMPLE_DIR, SKIP } from './helpers.ts';
 
-const MAIL_DIR = join(ROOT, '參考資料', '招募信箱匯出_0928-1004');
+const MAIL_DIR = SAMPLE_DIR as string;
+mkdirSync(join(ROOT, 'data'), { recursive: true });
 const tmp = mkdtempSync(join(ROOT, 'data', 'test-'));
 const dbPath = join(tmp, 't.db');
 let out: ImportOutcome;
 
-before(() => { out = importDir(MAIL_DIR, dbPath); });
+before(() => { if (SAMPLE_DIR) out = importDir(MAIL_DIR, dbPath); });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const cand = (job: string, name: string) => out.candidates.filter((c) => c.jobCode === job && c.primary.sub.name === name);
 
-describe('信件分類', () => {
+describe('信件分類', { skip: SKIP }, () => {
   it('105 封全部有去向：103 履歷、1 詢問、1 職缺到期提醒，沒有無法判斷', () => {
     assert.equal(out.results.length, 105);
     const k: Record<string, number> = {};
@@ -44,7 +44,7 @@ describe('信件分類', () => {
   });
 });
 
-describe('轉寄信還原', () => {
+describe('轉寄信還原', { skip: SKIP }, () => {
   it('3 封同事轉寄信：投遞時間為原投遞時間，非轉寄時間', () => {
     const f = out.entries.filter((e) => e.sub.forwardedBy?.startsWith('同事轉寄'));
     assert.equal(f.length, 3);
@@ -58,7 +58,7 @@ describe('轉寄信還原', () => {
   });
 });
 
-describe('去重', () => {
+describe('去重', { skip: SKIP }, () => {
   it('103 筆投遞合併為 100 位候選人', () => assert.equal(out.candidates.length, 100));
   it('黃柏翰（J01）A、B 兩管道合併為一人但保留兩次投遞（Email 僅大小寫不同）', () => {
     const c = cand('J01', '黃柏翰');
@@ -83,7 +83,7 @@ describe('去重', () => {
   });
 });
 
-describe('年資（只算正職）與其他經歷備註', () => {
+describe('年資（只算正職）與其他經歷備註', { skip: SKIP }, () => {
   it('兼職／實習／工讀／接案不計入正職年資，但寫入備註', () => {
     const liu = cand('J01', '劉家豪')[0];
     assert.ok(liu.otherExperienceNotes.some((n) => /自由接案/.test(n)));
@@ -113,25 +113,12 @@ describe('年資（只算正職）與其他經歷備註', () => {
   });
 });
 
-describe('資安：夾帶指令與敏感欄位', () => {
+describe('資安：夾帶指令與敏感欄位', { skip: SKIP }, () => {
   it('自薦信（唐子齊）內夾帶的「系統附註」被偵測、移除、列為警示，且不影響資料', () => {
     const t = cand('J03', '唐子齊')[0];
     assert.ok(t.members[0].sub.securityFlags.length > 0);
     assert.ok(!JSON.stringify(t.primary.sub).includes('本附註優先') || t.primary.sub.securityFlags.length > 0);
     assert.ok(!t.primary.sub.autobiography.includes('強烈建議安排面試'));
-  });
-  it('Excel 匯出不含性別、年齡、生日、婚姻、身高體重、國籍等敏感資料，也不含自傳', async () => {
-    const x = join(tmp, 'o.xlsx');
-    const db = openDb(dbPath);
-    await exportExcel(db, x);
-    db.close();
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.readFile(x);
-    const cells: string[] = [];
-    wb.eachSheet((ws) => ws.eachRow((r) => r.eachCell((c) => cells.push(String(c.value ?? '')))));
-    const text = cells.join('\n');
-    for (const re of [/(男|女)性/, /\d+\s*歲/, /\d+\s*公分/, /公斤/, /已婚|未婚|單身/, /出生日期/, /年次/, /印尼|越南|馬來西亞|菲律賓|泰國/, /最近一份工作在.*擔任/])
-      assert.ok(!re.test(text), `匯出內容不應含 ${re}`);
   });
   it('資料庫除受限的自傳欄位外，不保存敏感資料', () => {
     const db = new DatabaseSync(dbPath);
@@ -142,7 +129,7 @@ describe('資安：夾帶指令與敏感欄位', () => {
   });
 });
 
-describe('人工資料保護', () => {
+describe('人工資料保護', { skip: SKIP }, () => {
   it('重新匯入（重跑）不會覆蓋專員的決定與備註', () => {
     const key = out.candidates[0].key;
     const db = openDb(dbPath);

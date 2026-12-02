@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Candidate, SubEntry } from './dedupe.ts';
 import type { IngestResult } from './ingest.ts';
 
+// evaluations 為已移除的舊評分表，仍列在此以便清掉舊資料庫裡殘留的表
 const MACHINE_TABLES = ['evaluations', 'experiences', 'submissions', 'candidates', 'notices', 'emails'];
 
 export function openDb(path: string): DatabaseSync {
@@ -26,6 +27,11 @@ export function openDb(path: string): DatabaseSync {
     candidate_key TEXT NOT NULL,
     decision TEXT, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', replied_at TEXT,
     logged_at TEXT NOT NULL
+  )`);
+  // 非履歷郵件的垃圾桶：以信件內容 sha256 為鍵，重新匯入不會被洗掉。
+  db.exec(`CREATE TABLE IF NOT EXISTS mail_trash (
+    sha256 TEXT PRIMARY KEY,
+    trashed_at TEXT NOT NULL
   )`);
   return db;
 }
@@ -55,11 +61,6 @@ export function rebuildMachineTables(db: DatabaseSync): void {
       company TEXT, title TEXT, start TEXT, end TEXT, ongoing INTEGER, precision TEXT, declared_type TEXT,
       employment_type TEXT, type_basis TEXT, months_stated INTEGER, months_computed INTEGER, months INTEGER,
       industry TEXT, duties TEXT, evidence TEXT, notes TEXT
-    );
-    CREATE TABLE evaluations (
-      candidate_key TEXT NOT NULL, job_code TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('applied','recommended')),
-      status TEXT NOT NULL, rank INTEGER, rank_reason TEXT, detail TEXT, rules_version INTEGER,
-      PRIMARY KEY (candidate_key, job_code)
     );
     CREATE TABLE notices (
       id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT NOT NULL REFERENCES emails(file), type TEXT, summary TEXT,

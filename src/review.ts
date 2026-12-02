@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
 import { monthsText } from './dedupe.ts';
-import { REPORT_CONFIG } from './report.ts';
+import { REPORT_CONFIG } from './settings.ts';
 
 export const DECISIONS = ['進面試', '備取', '不適合'] as const;
 export type Decision = (typeof DECISIONS)[number];
@@ -19,15 +19,13 @@ const dayDiff = (a: string, b: string): number => Math.round((Date.parse(`${a}T0
 export interface CandidateRow {
   key: string; jobCode: string; jobTitle: string; name: string; phone: string; email: string; channels: string[]; submissions: number;
   firstReceivedAt: string; overdue: boolean; daysElapsed: number; warnings: string[]; securityFlags: string[];
-  status: string | null; rank: number | null; rankReason: string | null;
   decision: Decision | null; reason: string; note: string; repliedAt: string | null;
 }
 
 export function listCandidates(db: DatabaseSync): CandidateRow[] {
   const rows = db.prepare(`
-    SELECT c.*, e.status, e.rank, e.rank_reason, m.decision, m.reason, m.note, m.replied_at
+    SELECT c.*, m.decision, m.reason, m.note, m.replied_at
     FROM candidates c
-    LEFT JOIN evaluations e ON e.candidate_key = c.candidate_key AND e.kind = 'applied'
     LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key
     ORDER BY c.job_code, c.first_received_at`).all() as Row[];
   return rows.map((r) => {
@@ -37,7 +35,6 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
       phone: r.phone as string, email: r.email as string, channels: arr(r.channels), submissions: r.submission_count as number,
       firstReceivedAt: r.first_received_at as string, daysElapsed: days, overdue: days > REPORT_CONFIG.overdue.days && !r.replied_at,
       warnings: arr(r.warnings), securityFlags: arr(r.security_flags),
-      status: (r.status as string) ?? null, rank: (r.rank as number) ?? null, rankReason: (r.rank_reason as string) ?? null,
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,
     };
   });
@@ -80,13 +77,12 @@ export function rejectionDraft(db: DatabaseSync, key: string, template: string =
   return { ok: true, subject: `應徵結果通知｜${jobTitle(c.job_code as string)}`, to: c.email as string, body: `【草稿｜請您確認後自行寄出，系統不會自動寄送】\n\n${body}` };
 }
 
-export interface ManagerRow { name: string; jobCode: string; job: string; education: string; fulltime: string; evaluation: string; reason: string; links: string[] }
+export interface ManagerRow { name: string; jobCode: string; job: string; education: string; fulltime: string; reason: string; links: string[] }
 
 /** 給用人主管的名單：只含「進面試」；不含電話、Email、性別、年齡等。 */
 export function managerList(db: DatabaseSync): ManagerRow[] {
-  const rows = db.prepare(`SELECT c.candidate_key k, c.name, c.job_code, c.fulltime_months, c.fulltime_unknown_count, c.primary_submission_id pid, m.reason, e.status, e.rank_reason
+  const rows = db.prepare(`SELECT c.candidate_key k, c.name, c.job_code, c.fulltime_months, c.fulltime_unknown_count, c.primary_submission_id pid, m.reason
     FROM manual_review m JOIN candidates c ON c.candidate_key = m.candidate_key
-    LEFT JOIN evaluations e ON e.candidate_key = c.candidate_key AND e.kind = 'applied'
     WHERE m.decision = '進面試' ORDER BY c.job_code, c.first_received_at`).all() as Row[];
   const sub = db.prepare('SELECT education, portfolio_urls FROM submissions WHERE id = ?');
   return rows.map((r) => {
@@ -96,7 +92,7 @@ export function managerList(db: DatabaseSync): ManagerRow[] {
     return {
       name: r.name as string, jobCode: r.job_code as string, job: jobTitle(r.job_code as string), education: arr(s.education)[0] ?? '（履歷未提供）',
       fulltime: ft ? monthsText(ft) + (unknown ? `（另有 ${unknown} 段月數不明）` : '') : unknown ? '不明（僅標示年份）' : '0',
-      evaluation: (r.rank_reason as string) ?? '（尚未評分）', reason: r.reason as string, links: arr(s.portfolio_urls),
+      reason: r.reason as string, links: arr(s.portfolio_urls),
     };
   });
 }
