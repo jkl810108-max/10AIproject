@@ -1,0 +1,59 @@
+// 判定結果的查詢（給網頁「判定結果」分頁用）：每職缺的排名、必要條件逐條理由與引用、加分、人工標記、跨職缺推薦。
+import type { DatabaseSync } from 'node:sqlite';
+import { JOBS } from './lib/jobs.ts';
+import { loadRules } from './rules.ts';
+import type { BonusHit, MustResult } from './judge.ts';
+
+type Row = Record<string, unknown>;
+const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
+
+export interface JudgementRow {
+  key: string; name: string; jobCode: string; channels: string[]; firstReceivedAt: string; submissions: number;
+  status: 'pass' | 'pending' | 'fail'; rank: number | null; bonusCount: number; bonusTotal: number; rankReason: string;
+  must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; allFulltimeMonths: number;
+  decision: string | null; reason: string; flags: Array<{ kind: string; level: string; text: string }>;
+}
+export interface RecommendedRow {
+  key: string; name: string; appliedJobs: string[]; targetJob: string; bonusCount: number; bonusTotal: number; must: MustResult[]; bonus: BonusHit[];
+}
+export interface JudgementsOut {
+  rulesVersion: number; note: string;
+  jobs: Array<{ code: string; title: string; counts: { pass: number; pending: number; fail: number }; rows: JudgementRow[] }>;
+  recommended: RecommendedRow[];
+  rules: Record<string, { must: string[]; bonus: string[] }>;
+}
+
+export function listJudgements(db: DatabaseSync): JudgementsOut {
+  const rules = loadRules();
+  const rows = db.prepare(`
+    SELECT e.*, c.name, c.channels, c.first_received_at, c.submission_count, c.other_jobs, c.job_code AS applied_job, m.decision, m.reason
+    FROM evaluations e JOIN candidates c ON c.candidate_key = e.candidate_key
+    LEFT JOIN manual_review m ON m.candidate_key = e.candidate_key
+    WHERE e.kind = 'applied'
+    ORDER BY e.job_code, CASE e.status WHEN 'pass' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, e.bonus_count DESC, c.first_received_at`).all() as Row[];
+  const recs = db.prepare(`
+    SELECT e.*, c.name, c.job_code AS applied_job, c.other_jobs FROM evaluations e JOIN candidates c ON c.candidate_key = e.candidate_key
+    WHERE e.kind = 'recommended' ORDER BY e.job_code, e.bonus_count DESC, c.first_received_at`).all() as Row[];
+  const jobs = JOBS.map((j) => {
+    const mine = rows.filter((r) => r.job_code === j.code).map((r): JudgementRow => {
+      const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; allFulltimeMonths: number; flags?: JudgementRow['flags'] };
+      return {
+        key: r.candidate_key as string, name: r.name as string, jobCode: j.code, channels: arr(r.channels), firstReceivedAt: r.first_received_at as string,
+        submissions: r.submission_count as number, status: r.status as JudgementRow['status'], rank: (r.rank as number) ?? null,
+        bonusCount: r.bonus_count as number, bonusTotal: r.bonus_total as number, rankReason: (r.rank_reason as string) ?? '', must: d.must, bonus: d.bonus,
+        relatedMonths: d.relatedMonths, allFulltimeMonths: d.allFulltimeMonths, decision: (r.decision as string) ?? null, reason: (r.reason as string) ?? '', flags: d.flags ?? [],
+      };
+    });
+    const counts = { pass: 0, pending: 0, fail: 0 };
+    for (const r of mine) counts[r.status]++;
+    return { code: j.code, title: j.title, counts, rows: mine };
+  });
+  const recommended = recs.map((r): RecommendedRow => {
+    const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[] };
+    return { key: r.candidate_key as string, name: r.name as string, appliedJobs: [r.applied_job as string, ...arr(r.other_jobs)], targetJob: r.job_code as string, bonusCount: r.bonus_count as number, bonusTotal: r.bonus_total as number, must: d.must, bonus: d.bonus };
+  });
+  return {
+    rulesVersion: rules.version, note: rules.note, jobs, recommended,
+    rules: Object.fromEntries(Object.entries(rules.jobs).map(([k, v]) => [k, { must: v.must.map((m) => m.label), bonus: v.bonus.map((b) => b.label) }])),
+  };
+}

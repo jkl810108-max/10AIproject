@@ -1,0 +1,61 @@
+// 旗標：打電話前一定要先知道、但不是條件的事。只標示，不扣分、不淘汰、不影響判定（逐字稿 6:19）。
+//   1. 住很遠（正職與兼職的範圍不同；履歷有寫可以北上會一併註明）
+//   2. 可到職日超過一個月（以「今天」為基準）
+//   3. 期望薪資超過職缺範圍
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { JobDef } from './lib/jobs.ts';
+import type { JudgeView } from './judge.ts';
+import { parseSalary } from './resumes.ts';
+
+export interface Flag { kind: 'commute' | 'available' | 'salary'; level: 'info' | 'warn'; text: string }
+export interface FlagConfig { commuteOk: string[]; commuteOkParttime: string[]; northPhrases: string[] }
+
+export const FLAG_CONFIG: FlagConfig = JSON.parse(readFileSync(fileURLToPath(new URL('../config/flags.json', import.meta.url)), 'utf8')) as FlagConfig;
+
+const place = (s: string): string => (s ?? '').normalize('NFKC').replace(/台/g, '臺');
+
+function addMonths(d: Date, n: number): Date {
+  const total = d.getUTCMonth() + n;
+  const y = d.getUTCFullYear() + Math.floor(total / 12);
+  const m = ((total % 12) + 12) % 12;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last)));
+}
+
+export function availabilityFlag(text: string, asOf: Date): Flag | null {
+  if (!text.trim()) return { kind: 'available', level: 'info', text: '可到職日未提供' };
+  const t = text.normalize('NFKC');
+  const limit = addMonths(asOf, 1);
+  const ymd = /(\d{4})[/.-](\d{1,2})(?:[/.-](\d{1,2}))?/.exec(t);
+  if (ymd) {
+    const d = new Date(Date.UTC(+ymd[1], +ymd[2] - 1, +(ymd[3] ?? 1)));
+    if (d > limit) return { kind: 'available', level: 'warn', text: `可到職日 ${text}，超過一個月（基準日 ${asOf.toISOString().slice(0, 10).replace(/-/g, '/')}）` };
+    return null;
+  }
+  if (/(兩|二|三|四|五|六|[2-9])\s*個月|半年|提前.{0,4}(兩|二|三|[2-9])\s*個月/.test(t)) return { kind: 'available', level: 'warn', text: `可到職日「${text}」，超過一個月` };
+  if (/隨時|一週|1週|兩週|2週|三週|3週|一個月|1個月|錄取後|立即/.test(t)) return null;
+  return { kind: 'available', level: 'warn', text: `可到職日「${text}」無法判斷是否超過一個月，需確認` };
+}
+
+export function computeFlags(v: JudgeView, job: JobDef, asOfIso: string, cfg: FlagConfig = FLAG_CONFIG): Flag[] {
+  const out: Flag[] = [];
+  const parttime = job.type === '兼職';
+  const ok = parttime ? cfg.commuteOkParttime : cfg.commuteOk;
+  const loc = v.residence.trim();
+  const north = cfg.northPhrases.some((p) => `${v.selfIntro} ${v.desiredLocation} ${v.availableDate}`.includes(p));
+  if (!loc) out.push({ kind: 'commute', level: 'warn', text: '居住地未提供，需詢問通勤' });
+  else if (!ok.some((a) => place(loc).startsWith(place(a))))
+    out.push({ kind: 'commute', level: 'warn', text: `居住地 ${loc}，離工作地點較遠${north ? '（履歷寫可北上／可搬遷）' : '，需詢問通勤'}${parttime ? '；兼職職缺請特別注意' : ''}` });
+
+  const af = availabilityFlag(v.availableDate, new Date(`${asOfIso}T00:00:00Z`));
+  if (af) out.push(af);
+
+  const exp = parseSalary(v.desiredSalary);
+  const jobUnit = job.salary.unit === '時薪' ? '時薪' : '月薪'; // 底薪、月薪都以月計
+  if (exp.amount !== null && (exp.type === '月薪' || exp.type === '時薪')) {
+    if (exp.type !== jobUnit) out.push({ kind: 'salary', level: 'info', text: `期望薪資「${v.desiredSalary}」與職缺計薪方式不同（${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}），需確認` });
+    else if (exp.amount > job.salary.max) out.push({ kind: 'salary', level: 'warn', text: `期望薪資 ${v.desiredSalary}，超過職缺範圍（${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}）` });
+  }
+  return out;
+}

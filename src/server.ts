@@ -2,10 +2,20 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { listJudgements } from './judgements.ts';
+import { SCOPE_OPTIONS, comparePeople, conditionsFromRules, getPresets, savePreset, searchPeople } from './search.ts';
+import type { SearchParams } from './search.ts';
+import { DEFAULT_SEARCH_SCOPES } from './lib/match.ts';
+import { JOBS } from './lib/jobs.ts';
+import { METRIC_LABEL, buildReport, renderMailDraft, renderManagerHtml } from './report.ts';
+import type { ChannelMetric } from './settings.ts';
 import { defaultCtx, getStatus, runClear, runImport, runImportInbox } from './actions.ts';
-import { inboxDirOf } from './pipeline.ts';
+import { importInbox, inboxDirOf } from './pipeline.ts';
+import { candidateKeysOf, carryReview, correctionLog, listDecisions, listFixTargets, recordDecision, saveCorrection, suggestions, undoDecision } from './dupes.ts';
+import type { DecisionInput, FixInput } from './dupes.ts';
 import type { ActionResult, Ctx } from './actions.ts';
 import { openDb } from './db.ts';
 import { listCandidates, managerList, rejectionDraft, saveReview } from './review.ts';
@@ -40,6 +50,8 @@ function readBuffer(req: IncomingMessage, limit: number): Promise<Buffer> {
     req.on('error', reject);
   });
 }
+
+const WEB_DIR = fileURLToPath(new URL('./web/', import.meta.url));
 
 /** 匯入檔案在專案內的存放處（位於 data/，已列入 .gitignore，不會上傳）。 */
 const inboxDir = (ctx: Ctx): string => inboxDirOf(ctx.dbPath);
@@ -105,6 +117,54 @@ export function createReviewServer(opts: string | Ctx): Server {
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'GET' && url.pathname === '/api/resumes') return send(res, 200, listResumes(db));
+      if (req.method === 'GET' && url.pathname === '/api/judgements') return send(res, 200, listJudgements(db));
+      if (req.method === 'GET' && url.pathname === '/api/search-presets') return send(res, 200, { presets: getPresets(db), scopes: SCOPE_OPTIONS, defaultScopes: DEFAULT_SEARCH_SCOPES, jobs: JOBS.map((j) => ({ code: j.code, title: j.title })) });
+      if (req.method === 'GET' && url.pathname === '/api/search-fill') return send(res, 200, { conditions: conditionsFromRules(url.searchParams.get('job') ?? '') });
+      if (req.method === 'POST' && (url.pathname === '/api/search' || url.pathname === '/api/compare' || url.pathname === '/api/search-presets')) {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        if (url.pathname === '/api/search') return send(res, 200, searchPeople(db, body as unknown as SearchParams));
+        if (url.pathname === '/api/compare') { const r = comparePeople(db, Array.isArray(body.keys) ? (body.keys as unknown[]).map(String) : [], String(body.conditions ?? '')); return send(res, r.ok ? 200 : 400, r); }
+        const r = savePreset(db, String(body.jobCode ?? ''), String(body.conditions ?? ''), Array.isArray(body.scopes) ? (body.scopes as unknown[]).map(String) : []);
+        return send(res, r.ok ? 200 : 400, r);
+      }
+      if (req.method === 'GET' && url.pathname === '/api/dups') return send(res, 200, { suggestions: suggestions(db), ...listDecisions(db), fixLog: correctionLog(db) });
+      if (req.method === 'GET' && url.pathname === '/api/fix') return send(res, 200, listFixTargets(db, url.searchParams.get('q') ?? ''));
+      if (req.method === 'POST' && (url.pathname === '/api/dup-action' || url.pathname === '/api/fix')) {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        let r: { ok: true } | { ok: false; error: string };
+        let carry: { old: string[]; shas: string[] } | null = null;
+        if (url.pathname === '/api/fix') r = saveCorrection(db, body as unknown as FixInput);
+        else if (body.action === 'undo') r = undoDecision(db, Number(body.id));
+        else {
+          const inp = body as unknown as DecisionInput;
+          carry = inp.action === 'same' ? { old: candidateKeysOf(db, [inp.shaA, inp.shaB]), shas: [inp.shaA, inp.shaB] } : null;
+          r = recordDecision(db, inp);
+        }
+        if (!r.ok) return send(res, 400, r);
+        // 人工判定與修正都在「匯入時」套用：記下後立刻用專案內的信件副本重新計算（您的覆核決定不會被動到）
+        const root = inboxDirOf(ctx.dbPath);
+        if (!existsSync(root) || !readdirSync(root).length) return send(res, 200, { ok: true, rebuilt: false, message: '已記錄；因為資料不是從網頁匯入的，下次匯入時才會套用。' });
+        importInbox(ctx.dbPath);
+        if (carry) { const now = candidateKeysOf(db, carry.shas); if (now.length === 1) carryReview(db, carry.old, now[0]); }
+        return send(res, 200, { ok: true, rebuilt: true, message: '已套用，候選人與判定已重新計算。' });
+      }
+      if (req.method === 'GET' && (url.pathname === '/api/report' || url.pathname === '/report-manager.html')) {
+        const metric = url.searchParams.get('metric') ?? undefined;
+        const n = (k: string, max: number): number | undefined => { const v = url.searchParams.get(k); return v !== null && /^\d+$/.test(v) && +v <= max ? +v : undefined; };
+        if (metric !== undefined && !(metric in METRIC_LABEL)) return send(res, 400, { error: '指標不正確' });
+        const rep = buildReport(db, { metric: metric as ChannelMetric | undefined, minSample: n('minSample', 1000), overdueDays: n('overdueDays', 60) });
+        if (url.pathname === '/api/report') return send(res, 200, { ...rep, mailDraft: renderMailDraft(rep) });
+        // 主管版：只有彙總數字，沒有姓名與聯絡資料
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        return res.end(renderManagerHtml(rep));
+      }
+      if (req.method === 'GET' && /^\/web\/[a-z-]+\.js$/.test(url.pathname)) {
+        // 各分頁的前端程式（白名單檔名，只讀 src/web 內的檔案）
+        const f = join(WEB_DIR, basename(url.pathname));
+        return existsSync(f) ? send(res, 200, readFileSync(f, 'utf8'), 'text/javascript; charset=utf-8') : send(res, 404, { error: 'not found' });
+      }
       if (req.method === 'GET' && url.pathname === '/api/candidates') return send(res, 200, listCandidates(db));
       if (req.method === 'GET' && url.pathname === '/manager-list') return send(res, 200, renderManagerList(), 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/rejection-draft') {
@@ -152,7 +212,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6p
 h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable th,#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
 </style></head><body>
 <h1>履歷篩選系統（本機）</h1>
-<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button></div>
+<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">搜尋與比較</button></div>
 <div id="p1" class="page">
 <fieldset class="ops"><legend>匯入資料</legend>
 <div id="status" class="msg"></div>
@@ -198,6 +258,14 @@ h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;over
 <h2>垃圾桶</h2>
 <div class="wrap"><table><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>丟棄時間</th><th></th></tr></thead><tbody id="trows"></tbody></table></div>
 </div>
+<div id="p4" class="page" hidden></div>
+<div id="p5" class="page" hidden></div>
+<div id="p6" class="page" hidden></div>
+<div id="p7" class="page" hidden></div>
+<script src="/web/judge.js"></script>
+<script src="/web/report.js"></script>
+<script src="/web/dupes.js"></script>
+<script src="/web/search.js"></script>
 <script>
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};
@@ -261,9 +329,9 @@ async function runAct(action,batch){busy(true);$('#log').className='log';$('#log
 try{const r=await fetch('/api/run',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({action:action,batch:batch})});logIt(await r.json())}catch(e){logIt({ok:false,message:String(e)})}
 busy(false);await status();await load();await loadResumes();await loadMails()}
 $('#doImport').onclick=()=>{const p=$('#pick');p.value='';p.webkitdirectory=$('#mode').value==='dir';p.click()};
-function showPage(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));history.replaceState(null,'','#'+id)}
+function showPage(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));history.replaceState(null,'','#'+id);if(window.pageHooks&&window.pageHooks[id])window.pageHooks[id]()}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
-showPage(['#p2','#p3'].includes(location.hash)?location.hash.slice(1):'p1');
+showPage(/^#p[1-9]$/.test(location.hash)?location.hash.slice(1):'p1');
 $('#pick').onchange=async()=>{const fs=[...$('#pick').files].filter(f=>f.name.toLowerCase().endsWith('.eml'));
 if(!fs.length){logIt({ok:false,message:'選的內容裡沒有 .eml 信件，沒有匯入。'});return}
 const d=new Date(),p=(n)=>String(n).padStart(2,'0');const batch=''+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());

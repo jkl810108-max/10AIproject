@@ -58,7 +58,8 @@ export function parseSelfPitch(subject: string, body: string): Submission {
       };
       continue;
     }
-    if (cur && /^\s+\S/.test(line)) cur.duties += `${cur.duties ? '\n' : ''}${line.trim()}`;
+    // 編號行也算工作內容（從 PDF 擷取的文字會丟掉縮排）
+    if (cur && (/^\s+\S/.test(line) || /^\d+[.、)]\s*\S/.test(line.trim()))) cur.duties += `${cur.duties ? '\n' : ''}${line.trim()}`;
     else if (cur && line.trim() === '') flush();
   }
   flush();
@@ -74,8 +75,12 @@ export function parseSelfPitch(subject: string, body: string): Submission {
 
 /** 內推：信件本文很短，履歷在 Word 附件。 */
 export function parseReferralDocx(data: Buffer): Submission {
+  return parseReferralText(docxToText(data));
+}
+
+/** 內推履歷範本（Word 表格版型）的文字版：以換行／定位符號切成記號，找「標籤 → 下一個記號」。 */
+export function parseReferralText(text: string): Submission {
   const s = blankSubmission('內推');
-  const text = docxToText(data);
   const toks = text.split(/[\n\t]+/).map((t) => t.trim()).filter(Boolean);
   s.name = toks[0] ?? '';
   const after = (label: string): string => {
@@ -120,5 +125,26 @@ export function parseReferralDocx(data: Buffer): Submission {
   const ai = toks.indexOf('自傳');
   if (ai >= 0) s.autobiography = toks.slice(ai + 1).join('\n');
   if (!s.experiences.length) s.warnings.push('內推 Word：未解析到工作經歷');
+  return s;
+}
+
+/**
+ * 附件（PDF、txt、html…）擷取出來的履歷文字。版面不固定：先試內推 Word 範本的版型，
+ * 抓不到姓名與聯絡方式就改用「標籤：內容」格式。一律附上警示，提醒欄位要人工核對。subject 用來取姓名與職缺。
+ */
+export function parseAttachmentText(subject: string, text: string, channel: Submission['channel']): Submission {
+  const viaTemplate = parseReferralText(text);
+  let s: Submission;
+  if (viaTemplate.name && viaTemplate.experiences.length && (viaTemplate.phone || viaTemplate.email)) s = viaTemplate;
+  else {
+    s = parseSelfPitch(subject, text);
+    // PDF 的第一行通常是姓名
+    if (!s.name) {
+      const first = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+      if (first && first.length <= 8 && !/[:：]/.test(first)) s.name = first;
+    }
+  }
+  s.channel = channel;
+  s.warnings.push('履歷內容來自附件文字，版面不固定，欄位請人工核對');
   return s;
 }

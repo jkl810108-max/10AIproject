@@ -5,10 +5,13 @@ import type { IngestResult } from './ingest.ts';
 import type { Submission } from './types.ts';
 import { fullTimeMonths, overlaps } from './lib/exp.ts';
 import { normEmail, normPhone } from './lib/text.ts';
+import { pairKey } from './dupes.ts';
+import type { Decisions } from './dupes.ts';
 
 export interface SubEntry {
   id: number; // 在 submissions 陣列中的序號
   file: string;
+  sha: string; // 信件內容 sha256（人工判定與修正用它當鍵）
   sub: Submission;
   phone: string;
   email: string;
@@ -37,17 +40,21 @@ class UF {
   union(a: number, b: number): void { this.p[this.find(a)] = this.find(b); }
 }
 
-function clusterBy(entries: SubEntry[]): Map<number, SubEntry[]> {
+/** 人工判定：『不是同一人』的兩份履歷不會被自動合併；『確認同一人』的一定合併。 */
+function clusterBy(entries: SubEntry[], dec: Decisions): Map<number, SubEntry[]> {
   const uf = new UF(entries.length);
   const seen = new Map<string, number>();
+  const blocked = new Set(dec.different.map(([a, b]) => pairKey(a, b)));
   entries.forEach((e, i) => {
     for (const k of [e.phone.length >= 9 ? `p:${e.phone}` : '', e.email ? `e:${e.email}` : '']) {
       if (!k) continue;
       const j = seen.get(k);
       if (j === undefined) seen.set(k, i);
-      else uf.union(i, j);
+      else if (!blocked.has(pairKey(e.sha, entries[j].sha))) uf.union(i, j);
     }
   });
+  const idx = new Map(entries.map((e, i) => [e.sha, i]));
+  for (const [a, b] of dec.same) { const x = idx.get(a), y = idx.get(b); if (x !== undefined && y !== undefined) uf.union(x, y); }
   const out = new Map<number, SubEntry[]>();
   entries.forEach((e, i) => {
     const r = uf.find(i);
@@ -67,23 +74,23 @@ function expNote(e: Submission['experiences'][number]): string {
   return `[${e.employmentType}] ${e.company} ${e.title}（${period}${e.months !== null ? `，${e.months}個月` : ''}）`;
 }
 
-export function dedupe(results: IngestResult[]): { entries: SubEntry[]; candidates: Candidate[] } {
+export function dedupe(results: IngestResult[], dec: Decisions = { same: [], different: [] }): { entries: SubEntry[]; candidates: Candidate[]; links: Array<[string, string]> } {
   const entries: SubEntry[] = [];
   for (const r of results) {
     if (r.kind !== 'resume' || !r.submission) continue;
-    entries.push({ id: entries.length, file: r.file, sub: r.submission, phone: normPhone(r.submission.phone), email: normEmail(r.submission.email) });
+    entries.push({ id: entries.length, file: r.file, sha: r.sha256, sub: r.submission, phone: normPhone(r.submission.phone), email: normEmail(r.submission.email) });
   }
 
   // 全域「同一人」：跨職缺只用於提示
   const personOf = new Map<number, number>();
-  const personCl = clusterBy(entries);
+  const personCl = clusterBy(entries, dec);
   for (const [root, list] of personCl) for (const e of list) personOf.set(e.id, root);
 
   const candidates: Candidate[] = [];
   const jobs = [...new Set(entries.map((e) => e.sub.jobCode ?? '未對應'))];
   for (const job of jobs) {
     const inJob = entries.filter((e) => (e.sub.jobCode ?? '未對應') === job);
-    for (const list of clusterBy(inJob).values()) {
+    for (const list of clusterBy(inJob, dec).values()) {
       const sorted = [...list].sort((a, b) => a.sub.receivedAt.localeCompare(b.sub.receivedAt));
       const primary = [...list].sort(
         (a, b) => b.sub.experiences.length - a.sub.experiences.length || b.sub.receivedAt.localeCompare(a.sub.receivedAt),
@@ -117,6 +124,24 @@ export function dedupe(results: IngestResult[]): { entries: SubEntry[]; candidat
         .map((e) => `${e.sub.jobCode ?? '未對應'} 同名「${e.sub.name}」但電話與 Email 皆不同，視為不同人（未合併）`),
     )];
   }
+  // 鍵必須唯一：兩位候選人若共用同一支電話（例如被人工判定『不是同一人』），較晚者加上信件 sha 後綴
+  const byKey = new Map<string, Candidate[]>();
+  for (const c of candidates) byKey.set(c.key, [...(byKey.get(c.key) ?? []), c]);
+  for (const group of byKey.values()) {
+    if (group.length < 2) continue;
+    const minSha = (c: Candidate): string => c.members.map((m) => m.sha).sort()[0];
+    group.sort((x, y) => minSha(x).localeCompare(minSha(y)));
+    for (const c of group.slice(1)) c.key = `${c.key}#${minSha(c).slice(0, 8)}`;
+  }
   candidates.sort((a, b) => a.jobCode.localeCompare(b.jobCode) || a.firstReceivedAt.localeCompare(b.firstReceivedAt));
-  return { entries, candidates };
+  // 人工確認為同一人、但投遞不同職缺（所以是不同候選人）→ 記下連結，讓履歷資料表與週報把他們算成同一人
+  const keyOfEntry = new Map<number, string>();
+  for (const c of candidates) for (const m of c.members) keyOfEntry.set(m.id, c.key);
+  const bySha = new Map(entries.map((e) => [e.sha, e]));
+  const links: Array<[string, string]> = [];
+  for (const [a, b] of dec.same) {
+    const x = bySha.get(a), y = bySha.get(b);
+    if (x && y && keyOfEntry.get(x.id) !== keyOfEntry.get(y.id)) links.push([keyOfEntry.get(x.id) as string, keyOfEntry.get(y.id) as string]);
+  }
+  return { entries, candidates, links };
 }

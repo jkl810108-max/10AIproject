@@ -4,9 +4,23 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Candidate, SubEntry } from './dedupe.ts';
 import type { IngestResult } from './ingest.ts';
+import { rescore } from './judge.ts';
+import { HUMAN_DDL } from './dupes.ts';
+import { SEARCH_DDL } from './search.ts';
+import { loadRules } from './rules.ts';
 
 // evaluations 為已移除的舊評分表，仍列在此以便清掉舊資料庫裡殘留的表
-const MACHINE_TABLES = ['evaluations', 'experiences', 'submissions', 'candidates', 'notices', 'emails'];
+const MACHINE_TABLES = ['candidate_links', 'evaluations', 'experiences', 'submissions', 'candidates', 'notices', 'emails'];
+
+/** 判定表；舊資料庫（尚未用新版重新匯入）也要能讀，所以開啟時就確保存在。 */
+const EVALUATIONS_DDL = `CREATE TABLE IF NOT EXISTS evaluations (
+  candidate_key TEXT NOT NULL, job_code TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('applied','recommended')),
+  status TEXT NOT NULL, bonus_count INTEGER, bonus_total INTEGER, rank INTEGER, rank_reason TEXT, detail TEXT, rules_version INTEGER,
+  PRIMARY KEY (candidate_key, job_code)
+)`;
+
+/** 人工確認為同一人、但投遞不同職缺的候選人連結（機器表，匯入時依人工判定重建） */
+const LINKS_DDL = 'CREATE TABLE IF NOT EXISTS candidate_links (a TEXT NOT NULL, b TEXT NOT NULL)';
 
 export function openDb(path: string): DatabaseSync {
   mkdirSync(dirname(path), { recursive: true });
@@ -33,6 +47,10 @@ export function openDb(path: string): DatabaseSync {
     sha256 TEXT PRIMARY KEY,
     trashed_at TEXT NOT NULL
   )`);
+  db.exec(EVALUATIONS_DDL);
+  db.exec(LINKS_DDL);
+  db.exec(HUMAN_DDL); // 疑似重複判定與人工修正：人工表，永不重建
+  db.exec(SEARCH_DDL); // 各職缺儲存的搜尋條件：人工表
   return db;
 }
 
@@ -67,14 +85,17 @@ export function rebuildMachineTables(db: DatabaseSync): void {
       sender_name TEXT, sender_email TEXT, related_candidate_key TEXT
     );
   `);
+  db.exec(EVALUATIONS_DDL);
+  db.exec(LINKS_DDL);
 }
 
 const j = (v: unknown): string => JSON.stringify(v);
 
-export function writeAll(db: DatabaseSync, results: IngestResult[], entries: SubEntry[], candidates: Candidate[]): void {
-  rebuildMachineTables(db);
+export function writeAll(db: DatabaseSync, results: IngestResult[], entries: SubEntry[], candidates: Candidate[], links: Array<[string, string]> = []): void {
+  // 重建資料表與寫入在同一個交易裡：中途失敗就整個還原，不會留下空的資料庫
   db.exec('BEGIN');
   try {
+    rebuildMachineTables(db);
     const insEmail = db.prepare('INSERT INTO emails VALUES (?,?,?,?,?,?)');
     for (const r of results) insEmail.run(r.file, r.sha256, r.subject, r.fromAddr, r.mailDate, r.kind);
 
@@ -105,6 +126,9 @@ export function writeAll(db: DatabaseSync, results: IngestResult[], entries: Sub
           x.monthsStated, x.monthsComputed, x.months, x.industry, x.duties, x.evidence, j(x.notes));
     }
 
+    const insLink = db.prepare('INSERT INTO candidate_links (a, b) VALUES (?,?)');
+    for (const [a, b] of links) insLink.run(a, b);
+
     // 非履歷通知；詢問信嘗試對應到已有候選人（以 Email 比對）
     const insNotice = db.prepare('INSERT INTO notices (file,type,summary,sender_name,sender_email,related_candidate_key) VALUES (?,?,?,?,?,?)');
     for (const r of results) {
@@ -117,4 +141,5 @@ export function writeAll(db: DatabaseSync, results: IngestResult[], entries: Sub
     db.exec('ROLLBACK');
     throw err;
   }
+  rescore(db, loadRules()); // 資料重建後依目前規則重算判定
 }
