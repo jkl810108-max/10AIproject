@@ -264,11 +264,11 @@ export function judgeAll(views: JudgeView[], rules: RulesFile): JudgeOutput {
     const rows = views.filter((v) => v.jobCode === job).map((v) => ({ v, j: judge(v, job, rules.jobs[job]) }));
     applied.push(...rankJob(rows));
   }
-  // 跨職缺推薦：本人沒投過的職缺；分「建議推薦」與「可能適合」兩層，都另列，不計入該職缺的符合人數
+  // 跨職缺推薦：本人沒投過、且仍開放中的職缺；分「建議推薦」與「可能適合」兩層，都另列，不計入該職缺的符合人數
   const recommended: Recommendation[] = [];
   for (const v of views) {
     for (const job of Object.keys(rules.jobs)) {
-      if (v.appliedJobs.includes(job)) continue;
+      if (v.appliedJobs.includes(job) || rules.jobs[job].closed) continue; // 已投過的、已關閉的職缺不推薦
       const j = judge(v, job, rules.jobs[job]);
       const tier = recommendTier(j, rules);
       if (tier) recommended.push({ candidateKey: v.key, jobCode: job, tier, j });
@@ -313,10 +313,10 @@ export function rescore(db: DatabaseSync, rules: RulesFile): JudgeOutput {
     const v = byKey.get(key);
     return jd && v ? computeFlags(v, jd, REPORT_CONFIG.asOf) : [];
   };
-  db.exec('DELETE FROM evaluations');
   const ins = db.prepare('INSERT INTO evaluations (candidate_key, job_code, kind, status, bonus_count, bonus_total, rank, rank_reason, detail, rules_version) VALUES (?,?,?,?,?,?,?,?,?,?)');
   db.exec('BEGIN');
   try {
+    db.exec('DELETE FROM evaluations'); // 刪除與寫入在同一個交易：失敗就整個還原，不會留下空的判定
     const tenureOf = (j: Judgement) => ({ relatedMonths: j.relatedMonths, relatedConfirmedMonths: j.relatedConfirmedMonths, allFulltimeMonths: j.allFulltimeMonths, allTentativeCount: j.allTentativeCount });
     for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.bonus.length, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, ...tenureOf(e), pendingRank: e.pendingRank, flags: flagsOf(e.candidateKey, e.jobCode) }), rules.version);
     for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.bonus.length, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, ...tenureOf(r.j), tier: r.tier, flags: flagsOf(r.candidateKey, r.jobCode) }), rules.version);

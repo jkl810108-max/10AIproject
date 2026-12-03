@@ -46,6 +46,7 @@
       const rows = j.rows.filter((r) => (!st || r.status === st) && keep(r.key, r.channels));
       shown += rows.length;
       const head = el('h2', { textContent: `${j.code} ${j.title}` });
+      if (j.closed) head.append(el('span', { className: 'warn', style: 'font-size:13px;cursor:default', textContent: '［已關閉：不接受其他職缺的推薦］' }));
       head.append(el('small', { textContent: `　符合 ${j.counts.pass}｜待確認 ${j.counts.pending}｜未達 ${j.counts.fail}` + (rows.length !== j.rows.length ? `｜篩選後顯示 ${rows.length} 位` : '') + '　' }));
       const rule = data.rules[j.code];
       head.append(el('details', { style: 'display:inline;font-weight:normal;font-size:12px' }, el('summary', { textContent: '看這個職缺的規則', style: 'display:inline;cursor:pointer;color:#2f5d8a' }),

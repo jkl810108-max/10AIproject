@@ -3,9 +3,11 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listJudgements } from './judgements.ts';
+import { getRulesForEdit, previewRules, restoreRules, saveRules } from './rules-edit.ts';
+import type { RulesEditInput } from './rules-edit.ts';
 import { SCOPE_OPTIONS, comparePeople, conditionsFromRules, getPresets, savePreset, searchPeople } from './search.ts';
 import type { SearchParams } from './search.ts';
 import { DEFAULT_SEARCH_SCOPES } from './lib/match.ts';
@@ -55,6 +57,8 @@ const WEB_DIR = fileURLToPath(new URL('./web/', import.meta.url));
 
 /** 匯入檔案在專案內的存放處（位於 data/，已列入 .gitignore，不會上傳）。 */
 const inboxDir = (ctx: Ctx): string => inboxDirOf(ctx.dbPath);
+/** 規則檔的舊版備份與修改紀錄（位於 data/，不會上傳）。 */
+const rulesHistoryDir = (ctx: Ctx): string => join(dirname(ctx.dbPath), 'rules-history');
 
 export function createReviewServer(opts: string | Ctx): Server {
   const ctx: Ctx = typeof opts === 'string' ? { ...defaultCtx(), dbPath: opts } : opts;
@@ -165,6 +169,16 @@ export function createReviewServer(opts: string | Ctx): Server {
         const f = join(WEB_DIR, basename(url.pathname));
         return existsSync(f) ? send(res, 200, readFileSync(f, 'utf8'), 'text/javascript; charset=utf-8') : send(res, 404, { error: 'not found' });
       }
+      if (req.method === 'GET' && url.pathname === '/api/rules') return send(res, 200, getRulesForEdit(rulesHistoryDir(ctx)));
+      if (req.method === 'POST' && (url.pathname === '/api/rules-preview' || url.pathname === '/api/rules-save' || url.pathname === '/api/rules-restore')) {
+        // 條件設定：試算不寫檔；儲存與還原必填原因、先備份舊版，再立即重算判定（人工覆核不受影響）
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as RulesEditInput & { backup?: unknown };
+        const r = url.pathname === '/api/rules-preview' ? previewRules(db, body)
+          : url.pathname === '/api/rules-save' ? saveRules(db, body, rulesHistoryDir(ctx))
+            : restoreRules(db, body.backup, body.reason, rulesHistoryDir(ctx));
+        return send(res, r.ok ? 200 : 400, r);
+      }
       if (req.method === 'GET' && url.pathname === '/api/candidates') return send(res, 200, listCandidates(db));
       if (req.method === 'GET' && url.pathname === '/manager-list') return send(res, 200, renderManagerList(), 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/rejection-drafts') return send(res, 200, rejectionDrafts(db)); // 只產草稿，系統不寄信
@@ -212,12 +226,12 @@ body{font-family:"Microsoft JhengHei",sans-serif;margin:16px;color:#222}h1{font-
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 8px;font-size:13px;vertical-align:top;text-align:left}th{background:#2f5d8a;color:#fff;position:sticky;top:0}
 .od{color:#b00020;font-weight:bold}.warn{color:#a15c00;cursor:help}.sec{color:#b00020;cursor:help}.msg{min-height:1.2em;font-size:13px}.ok{color:#1b7a2b}.err{color:#b00020}
 .danger{border-top:1px dashed #b00020;padding-top:8px;color:#b00020}.clr{border:1px solid #b00020;color:#b00020;background:#fff}.ops{border:1px solid #2f5d8a;border-radius:6px;margin-bottom:16px}.ops legend{font-weight:bold;color:#2f5d8a}.primary{background:#2f5d8a;color:#fff}.log{white-space:pre-wrap;font-size:13px;background:#f7f7f7;border:1px solid #ddd;padding:8px;min-height:1.5em}button:disabled{opacity:.5}
-.filters{background:#f4f7fb;border:1px solid #d6e0ee;border-radius:6px;padding:8px}.tabs{display:flex;gap:8px;margin-bottom:14px}.tab{padding:8px 22px;border:1px solid #2f5d8a;background:#fff;color:#2f5d8a;cursor:pointer}.tab.on{background:#2f5d8a;color:#fff}.page[hidden]{display:none}
+.filters{background:#f4f7fb;border:1px solid #d6e0ee;border-radius:6px;padding:8px}.tabs{display:flex;gap:8px;margin-bottom:14px}.tab{padding:8px 14px;border:1px solid #2f5d8a;background:#fff;color:#2f5d8a;cursor:pointer}.tab.on{background:#2f5d8a;color:#fff}.page[hidden]{display:none}
 h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}
 table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fx td{overflow-wrap:anywhere;word-break:break-word}.fx td input:not([type=checkbox]),.fx td select{width:100%;box-sizing:border-box}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
 </style></head><body>
 <h1>履歷篩選系統（本機）</h1>
-<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">搜尋與比較</button></div>
+<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">搜尋與比較</button><button class="tab" data-p="p8">條件設定</button></div>
 <div id="p1" class="page">
 <fieldset class="ops"><legend>匯入資料</legend>
 <div id="status" class="msg"></div>
@@ -271,6 +285,7 @@ table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:
 <div id="p5" class="page" hidden></div>
 <div id="p6" class="page" hidden></div>
 <div id="p7" class="page" hidden></div>
+<div id="p8" class="page" hidden></div>
 <script>
 window.matchResume=(d,f)=>{if(f.ch&&!d.channels.includes(f.ch))return false;
 const yr=parseFloat(f.yr);if(yr>0){const ok=d.fulltimeMonths>=yr*12||(f.yu&&d.fulltimeUnknown>0&&d.fulltimeMonths<yr*12);if(!ok)return false}
@@ -287,6 +302,7 @@ window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.clas
 <script src="/web/report.js"></script>
 <script src="/web/dupes.js"></script>
 <script src="/web/search.js"></script>
+<script src="/web/rules.js"></script>
 <script>
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};

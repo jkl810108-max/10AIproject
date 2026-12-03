@@ -20,7 +20,7 @@ export interface RecommendedRow {
 }
 export interface JudgementsOut {
   rulesVersion: number; note: string;
-  jobs: Array<{ code: string; title: string; counts: { pass: number; pending: number; fail: number }; rows: JudgementRow[] }>;
+  jobs: Array<{ code: string; title: string; closed: boolean; counts: { pass: number; pending: number; fail: number }; rows: JudgementRow[] }>;
   recommended: RecommendedRow[];
   rules: Record<string, { must: string[]; bonus: string[] }>;
 }
@@ -49,7 +49,7 @@ export function listJudgements(db: DatabaseSync): JudgementsOut {
     });
     const counts = { pass: 0, pending: 0, fail: 0 };
     for (const r of mine) counts[r.status]++;
-    return { code: j.code, title: j.title, counts, rows: mine };
+    return { code: j.code, title: j.title, closed: !!rules.jobs[j.code]?.closed, counts, rows: mine };
   });
   const recommended = recs.map((r): RecommendedRow => {
     const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[]; tier?: RecommendedRow['tier'] };
