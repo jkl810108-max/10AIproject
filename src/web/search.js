@@ -21,7 +21,7 @@
 
   page.append(el('h1', { textContent: '進階搜尋（關鍵字搜尋與並排比較）' }),
     el('p', { className: 'msg', textContent: '不產生分數，也不淘汰任何人；只告訴您每個條件命中了哪個詞、在哪個欄位、原文是什麼。英文要完整單字相符（Java 不會命中 JavaScript）；全形半形、大小寫視為相同。' }),
-    el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', job), el('button', { textContent: '帶入該職缺的判定條件', onclick: fill }), el('button', { textContent: '儲存為該職缺的搜尋條件', onclick: savePreset })), cond,
+    el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', job), el('button', { textContent: '帶入該職缺的判定條件', onclick: fill }), el('button', { textContent: '儲存為該職缺的搜尋條件', onclick: savePreset }), el('button', { textContent: '帶入評分條件 →', title: '把目前的條件（每行一條）新增為該職缺的加分條件，到「評分條件設定」調整後再儲存', onclick: toRules })), cond,
       el('div', { className: 'bar' }, el('label', {}, '', mode), el('label', {}, '管道 ', ch), el('label', {}, '正職年資至少 ', yrs, ' 年'), el('label', {}, unk, ' 含年資不明者'), el('label', {}, '排序 ', sort), el('label', {}, showAll, ' 顯示全部履歷（看每個人命中哪些）')),
       scopeBox, el('div', { className: 'bar' }, el('button', { className: 'primary', textContent: '搜尋', onclick: run }), msg)), out, cmp);
 
@@ -36,6 +36,19 @@
     const r = await (await fetch('/api/resumes')).json();
     [...new Set((Array.isArray(r) ? r : []).flatMap((x) => x.channels))].sort().forEach((c) => ch.add(new Option(c, c)));
   }
+  // 「評分條件設定」新增職缺或改名後，重新載入職缺選單（保留目前選的值）
+  async function refreshJobs() {
+    if (!initP) return;
+    await initP;
+    const m = await (await fetch('/api/search-presets')).json();
+    meta.presets = m.presets; meta.jobs = m.jobs;
+    const v = job.value;
+    job.replaceChildren(new Option('（不指定職缺）', ''));
+    m.jobs.forEach((j) => job.add(new Option(j.code + ' ' + j.title, j.code)));
+    job.value = m.jobs.some((j) => j.code === v) ? v : '';
+  }
+  window.refreshSearchJobs = refreshJobs;
+
   const scopes = () => [...scopeBox.querySelectorAll('input:checked')].map((i) => i.value);
   function loadPreset() {
     const p = meta.presets.find((x) => x.jobCode === job.value);
@@ -99,14 +112,22 @@
     if (scrollTo !== false) (scrollTo || cmp).scrollIntoView({ block: 'start' });
   }
 
-  // 從「履歷資料表」的「進階搜尋 →」帶過來：搜尋詞、管道、年資
+  // 帶到「評分條件設定」：每一行新增為一條加分條件（不會直接儲存）
+  function toRules() {
+    if (!job.value) { msg.textContent = '請先選要加入的職缺'; msg.className = 'msg err'; return; }
+    const groups = cond.value.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s*(?:\||｜|或)\s*/).map((w) => w.trim()).filter(Boolean)).filter((g) => g.length);
+    if (!groups.length) { msg.textContent = '請先輸入條件（每行一個）'; msg.className = 'msg err'; return; }
+    showPage('p8'); window.addRulesFromSearch(job.value, groups);
+  }
+
+  // 從「履歷資料表」的「進階搜尋 →」或「評分條件設定」的「到進階搜尋試搜」帶過來：搜尋詞、管道、年資
   async function openAdvancedSearch(o) {
     await init();
-    job.value = ''; mode.value = 'all'; showAll.checked = false;
+    job.value = o.job || ''; mode.value = 'all'; showAll.checked = !!o.job;
     cond.value = (o.q || '').trim();
     ch.value = o.ch || ''; yrs.value = o.yr || ''; unk.checked = !!o.yu;
     scopeBox.querySelectorAll('input').forEach((i) => { i.checked = meta.defaultScopes.includes(i.value); });
-    msg.textContent = '已帶入「履歷資料表」的搜尋條件；可再加條件（每行一個）後按「搜尋」。'; msg.className = 'msg ok';
+    msg.textContent = o.from === 'rules' ? '已帶入「評分條件設定」這條的關鍵字（顯示全部履歷，看每個人命中哪些）。注意：進階搜尋不套用同義詞表、範圍可自選，結果可能與判定不同；判定結果以「評分條件設定」的試算為準。' : '已帶入「履歷資料表」的搜尋條件；可再加條件（每行一個）後按「搜尋」。'; msg.className = 'msg ok';
     await run();
   }
 

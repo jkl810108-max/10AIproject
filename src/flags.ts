@@ -9,9 +9,17 @@ import type { JudgeView } from './judge.ts';
 import { parseSalary } from './resumes.ts';
 
 export interface Flag { kind: 'commute' | 'available' | 'salary'; level: 'info' | 'warn'; text: string }
-export interface FlagConfig { commuteOk: string[]; commuteOkParttime: string[]; northPhrases: string[] }
+export interface FlagConfig { provisional?: boolean; note?: string; commuteOk: string[]; commuteOkParttime: string[]; northPhrases: string[] }
 
-export const FLAG_CONFIG: FlagConfig = JSON.parse(readFileSync(fileURLToPath(new URL('../config/flags.json', import.meta.url)), 'utf8')) as FlagConfig;
+const DEFAULT_FLAGS_PATH = fileURLToPath(new URL('../config/flags.json', import.meta.url));
+let flagsPath = DEFAULT_FLAGS_PATH;
+export const getFlagsPath = (): string => flagsPath;
+export function loadFlags(path = flagsPath): FlagConfig { return JSON.parse(readFileSync(path, 'utf8')) as FlagConfig; }
+/** 旗標設定。「評分條件設定」儲存後就地重新載入。 */
+export const FLAG_CONFIG: FlagConfig = loadFlags();
+export function reloadFlags(): void { const f = loadFlags(); for (const k of Object.keys(FLAG_CONFIG)) delete (FLAG_CONFIG as unknown as Record<string, unknown>)[k]; Object.assign(FLAG_CONFIG, f); }
+/** 測試可改成暫存檔；null 改回正式檔。 */
+export function setFlagsPath(p: string | null): void { flagsPath = p ?? DEFAULT_FLAGS_PATH; reloadFlags(); }
 
 const place = (s: string): string => (s ?? '').normalize('NFKC').replace(/台/g, '臺');
 

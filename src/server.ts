@@ -176,8 +176,8 @@ export function createReviewServer(opts: string | Ctx): Server {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const body = JSON.parse(await readBody(req)) as RulesEditInput & { backup?: unknown };
         const r = url.pathname === '/api/rules-preview' ? previewRules(db, body)
-          : url.pathname === '/api/rules-save' ? saveRules(db, body, rulesHistoryDir(ctx))
-            : restoreRules(db, body.backup, body.reason, rulesHistoryDir(ctx));
+          : url.pathname === '/api/rules-save' ? saveRules(db, body, rulesHistoryDir(ctx), ctx.dbPath)
+            : restoreRules(db, body.backup, body.reason, rulesHistoryDir(ctx), ctx.dbPath);
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'GET' && url.pathname === '/api/candidates') return send(res, 200, listCandidates(db));
@@ -312,7 +312,7 @@ window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.clas
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};
 function say(t,ok){const m=$('#msg');m.textContent=t;m.className='msg '+(ok?'ok':'err')}
-async function load(){const j=await (await fetch('/api/candidates')).json();data=Array.isArray(j)?j:[];const js=[...new Set(data.map(d=>d.jobCode+' '+d.jobTitle))];const sel=$('#job');if(sel.options.length==1)js.forEach(j=>sel.add(new Option(j,j.split(' ')[0])));render()}
+async function load(){const j=await (await fetch('/api/candidates')).json();data=Array.isArray(j)?j:[];const js=[...new Set(data.map(d=>d.jobCode+' '+d.jobTitle))];const sel=$('#job');const cv=sel.value;sel.replaceChildren(new Option('全部',''));js.sort().forEach(j=>sel.add(new Option(j,j.split(' ')[0])));sel.value=cv;render()}
 function render(){const job=$('#job').value,f=$('#flt').value;const tb=$('#rows');tb.replaceChildren();
 for(const d of data){if(job&&d.jobCode!==job)continue;if(f==='todo'&&d.decision)continue;if(f==='od'&&!d.overdue)continue;if(['進面試','備取','不適合'].includes(f)&&d.decision!==f)continue;
 const dec=el('select',{},...['','進面試','備取','不適合'].map(v=>new Option(v||'（未決定）',v)));dec.value=d.decision||'';
@@ -374,6 +374,7 @@ $('#rclear').onclick=()=>{keepBar(()=>{rpick.clear();pickMsg();$('#rcmpout').rep
 $('#radv').onclick=(e)=>{e.preventDefault();showPage('p7');window.openAdvancedSearch({q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked})};
 $('#rreset').onclick=()=>{for(const id of ['rjob','rch','rcs','rsal','rq','ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).value='';$('#ryu').checked=false;salaryUi();renderResumes()};
 loadResumes();
+window.refreshAfterRules=async()=>{await status();await load();await loadResumes();await loadMails()};
 const H={'X-Requested-By':'recruit-ui'};
 function logIt(r){const l=$('#log');l.className='log '+(r.ok?'ok':'err');l.textContent=(r.ok?'成功：':'未完成：')+r.message+(r.errors&&r.errors.length?'\\n- '+r.errors.join('\\n- '):'')}
 async function status(){const s=await (await fetch('/api/status')).json();

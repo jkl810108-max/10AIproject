@@ -4,7 +4,7 @@
 
 ## 專案是什麼
 給單一招募專員使用的本機工具：匯入 .eml 履歷信 → 解析、去重 → 存 SQLite → 用本機網頁（127.0.0.1:3000）檢視與人工覆核。
-7 個職缺（J01–J07）；管道有 A/B 人力銀行、C 打工平台、D 人才網、內推 Word、自薦。範例信 105 封皆為虛構，「今天」設定為 2026-10-05（`config/report.json`）。
+7 個職缺（J01–J07，可在「評分條件設定」新增）；管道有 A/B 人力銀行、C 打工平台、D 人才網、內推 Word、自薦。範例信 105 封皆為虛構，「今天」設定為 2026-10-05（`config/report.json`）。
 
 ## 指令
 - 啟動網頁：`node src/cli.ts serve`（加 `--open` 自動開瀏覽器）；給使用者的雙擊啟動檔是 `啟動系統.bat`，說明頁是 `使用說明.html`（bat 須維持 UTF-8 無 BOM、CRLF 換行）
@@ -24,7 +24,7 @@
 - 非履歷郵件要能在網頁看到，不可默默丟掉。
 - **已依使用者要求移除（維持移除）**：匯出整理表（Excel）、Excel 規則填寫表、一鍵全部執行。舊版在 git commit `dfbd698`。
 - **已從 resume-hub 移植回來（merge-resume-hub 分支）**：必要條件判定＋加分＋跨職缺推薦、旗標、每週週報、疑似重複確認與人工修正、關鍵字搜尋與並排比較、PDF／文字檔附件解析。細節見下方「移植功能的規則」。
-- **評分條件設定分頁**（2026-12-03 依使用者要求新增；`src/rules-edit.ts`、`src/web/rules.js`）：使用者在網頁上改 `config/rules.json` 的各職缺必要／加分條件。試算不寫檔；儲存必填原因、要對上目前版本（baseVersion）、舊版先備份到 `data/rules-history/`（含 `log.jsonl` 修改紀錄），寫檔後立即 `rescore`（不必重新匯入，人工表不動）；可還原（還原也要原因）。不能增刪職缺；每個職缺可設 `closed: true`（已關閉＝不再接受跨職缺推薦，原應徵者照常判定；週報是否排除待 E18a）。規則一律 `provisional: true`。使用者透過此分頁改的規則是使用者的決定，不要自行改回。測試用 `setRulesPath()` 指向暫存副本，不可動到正式的 rules.json。
+- **評分條件設定分頁**（2026-12-03 依使用者要求新增；同日擴充為「系統評分用的所有設定」並可新增職缺；`src/rules-edit.ts`、`src/web/rules.js`）：一次編輯、一起儲存四個設定檔——`config/jobs.json`（職缺名稱、全職／兼職、對應關鍵字、薪資範圍、地點）、`config/rules.json`（各職缺必要／加分條件、`closed`、`recommend.possible`、`talentPool.decisions`）、`config/synonyms.json`、`config/flags.json`。試算不寫檔（`withSettings()` 暫時套用新職缺清單與同義詞表後算完即還原；職缺對應有變時列出哪些投遞會改對應）；儲存必填原因、要對上目前版本（baseVersion）、四個檔的舊版一起備份到 `data/rules-history/settings-v…/`（含 `log.jsonl`），只寫內容有變的檔，寫完立即重新載入（`reloadJobs`／`reloadSynonyms`／`reloadFlags`，`JOBS`、`FLAG_CONFIG` 是就地更新的同一個物件）；新增職缺或改了對應關鍵字／全職兼職 → 從 `data/inbox` 的信件副本重新匯入（`importInbox`，人工表不動），否則只 `rescore`；失敗時把四個檔還原。可還原（還原也要原因；舊格式 `rules-v….json` 只還原條件；會刪掉之後新增職缺的還原一律擋下）。**可以新增職缺、不能刪除**（不再招募請設 `closed: true`：不再接受跨職缺推薦，原應徵者照常判定；週報是否排除待 E18a）。關鍵字寫法與進階搜尋相同（每行一個條件、同義詞用「|」或「或」，舊的「、」也接受）；可互帶：條件→「到進階搜尋試搜」、進階搜尋→「帶入評分條件 →」（每行新增一條加分條件，未儲存）。單條「預覽命中」已依使用者要求移除（維持移除）。儲存／還原後前端呼叫 `window.refreshAfterRules`（履歷資料表、履歷覆核、非履歷郵件）與 `window.refreshSearchJobs`（進階搜尋職缺選單）。規則一律 `provisional: true`。使用者透過此分頁改的設定是使用者的決定，不要自行改回。測試用 `setRulesPath()`／`setJobsPath()`／`setSynonymsPath()`／`setFlagsPath()` 指向暫存副本，不可動到正式的 config。
 - **人才庫回撈**（2026-12-03，暫定；`src/talent.ts`、`config/rules.json` 的 `talentPool`）：曾標備取／不適合（以「人」合併各職缺的決定）且目前是其他開放中職缺的「建議推薦」者，列在「判定結果」最下方；「評分條件設定」試算／儲存時，依新條件才變成符合者（原應徵職缺或他職缺）會主動提醒並記入修改紀錄。只提醒，不改人工表。
 - 尚未做：主管自行查詢（待 I31 決定主管能看哪些欄位）。
 

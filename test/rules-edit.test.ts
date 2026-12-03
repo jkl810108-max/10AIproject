@@ -1,7 +1,8 @@
-// 評分條件設定分頁：試算不寫檔、儲存必填原因並備份舊版、立即重算判定、人工覆核不受影響、可還原。
-// 規則檔改用暫存副本（setRulesPath），不動正式的 config/rules.json。
+// 評分條件設定分頁：試算不寫檔、儲存必填原因並備份舊版、立即重算判定、人工覆核不受影響、可還原；
+// 可新增職缺（不能刪）、可改同義詞表、旗標、跨職缺推薦門檻、人才庫的決定。
+// 四個設定檔都改用暫存副本（setRulesPath 等），不動正式的 config/*.json。
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -10,7 +11,10 @@ import { after, before, describe, it } from 'node:test';
 import { createReviewServer } from '../src/server.ts';
 import { defaultCtx, runImport } from '../src/actions.ts';
 import type { Ctx } from '../src/actions.ts';
-import { ROOT } from '../src/pipeline.ts';
+import { ROOT, inboxDirOf } from '../src/pipeline.ts';
+import { JOBS, getJobsPath, setJobsPath } from '../src/lib/jobs.ts';
+import { getSynonyms, getSynonymsPath, setSynonymsPath } from '../src/lib/synonyms.ts';
+import { FLAG_CONFIG, getFlagsPath, setFlagsPath } from '../src/flags.ts';
 import { getRulesPath, loadRules, setRulesPath } from '../src/rules.ts';
 import type { RulesFile } from '../src/rules.ts';
 import { SAMPLE_DIR, SKIP } from './helpers.ts';
@@ -18,10 +22,11 @@ import { SAMPLE_DIR, SKIP } from './helpers.ts';
 mkdirSync(join(ROOT, 'data'), { recursive: true });
 const tmp = mkdtempSync(join(ROOT, 'data', 'test-'));
 const official = getRulesPath();
-const officialText = readFileSync(official, 'utf8');
-const rulesFile = join(tmp, 'rules.json');
-copyFileSync(official, rulesFile);
-setRulesPath(rulesFile);
+const officials = [getRulesPath(), getJobsPath(), getSynonymsPath(), getFlagsPath()];
+const officialTexts = officials.map((p) => readFileSync(p, 'utf8'));
+const rulesFile = join(tmp, 'rules.json'), jobsFile = join(tmp, 'jobs.json'), synFile = join(tmp, 'synonyms.json'), flagsFile = join(tmp, 'flags.json');
+copyFileSync(official, rulesFile); copyFileSync(getJobsPath(), jobsFile); copyFileSync(getSynonymsPath(), synFile); copyFileSync(getFlagsPath(), flagsFile);
+setRulesPath(rulesFile); setJobsPath(jobsFile); setSynonymsPath(synFile); setFlagsPath(flagsFile);
 const ctx: Ctx = { ...defaultCtx(), dbPath: join(tmp, 'a.db') };
 const histDir = join(tmp, 'rules-history');
 let server: Server;
@@ -31,7 +36,12 @@ const post = async (path: string, body: unknown, headers: Record<string, string>
   const r = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
   return { status: r.status, j: (await r.json()) as Record<string, any> };
 };
-const getRules = async () => (await (await fetch(base + '/api/rules')).json()) as { version: number; rules: RulesFile['jobs']; jobs: Array<{ code: string }>; history: Array<{ backup: string; reason: string; changes: string[]; talent?: string[] }> };
+type JobDefIn = { code: string; title: string; type: string; keywords: string[]; salary: { unit: string; min: number; max: number }; location: string };
+type Meta = { version: number; rules: RulesFile['jobs']; jobs: JobDefIn[]; synonyms: Array<{ name: string; words: string[] }>; flags: { commuteOk: string[]; commuteOkParttime: string[]; northPhrases: string[] }; recommend: { possible: { enabled: boolean; minPassMust: number } }; talentPool: { decisions: string[] }; history: Array<{ backup: string; reason: string; changes: string[]; talent?: string[]; reimported?: boolean }> };
+const getRules = async () => (await (await fetch(base + '/api/rules')).json()) as Meta;
+/** 整包送出（與網頁相同）：沒指定的部分沿用目前設定。 */
+const all = (r: Meta, o: Partial<{ jobs: RulesFile['jobs']; jobDefs: JobDefIn[]; synonyms: Meta['synonyms']; flags: Meta['flags']; recommend: Meta['recommend']; talentPool: Meta['talentPool'] }> = {}) =>
+  ({ jobs: r.rules, jobDefs: r.jobs, synonyms: r.synonyms, flags: r.flags, recommend: r.recommend, talentPool: r.talentPool, ...o });
 const withoutDocker = (jobs: RulesFile['jobs']) => {
   const c = structuredClone(jobs);
   c.J01.bonus = c.J01.bonus.filter((b) => b.id !== 'docker-k8s');
@@ -47,7 +57,7 @@ before(async () => {
 after(async () => {
   server.closeAllConnections();
   await new Promise<void>((r) => server.close(() => r()));
-  setRulesPath(null);
+  setRulesPath(null); setJobsPath(null); setSynonymsPath(null); setFlagsPath(null);
   rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -76,11 +86,11 @@ describe('評分條件設定（網頁調整規則）', () => {
     bad.J01.must.push({ id: '', label: '會 Go', type: 'keyword', groups: [] });
     const e = await post('/api/rules-save', { jobs: bad, baseVersion: r.version, reason: 'x' });
     assert.equal(e.status, 400);
-    assert.ok(e.j.errors.some((x: string) => x.includes('J01「會 Go」') && x.includes('關鍵字')), JSON.stringify(e.j.errors));
+    assert.ok(e.j.errors.some((x: string) => x.includes('J01 Java 後端工程師「會 Go」') && x.includes('關鍵字')), JSON.stringify(e.j.errors));
     const noMust = structuredClone(r.rules); noMust.J07.must = [];
     assert.ok((await post('/api/rules-save', { jobs: noMust, baseVersion: r.version, reason: 'x' })).j.errors.some((x: string) => x.includes('J07')));
     const extra = { ...structuredClone(r.rules), J99: { must: [], bonus: [] } };
-    assert.match((await post('/api/rules-save', { jobs: extra, baseVersion: r.version, reason: 'x' })).j.error, /職缺/);
+    assert.ok((await post('/api/rules-save', { jobs: extra, baseVersion: r.version, reason: 'x' })).j.errors.some((x: string) => x.includes('不存在的職缺')));
     assert.equal(readFileSync(rulesFile, 'utf8'), readFileSync(official, 'utf8'), '被擋下時規則檔不變');
   });
 
@@ -114,7 +124,9 @@ describe('評分條件設定（網頁調整規則）', () => {
     assert.ok(!saved.jobs.J01.bonus.some((b) => b.id === 'docker-k8s'));
     assert.equal(saved.jobs.J02.must.length, r.rules.J02.must.length, '其他職缺不變');
     const files = readdirSync(histDir);
-    assert.ok(files.some((f) => f.startsWith(`rules-v${r.version}-`)), '舊版已備份');
+    const snap = files.find((f) => f.startsWith(`settings-v${r.version}-`));
+    assert.ok(snap, '舊版已備份');
+    assert.deepEqual(readdirSync(join(histDir, snap!)).sort(), ['flags.json', 'jobs.json', 'rules.json', 'synonyms.json'], '四個設定檔一起備份');
     const m = db.prepare('SELECT decision, reason, note FROM manual_review WHERE candidate_key = ?').get(key)!;
     assert.deepEqual([m.decision, m.reason, m.note], ['備取', '測試理由', '測試備註'], '人工覆核不受影響');
 
@@ -204,7 +216,95 @@ describe('評分條件設定（網頁調整規則）', () => {
     } finally { db.close(); }
   });
 
-  it('正式的 config/rules.json 沒有被測試改動', () => {
-    assert.equal(readFileSync(official, 'utf8'), officialText);
+  it('全部職缺共用的設定：同義詞表、旗標、跨職缺推薦門檻、人才庫的決定（檢查、試算、儲存後立即生效）', { skip: SKIP }, async () => {
+    const db = new DatabaseSync(ctx.dbPath);
+    try {
+      let r = await getRules();
+      const bad = await post('/api/rules-preview', all(r, { synonyms: [{ name: '只有一個', words: ['A'] }], flags: { ...r.flags, commuteOk: [] }, recommend: { possible: { enabled: true, minPassMust: 0 } }, talentPool: { decisions: ['進面試'] } }));
+      assert.equal(bad.status, 400);
+      const errs = bad.j.errors.join('\n');
+      for (const w of ['至少要有兩個詞', '全職的通勤範圍', '可能適合', '人才庫']) assert.ok(errs.includes(w), w + '：' + errs);
+
+      const pv = await post('/api/rules-preview', all(r, { recommend: { possible: { enabled: false, minPassMust: 1 } } }));
+      assert.deepEqual(pv.j.changes, ['跨職缺推薦：不再列「可能適合」']);
+      assert.ok(Object.values(pv.j.after as Record<string, { possible: number }>).every((c) => c.possible === 0));
+
+      const far = () => (db.prepare("SELECT COUNT(*) n FROM evaluations WHERE kind = 'applied' AND detail LIKE '%離工作地點較遠%'").get() as { n: number }).n;
+      const far0 = far();
+      const syn = [...r.synonyms, { name: '測試用', words: ['試算表', 'Excel'] }];
+      const s = await post('/api/rules-save', { ...all(r, { synonyms: syn, flags: { ...r.flags, commuteOk: ['臺北市'] } }), baseVersion: r.version, reason: '只算臺北市' });
+      assert.equal(s.status, 200, JSON.stringify(s.j));
+      assert.ok(s.j.changes.includes('同義詞：新增「測試用」（試算表、Excel）'), JSON.stringify(s.j.changes));
+      assert.ok(s.j.changes.includes('旗標：全職通勤範圍改為 臺北市'));
+      assert.ok(far() > far0, '旗標立即依新範圍重算');
+      assert.ok(getSynonyms().some((x) => x.name === '測試用'), '同義詞表立即重新載入');
+      assert.deepEqual(FLAG_CONFIG.commuteOk, ['臺北市']);
+      assert.ok(readFileSync(synFile, 'utf8').includes('測試用') && readFileSync(flagsFile, 'utf8').includes('"commuteOk": ["臺北市"]'));
+
+      r = await getRules();
+      const back = await post('/api/rules-restore', { backup: r.history[0].backup, reason: '改回來' });
+      assert.equal(back.status, 200, JSON.stringify(back.j));
+      assert.equal(far(), far0);
+      assert.ok(!getSynonyms().some((x) => x.name === '測試用'), '還原時四個檔一起還原');
+    } finally { db.close(); }
+  });
+
+  it('新增職缺：不能刪除既有職缺、關鍵字不可重複；儲存後判定結果、週報、進階搜尋都看得到；重新匯入時人工覆核不變', { skip: SKIP }, async () => {
+    const db = new DatabaseSync(ctx.dbPath);
+    try {
+      let r = await getRules();
+      const del = await post('/api/rules-preview', all(r, { jobDefs: r.jobs.filter((j) => j.code !== 'J07') }));
+      assert.ok(del.j.errors.some((x: string) => x.includes('不能刪除職缺') && x.includes('J07')), JSON.stringify(del.j));
+      const j08: JobDefIn = { code: 'J08', title: '資料工程師', type: '全職', keywords: ['資料工程師'], salary: { unit: '月薪', min: 50000, max: 70000 }, location: '臺北市內湖區' };
+      const rules08 = { ...r.rules, J08: { must: [{ id: '', label: '會 SQL', type: 'keyword' as const, groups: [['SQL', 'MySQL']] }], bonus: [{ id: '', label: 'Python', type: 'keyword' as const, groups: [['Python']] }] } };
+      const dup = await post('/api/rules-preview', all(r, { jobs: rules08, jobDefs: [...r.jobs, { ...j08, keywords: ['Java後端'] }] }));
+      assert.ok(dup.j.errors.some((x: string) => x.includes('與 J01 重複')), JSON.stringify(dup.j));
+      const noRules = await post('/api/rules-preview', all(r, { jobDefs: [...r.jobs, j08] }));
+      assert.ok(noRules.j.errors.some((x: string) => x.includes('J08') && x.includes('缺少條件')));
+
+      const pv = await post('/api/rules-preview', all(r, { jobs: rules08, jobDefs: [...r.jobs, j08] }));
+      assert.equal(pv.status, 200, JSON.stringify(pv.j));
+      assert.equal(pv.j.changes[0], '新增職缺 J08 資料工程師（全職；必要條件 1 條、加分條件 1 條）');
+      assert.ok(pv.j.remapNeeded && Array.isArray(pv.j.remap));
+      assert.ok(pv.j.after.J08.recommend > 0, '其他職缺會 SQL 的人列為 J08 的建議推薦');
+      assert.ok(!pv.j.before.J08 || pv.j.before.J08.recommend === 0);
+      assert.equal(JOBS.length, 7, '試算不改職缺清單');
+      // 改 J07 的對應關鍵字：試算列出哪些投遞會改對應
+      const kw = await post('/api/rules-preview', all(r, { jobDefs: r.jobs.map((j) => (j.code === 'J07' ? { ...j, keywords: ['不存在的職稱'] } : j)) }));
+      assert.ok(kw.j.remap.some((x: string) => x.startsWith('J07 → 未對應')), JSON.stringify(kw.j.remap));
+
+      // 專案內有信件副本 → 儲存時重新匯入；人工覆核不受影響
+      cpSync(SAMPLE_DIR as string, join(inboxDirOf(ctx.dbPath), 'batch1'), { recursive: true });
+      const key = (db.prepare("SELECT candidate_key k FROM candidates WHERE job_code = 'J02' LIMIT 1").get() as { k: string }).k;
+      assert.equal((await post('/api/review', { key, decision: '進面試', reason: '新增職缺前的決定' })).status, 200);
+      const nCand = (db.prepare('SELECT COUNT(*) n FROM candidates').get() as { n: number }).n;
+      const s = await post('/api/rules-save', { ...all(r, { jobs: rules08, jobDefs: [...r.jobs, j08] }), baseVersion: r.version, reason: '新開資料工程師' });
+      assert.equal(s.status, 200, JSON.stringify(s.j));
+      assert.equal(s.j.reimported, true);
+      assert.equal((db.prepare('SELECT COUNT(*) n FROM candidates').get() as { n: number }).n, nCand);
+      const m = db.prepare('SELECT decision, reason FROM manual_review WHERE candidate_key = ?').get(key) as { decision: string; reason: string };
+      assert.deepEqual([m.decision, m.reason], ['進面試', '新增職缺前的決定']);
+      assert.ok(JOBS.some((j) => j.code === 'J08' && j.title === '資料工程師'), '職缺清單立即重新載入');
+      assert.ok(readFileSync(jobsFile, 'utf8').includes('"code": "J08"'));
+      // 連動：判定結果、週報、進階搜尋
+      const jd = (await (await fetch(base + '/api/judgements')).json()) as { jobs: Array<{ code: string; title: string }>; recommended: Array<{ targetJob: string }> };
+      assert.ok(jd.jobs.some((j) => j.code === 'J08' && j.title === '資料工程師'));
+      assert.ok(jd.recommended.some((x) => x.targetJob === 'J08'));
+      const rep = (await (await fetch(base + '/api/report')).json()) as { jobs: Array<{ code: string }> };
+      assert.ok(rep.jobs.some((j) => j.code === 'J08'), '週報列出新職缺');
+      const sp = (await (await fetch(base + '/api/search-presets')).json()) as { jobs: Array<{ code: string }> };
+      assert.ok(sp.jobs.some((j) => j.code === 'J08'), '進階搜尋的職缺選單有新職缺');
+      assert.match((await (await fetch(base + '/api/search-fill?job=J08')).json()).conditions, /SQL \| MySQL/);
+
+      // 還原到新增職缺之前的版本：會刪掉職缺，擋下
+      r = await getRules();
+      const back = await post('/api/rules-restore', { backup: r.history[0].backup, reason: '改回來' });
+      assert.match(back.j.error, /J08/);
+      assert.ok(JOBS.some((j) => j.code === 'J08'));
+    } finally { db.close(); }
+  });
+
+  it('正式的 config 設定檔（rules、jobs、synonyms、flags）沒有被測試改動', () => {
+    officials.forEach((p, i) => assert.equal(readFileSync(p, 'utf8'), officialTexts[i], p));
   });
 });

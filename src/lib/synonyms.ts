@@ -6,9 +6,11 @@ import { norm } from './match.ts';
 export interface SynonymSet { name: string; words: string[] }
 export interface SynonymFile { provisional: boolean; note: string; sets: SynonymSet[] }
 
-const PATH = fileURLToPath(new URL('../../config/synonyms.json', import.meta.url));
+const DEFAULT_PATH = fileURLToPath(new URL('../../config/synonyms.json', import.meta.url));
+let synPath = DEFAULT_PATH;
+export const getSynonymsPath = (): string => synPath;
 
-export function loadSynonyms(path = PATH): SynonymFile {
+export function loadSynonyms(path = synPath): SynonymFile {
   const f = JSON.parse(readFileSync(path, 'utf8')) as SynonymFile;
   if (!Array.isArray(f.sets) || f.sets.some((s) => !s.name || !Array.isArray(s.words) || s.words.length < 2)) throw new Error('同義詞表格式錯誤：每組需要 name 與至少兩個 words');
   return f;
@@ -17,6 +19,11 @@ export function loadSynonyms(path = PATH): SynonymFile {
 let current: SynonymSet[] = loadSynonyms().sets;
 /** 測試或重新載入設定時使用。 */
 export function setSynonyms(sets: SynonymSet[]): void { current = sets; }
+export const getSynonyms = (): SynonymSet[] => current;
+/** 「評分條件設定」儲存後重新載入。 */
+export function reloadSynonyms(): void { current = loadSynonyms().sets; }
+/** 測試可改成暫存檔；null 改回正式檔。 */
+export function setSynonymsPath(p: string | null): void { synPath = p ?? DEFAULT_PATH; reloadSynonyms(); }
 
 /** 把規則的每一組詞加上同義詞（不重複）。 */
 export function expandGroups(groups: string[][]): string[][] {
