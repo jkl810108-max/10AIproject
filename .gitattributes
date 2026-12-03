@@ -1,0 +1,4 @@
+# Windows 批次檔必須是 CRLF 換行，否則在新電腦（下載 ZIP 或 autocrlf=false）會被 cmd 拆錯、整個無法執行。
+# -text：照原樣存 CRLF，不論 clone、pull 或下載 ZIP 都不會被轉成 LF。
+*.bat -text
+*.cmd -text

@@ -7,7 +7,7 @@
 7 個職缺（J01–J07，可在「評分條件設定」新增）；管道有 A/B 人力銀行、C 打工平台、D 人才網、內推 Word、自薦。範例信 105 封皆為虛構，「今天」設定為 2026-10-05（`config/report.json`）。
 
 ## 指令
-- 啟動網頁：`node src/cli.ts serve`（加 `--open` 自動開瀏覽器）；給使用者的雙擊啟動檔是 `啟動系統.bat`，說明頁是 `使用說明.html`（bat 須維持 UTF-8 無 BOM、CRLF 換行）
+- 啟動網頁：`node src/cli.ts serve`（加 `--open` 自動開瀏覽器）；給使用者的雙擊啟動檔是 `啟動系統.bat`，說明頁是 `使用說明.html`（bat 須維持 UTF-8 無 BOM、CRLF 換行；`.gitattributes` 設 `*.bat -text`，讓 GitHub 上與下載 ZIP 的版本也是 CRLF）
 - 終端機匯入：`node src/cli.ts import <資料夾>`
 - 型別檢查：`npx tsc --noEmit`
 - 測試：`node --test test/`
