@@ -1,4 +1,4 @@
-// 條件設定分頁：試算不寫檔、儲存必填原因並備份舊版、立即重算判定、人工覆核不受影響、可還原。
+// 評分條件設定分頁：試算不寫檔、儲存必填原因並備份舊版、立即重算判定、人工覆核不受影響、可還原。
 // 規則檔改用暫存副本（setRulesPath），不動正式的 config/rules.json。
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -51,10 +51,10 @@ after(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-describe('條件設定（網頁調整規則）', () => {
-  it('首頁有「條件設定」分頁；讀得到 7 個職缺的條件', async () => {
+describe('評分條件設定（網頁調整規則）', () => {
+  it('首頁有「評分條件設定」分頁；讀得到 7 個職缺的條件', async () => {
     const html = await (await fetch(base)).text();
-    assert.ok(html.includes('data-p="p8">條件設定') && html.includes('/web/rules.js'));
+    assert.ok(html.includes('data-p="p8">評分條件設定') && html.includes('/web/rules.js'));
     assert.equal((await fetch(base + '/web/rules.js')).status, 200);
     const r = await getRules();
     assert.equal(r.jobs.length, 7);

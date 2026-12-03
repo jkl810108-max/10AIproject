@@ -172,7 +172,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       if (req.method === 'GET' && url.pathname === '/api/rules') return send(res, 200, getRulesForEdit(rulesHistoryDir(ctx)));
       if (req.method === 'POST' && (url.pathname === '/api/rules-preview' || url.pathname === '/api/rules-save' || url.pathname === '/api/rules-restore')) {
-        // 條件設定：試算不寫檔；儲存與還原必填原因、先備份舊版，再立即重算判定（人工覆核不受影響）
+        // 評分條件設定：試算不寫檔；儲存與還原必填原因、先備份舊版，再立即重算判定（人工覆核不受影響）
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const body = JSON.parse(await readBody(req)) as RulesEditInput & { backup?: unknown };
         const r = url.pathname === '/api/rules-preview' ? previewRules(db, body)
@@ -232,7 +232,7 @@ h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;over
 table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fx td{overflow-wrap:anywhere;word-break:break-word}.fx td input:not([type=checkbox]),.fx td select{width:100%;box-sizing:border-box}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
 </style></head><body>
 <h1>履歷篩選系統（本機）</h1>
-<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">搜尋與比較</button><button class="tab" data-p="p8">條件設定</button></div>
+<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">進階搜尋</button><button class="tab" data-p="p8">評分條件設定</button></div>
 <div id="p1" class="page">
 <fieldset class="ops"><legend>匯入資料</legend>
 <div id="status" class="msg"></div>
@@ -248,8 +248,8 @@ table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:
 </fieldset>
 <h1>履歷資料表（所有已匯入的履歷）</h1>
 <div class="bar"><label>職缺 <select id="rjob"><option value="">全部</option></select></label>
-<label>搜尋 <input id="rq" placeholder="姓名、技能或經歷內容" style="width:200px"></label> <a href="#p7" id="radv" title="帶著目前的搜尋詞、管道、年資到「搜尋與比較」：可用多個條件並看到命中的原文">進階搜尋 →</a><span class="msg" id="rcount"></span></div>
-<div class="msg" style="margin:-6px 0 6px;color:#666">搜尋框與「搜尋與比較」用同一套比對：含工作內容；英文以完整單字比對（Java 不會找到 JavaScript，只寫 MySQL 的人要另外搜 MySQL）；可用「|」表示「或」，例如 SQL | MySQL。</div>
+<label>搜尋 <input id="rq" placeholder="姓名、技能或經歷內容" style="width:200px"></label> <a href="#p7" id="radv" title="帶著目前的搜尋詞、管道、年資到「進階搜尋」：可用多個條件並看到命中的原文">進階搜尋 →</a><span class="msg" id="rcount"></span></div>
+<div class="msg" style="margin:-6px 0 6px;color:#666">搜尋框與「進階搜尋」用同一套比對：含工作內容；英文以完整單字比對（Java 不會找到 JavaScript，只寫 MySQL 的人要另外搜 MySQL）；可用「|」表示「或」，例如 SQL | MySQL。</div>
 <div class="bar filters">
 <label>管道 <select id="rch"><option value="">全部</option></select></label>
 <label>正職年資至少 <input id="ryr" type="number" min="0" step="0.5" style="width:64px"> 年</label>

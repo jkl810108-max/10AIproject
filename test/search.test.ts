@@ -152,7 +152,7 @@ describe('並排比較', () => {
   });
 });
 
-describe('履歷資料表／判定結果的搜尋框（與搜尋與比較同一套比對）', () => {
+describe('履歷資料表／判定結果的搜尋框（與進階搜尋同一套比對）', () => {
   const quick = (q: string) => withDb((db) => {
     const keys = new Set(quickSearch(db, q).keys);
     return [...new Set((db.prepare('SELECT candidate_key k, name FROM candidates').all() as Array<{ k: string; name: string }>).filter((c) => keys.has(c.k)).map((c) => c.name))].sort();
@@ -170,7 +170,7 @@ describe('履歷資料表／判定結果的搜尋框（與搜尋與比較同一�
     assert.deepEqual(quick('乙'), ['乙']);
     assert.deepEqual(quick('  '), []);
   });
-  it('結果與「搜尋與比較」（預設範圍）一致；同一人投兩個職缺，兩個候選人鍵都回傳', () => {
+  it('結果與「進階搜尋」（預設範圍）一致；同一人投兩個職缺，兩個候選人鍵都回傳', () => {
     withDb((db) => {
       for (const q of ['Java', 'Vue', '開發', 'SQL | Oracle']) {
         const s = searchPeople(db, { conditions: q }).rows.map((r) => r.name).sort();

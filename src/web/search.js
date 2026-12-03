@@ -1,4 +1,4 @@
-// 「搜尋與比較」分頁：自訂關鍵字條件、命中依據（欄位＋原文片段）、並排比較 2–4 位。不計分、不淘汰。
+// 「進階搜尋」分頁：自訂關鍵字條件、命中依據（欄位＋原文片段）、並排比較 2–4 位。不計分、不淘汰。
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -19,7 +19,7 @@
   const msg = el('span', { className: 'msg' });
   const out = el('div'), cmp = el('div');
 
-  page.append(el('h1', { textContent: '關鍵字搜尋與並排比較' }),
+  page.append(el('h1', { textContent: '進階搜尋（關鍵字搜尋與並排比較）' }),
     el('p', { className: 'msg', textContent: '不產生分數，也不淘汰任何人；只告訴您每個條件命中了哪個詞、在哪個欄位、原文是什麼。英文要完整單字相符（Java 不會命中 JavaScript）；全形半形、大小寫視為相同。' }),
     el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', job), el('button', { textContent: '帶入該職缺的判定條件', onclick: fill }), el('button', { textContent: '儲存為該職缺的搜尋條件', onclick: savePreset })), cond,
       el('div', { className: 'bar' }, el('label', {}, '', mode), el('label', {}, '管道 ', ch), el('label', {}, '正職年資至少 ', yrs, ' 年'), el('label', {}, unk, ' 含年資不明者'), el('label', {}, '排序 ', sort), el('label', {}, showAll, ' 顯示全部履歷（看每個人命中哪些）')),

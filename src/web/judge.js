@@ -29,7 +29,7 @@
   let rtok = 0;
   async function render() {
     const tok = ++rtok;
-    const qKeys = await window.quickKeys($('#jq').value); // 搜尋框與「搜尋與比較」同一套比對（伺服器端）
+    const qKeys = await window.quickKeys($('#jq').value); // 搜尋框與「進階搜尋」同一套比對（伺服器端）
     if (tok !== rtok) return; // 打字很快時，只畫最後一次
     const root = $('#p4body');
     root.replaceChildren();
@@ -92,7 +92,7 @@
     // 人才庫回撈（暫定）：曾標備取／不適合、目前符合其他開放中職缺的人
     const talent = (data.talent || []).filter((r) => (!job || r.targetJob === job) && keep(r.key, (byKey.get(r.key) || {}).channels));
     root.append(el('h2', { textContent: `人才庫回撈：${talent.length} 筆` }));
-    root.append(el('p', { className: 'msg', textContent: `曾被您標「${(data.talentDecisions || []).join('」或「')}」的人，目前符合其他開放中職缺的全部必要條件（暫定）。在「條件設定」重新開放職缺或修改條件時，若有人因此變成符合，也會主動提醒。只提醒，不會改動您先前的決定與理由。` }));
+    root.append(el('p', { className: 'msg', textContent: `曾被您標「${(data.talentDecisions || []).join('」或「')}」的人，目前符合其他開放中職缺的全部必要條件（暫定）。在「評分條件設定」重新開放職缺或修改條件時，若有人因此變成符合，也會主動提醒。只提醒，不會改動您先前的決定與理由。` }));
     const tb3 = el('tbody');
     for (const r of talent) tb3.append(el('tr', {}, el('td', { textContent: r.name }),
       el('td', {}, ...r.previous.map((p) => el('div', { textContent: p.job + ' ' + title(p.job) + '：' + p.decision + (p.reason ? '（' + p.reason + '）' : '') }))),
