@@ -2,6 +2,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
 import { loadRules } from './rules.ts';
+import { talentDecisions, talentPool } from './talent.ts';
+import type { TalentRow } from './talent.ts';
 import type { BonusHit, MustResult } from './judge.ts';
 
 type Row = Record<string, unknown>;
@@ -22,6 +24,8 @@ export interface JudgementsOut {
   rulesVersion: number; note: string;
   jobs: Array<{ code: string; title: string; closed: boolean; counts: { pass: number; pending: number; fail: number }; rows: JudgementRow[] }>;
   recommended: RecommendedRow[];
+  /** 人才庫回撈：曾標備取／不適合、目前符合其他開放中職缺的人（暫定）。 */
+  talent: TalentRow[]; talentDecisions: string[];
   rules: Record<string, { must: string[]; bonus: string[] }>;
 }
 
@@ -60,7 +64,7 @@ export function listJudgements(db: DatabaseSync): JudgementsOut {
     };
   });
   return {
-    rulesVersion: rules.version, note: rules.note, jobs, recommended,
+    rulesVersion: rules.version, note: rules.note, jobs, recommended, talent: talentPool(db, rules), talentDecisions: talentDecisions(rules),
     rules: Object.fromEntries(Object.entries(rules.jobs).map(([k, v]) => [k, { must: v.must.map((m) => m.label), bonus: v.bonus.map((b) => b.label) }])),
   };
 }

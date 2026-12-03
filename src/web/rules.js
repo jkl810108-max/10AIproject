@@ -172,6 +172,12 @@
     return window.fxTable([28, 14, 14, 14, 15, 15], el('thead', {}, el('tr', {}, el('th', { textContent: '職缺' }), ...keys.map(([, t]) => el('th', { textContent: t })))), tb);
   }
   function changesList(cs) { return el('ul', {}, ...cs.map((c) => el('li', { textContent: c }))); }
+  // 人才庫主動提醒：曾標備取／不適合的人，依新條件變成符合
+  function talentBox(ts) {
+    if (!ts || !ts.length) return '';
+    return el('div', { style: 'background:#e8f4ea;border:1px solid #8cc79a;border-radius:6px;padding:6px 10px;margin:8px 0' },
+      el('b', { textContent: '人才庫提醒：' + ts.length + ' 位曾標「備取／不適合」的人，依新條件符合（不會改動您先前的決定）' }), changesList(ts));
+  }
   function movesBox(ms) {
     if (!ms || !ms.length) return el('p', { className: 'msg', textContent: '名次與狀態：沒有任何人變動。' });
     return el('details', { open: ms.length <= 15 }, el('summary', { textContent: '名次或狀態有變動的人（' + ms.length + ' 位，只在您的畫面顯示）' }), changesList(ms));
@@ -183,7 +189,7 @@
     if (!j.ok) return showErr(j);
     if (!j.changes.length) { msg.textContent = '條件沒有任何變更。'; return; }
     msg.className = 'msg ok'; msg.textContent = '試算結果（尚未儲存）：黃底是人數有變動的地方。';
-    result.append(el('b', { textContent: '修改內容' }), changesList(j.changes), countsTable(j.before, j.after), movesBox(j.moves));
+    result.append(el('b', { textContent: '修改內容' }), changesList(j.changes), countsTable(j.before, j.after), talentBox(j.talent), movesBox(j.moves));
   }
   async function save() {
     if (!dirty()) { msg.className = 'msg'; msg.textContent = '條件沒有任何變更。'; return; }
@@ -194,7 +200,7 @@
     reason.value = '';
     await load(true);
     msg.className = 'msg ok'; msg.textContent = '已儲存為第 ' + j.version + ' 版，判定已重新計算（到「判定結果」分頁查看）。舊版已備份，可在下方還原。';
-    result.append(el('b', { textContent: '修改內容' }), changesList(j.changes), countsTable(j.before, j.after), movesBox(j.moves));
+    result.append(el('b', { textContent: '修改內容' }), changesList(j.changes), countsTable(j.before, j.after), talentBox(j.talent), movesBox(j.moves));
   }
   function discard() {
     if (!dirty()) return;
@@ -210,7 +216,7 @@
     await load(true);
     msg.className = 'msg ok'; msg.textContent = '已還原並儲存為第 ' + j.version + ' 版，判定已重新計算。';
     result.textContent = '';
-    result.append(el('b', { textContent: '還原內容' }), changesList(j.changes), countsTable(j.before, j.after), movesBox(j.moves));
+    result.append(el('b', { textContent: '還原內容' }), changesList(j.changes), countsTable(j.before, j.after), talentBox(j.talent), movesBox(j.moves));
   }
   function renderHistory() {
     hist.textContent = '';
@@ -220,7 +226,7 @@
       el('td', { textContent: new Date(h.at).toLocaleString('zh-TW', { hour12: false }) }),
       el('td', { textContent: '第 ' + h.fromVersion + ' → ' + h.toVersion + ' 版' + (h.restoredFrom ? '（還原）' : '') }),
       el('td', { textContent: h.reason }),
-      el('td', {}, changesList(h.changes)),
+      el('td', {}, changesList(h.changes), h.talent ? el('div', { className: 'ok', textContent: '人才庫提醒 ' + h.talent.length + ' 位：' + h.talent.map((t) => t.split('：')[1].split('（')[0]).join('、') }) : ''),
       el('td', {}, el('button', { textContent: '還原成第 ' + h.fromVersion + ' 版', onclick: () => restore(h) })))));
     hist.append(window.fxTable([14, 11, 25, 36, 14], el('thead', {}, el('tr', {}, ...['時間', '版本', '原因', '修改內容', '還原'].map((t) => el('th', { textContent: t })))), tb));
   }

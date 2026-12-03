@@ -27,7 +27,9 @@ export interface BonusRule { id: string; label: string; type: BonusType; groups?
 export interface JobRules { must: MustRule[]; bonus: BonusRule[]; closed?: boolean }
 /** 跨職缺推薦的「可能適合」層（暫定）：沒有未達、有待確認，且至少 minPassMust 條必要條件已符合。 */
 export interface RecommendConfig { note?: string; possible?: { enabled?: boolean; minPassMust?: number } }
-export interface RulesFile { version: number; provisional: boolean; note: string; jobs: Record<string, JobRules>; recommend?: RecommendConfig }
+/** 人才庫回撈（暫定）：哪些人工決定算人才庫（預設備取、不適合）。 */
+export interface TalentPoolConfig { note?: string; decisions?: string[] }
+export interface RulesFile { version: number; provisional: boolean; note: string; jobs: Record<string, JobRules>; recommend?: RecommendConfig; talentPool?: TalentPoolConfig }
 
 export const MUST_TYPES: MustType[] = ['years', 'keyword', 'license', 'schedule', 'manual'];
 export const BONUS_TYPES: BonusType[] = ['keyword', 'toeic', 'weekday_daytime'];

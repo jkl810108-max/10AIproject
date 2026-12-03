@@ -5,7 +5,7 @@ import { personGroupsOf } from './dupes.ts';
 import { loadJudgeViews } from './judge.ts';
 import type { JudgeView } from './judge.ts';
 import { JOBS } from './lib/jobs.ts';
-import { DEFAULT_SEARCH_SCOPES, SCOPES, matchResume, parseConditions } from './lib/match.ts';
+import { DEFAULT_SEARCH_SCOPES, SCOPES, matchResume, norm, parseConditions } from './lib/match.ts';
 import type { CondResult } from './lib/match.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
 import { loadRules } from './rules.ts';
@@ -23,7 +23,7 @@ export interface SearchParams {
   channel?: string; job?: string; sort?: 'received' | 'hits' | 'tenure' | 'name'; showAll?: boolean;
 }
 export interface PersonView {
-  key: string; view: JudgeView; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; months: number; unknown: number; tentative: number;
+  key: string; /** 此人所有的候選人鍵（每個應徵職缺一個） */ keys: string[]; view: JudgeView; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; months: number; unknown: number; tentative: number;
   judge: Array<{ job: string; status: string; bonus: number }>;
 }
 export interface SearchRow {
@@ -44,7 +44,7 @@ export function loadPeople(db: DatabaseSync): PersonView[] {
     const best = [...vs].sort((a, b) => b.experiences.length - a.experiences.length || b.firstReceivedAt.localeCompare(a.firstReceivedAt))[0];
     const c = cand.get(best.key) as Row;
     return {
-      key: best.key, view: best, name: best.name, jobs: [...new Set(vs.map((v) => v.jobCode))].sort(), channels: [...new Set(vs.flatMap((v) => v.channels))],
+      key: best.key, keys: vs.map((v) => v.key), view: best, name: best.name, jobs: [...new Set(vs.map((v) => v.jobCode))].sort(), channels: [...new Set(vs.flatMap((v) => v.channels))],
       firstReceivedAt: vs.map((v) => v.firstReceivedAt).sort()[0], months: (c.fulltime_months as number) ?? 0, unknown: (c.fulltime_unknown_count as number) ?? 0,
       tentative: (c.fulltime_tentative_count as number) ?? 0,
       judge: vs.flatMap((v) => (ev.all(v.key) as Row[]).map((e) => ({ job: e.job_code as string, status: e.status as string, bonus: e.bonus_count as number }))),
@@ -82,6 +82,25 @@ export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number
   return { total: all.length, shown: rows.length, conditions: conds, rows };
 }
 
+/**
+ * 「履歷資料表」與「判定結果」上方的搜尋框：與「搜尋與比較」用同一套比對（預設搜尋範圍、含工作內容、
+ * 英文以完整單字比對、全形半形與大小寫視為相同、可用「|」或「或」表示任一），另外也比對姓名。
+ * 回傳命中者的所有候選人鍵，讓前端依鍵篩選。
+ */
+export function quickSearch(db: DatabaseSync, q: string): { keys: string[] } {
+  const text = (q ?? '').trim().slice(0, 200);
+  if (!text) return { keys: [] };
+  const conds = parseConditions(text);
+  const nq = norm(text);
+  const keys: string[] = [];
+  for (const pr of loadPeople(db)) {
+    const byName = norm(pr.name).includes(nq);
+    const byText = conds.length > 0 && matchResume(pr.view, conds, DEFAULT_SEARCH_SCOPES).every((r) => r.matched);
+    if (byName || byText) keys.push(...pr.keys);
+  }
+  return { keys };
+}
+
 // ---------------------------------------------------------------- 並排比較
 export interface CompareCol {
   key: string; name: string; jobs: string; channels: string; firstReceivedAt: string; education: string; fulltime: string; judge: string;
@@ -102,7 +121,7 @@ export function comparePeople(db: DatabaseSync, keys: string[], conditions = '')
   const conds = parseConditions(conditions);
   const cols: CompareCol[] = [];
   for (const k of uniq) {
-    const pr = people.find((x) => x.key === k) ?? people.find((x) => x.view.key === k);
+    const pr = people.find((x) => x.keys.includes(k));
     if (!pr) return { ok: false, error: '找不到其中一位履歷' };
     const v = pr.view;
     cols.push({

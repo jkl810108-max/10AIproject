@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { listJudgements } from './judgements.ts';
 import { getRulesForEdit, previewRules, restoreRules, saveRules } from './rules-edit.ts';
 import type { RulesEditInput } from './rules-edit.ts';
-import { SCOPE_OPTIONS, comparePeople, conditionsFromRules, getPresets, savePreset, searchPeople } from './search.ts';
+import { SCOPE_OPTIONS, comparePeople, conditionsFromRules, getPresets, quickSearch, savePreset, searchPeople } from './search.ts';
 import type { SearchParams } from './search.ts';
 import { DEFAULT_SEARCH_SCOPES } from './lib/match.ts';
 import { JOBS } from './lib/jobs.ts';
@@ -123,6 +123,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       if (req.method === 'GET' && url.pathname === '/api/resumes') return send(res, 200, listResumes(db));
       if (req.method === 'GET' && url.pathname === '/api/judgements') return send(res, 200, listJudgements(db));
       if (req.method === 'GET' && url.pathname === '/api/search-presets') return send(res, 200, { presets: getPresets(db), scopes: SCOPE_OPTIONS, defaultScopes: DEFAULT_SEARCH_SCOPES, jobs: JOBS.map((j) => ({ code: j.code, title: j.title })) });
+      if (req.method === 'GET' && url.pathname === '/api/quick-search') return send(res, 200, quickSearch(db, url.searchParams.get('q') ?? ''));
       if (req.method === 'GET' && url.pathname === '/api/search-fill') return send(res, 200, { conditions: conditionsFromRules(url.searchParams.get('job') ?? '') });
       if (req.method === 'POST' && (url.pathname === '/api/search' || url.pathname === '/api/compare' || url.pathname === '/api/search-presets')) {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
@@ -247,7 +248,8 @@ table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:
 </fieldset>
 <h1>履歷資料表（所有已匯入的履歷）</h1>
 <div class="bar"><label>職缺 <select id="rjob"><option value="">全部</option></select></label>
-<label>搜尋 <input id="rq" placeholder="姓名／技能／公司"></label><span class="msg" id="rcount"></span></div>
+<label>搜尋 <input id="rq" placeholder="姓名、技能或經歷內容" style="width:200px"></label> <a href="#p7" id="radv" title="帶著目前的搜尋詞、管道、年資到「搜尋與比較」：可用多個條件並看到命中的原文">進階搜尋 →</a><span class="msg" id="rcount"></span></div>
+<div class="msg" style="margin:-6px 0 6px;color:#666">搜尋框與「搜尋與比較」用同一套比對：含工作內容；英文以完整單字比對（Java 不會找到 JavaScript，只寫 MySQL 的人要另外搜 MySQL）；可用「|」表示「或」，例如 SQL | MySQL。</div>
 <div class="bar filters">
 <label>管道 <select id="rch"><option value="">全部</option></select></label>
 <label>正職年資至少 <input id="ryr" type="number" min="0" step="0.5" style="width:64px"> 年</label>
@@ -258,6 +260,8 @@ table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:
 <input id="rsmin" type="number" min="0" placeholder="最低" style="width:80px" disabled> ～ <input id="rsmax" type="number" min="0" placeholder="最高" style="width:80px" disabled></label>
 <button id="rreset">重設條件</button>
 </div>
+<div id="rcmpout"></div>
+<div class="bar" id="rcmpbar"><span class="msg" id="rpicked">勾選姓名旁的方框（2–4 位）可並排比較</span><button id="rcmp">並排比較已勾選的</button><button id="rclear">清除勾選</button></div>
 <div class="wrap"><table id="rtable" class="fx"><colgroup><col style="width:8%"><col style="width:5.5%"><col style="width:11%"><col style="width:10.5%"><col style="width:6.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:5%"><col style="width:5%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:7.5%"><col style="width:6%"></colgroup><thead><tr><th>職缺</th><th>姓名</th><th>聯絡資料</th><th>投遞</th><th>學歷</th><th>正職年資</th><th>技能</th><th>證照</th><th>語言</th><th>期望薪資</th><th>可到職日</th><th>作品集</th><th>工作經歷</th><th>提醒</th></tr></thead><tbody id="rrows"></tbody></table></div>
 </div>
 <div id="p2" class="page" hidden>
@@ -294,8 +298,9 @@ const ck=(f.ck||'').trim().toLowerCase();if(ck&&!d.certs.toLowerCase().includes(
 const lk=(f.lk||'').trim().toLowerCase();if(lk&&!d.languages.toLowerCase().includes(lk))return false;
 if(f.st&&d.salaryType!==f.st)return false;
 if(f.st==='月薪'||f.st==='時薪'){const lo=parseFloat(f.lo),hi=parseFloat(f.hi);if(lo>=0&&!(d.salaryAmount>=lo))return false;if(hi>=0&&!(d.salaryAmount<=hi))return false}
-const q=(f.q||'').trim().toLowerCase();if(q){const exp=d.experiences.map(x=>x.company+'｜'+x.title+'｜'+x.period+'｜'+x.type+'｜'+x.months).join(' ');if(!(d.name+' '+d.skills+' '+exp+' '+d.certs).toLowerCase().includes(q))return false}
+const q=(f.q||'').trim();if(q){if(!f.qKeys||!d.jobs.some(j=>f.qKeys.has(j.candidateKey)))return false}
 return true};
+window.quickKeys=async(q)=>{q=(q||'').trim();if(!q)return null;const j=await (await fetch('/api/quick-search?q='+encodeURIComponent(q))).json();return new Set(j.keys||[])};
 window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.className='fx';const g=document.createElement('colgroup');for(const w of widths){const c=document.createElement('col');c.style.width=w+'%';g.append(c)}t.append(g,...kids);return t};
 </script>
 <script src="/web/judge.js"></script>
@@ -331,10 +336,11 @@ $('#rdcopyall').onclick=async()=>{if(!rdData.length)return;const ok=await copyTe
 loadDrafts();
 function more(preview,lines,cls){return el('details',{className:'more'},el('summary',{},el('span',{className:'pv '+(cls||''),textContent:preview,title:preview})),el('div',{className:'body'},...lines.map(t=>el('div',{textContent:t}))))}
 const none=()=>el('span',{className:'dim',textContent:'—'});
-let rdata=[];
-async function loadResumes(){const j=await (await fetch('/api/resumes')).json();rdata=Array.isArray(j)?j:[];const sel=$('#rjob');const cur=sel.value;sel.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.jobs.map(j=>j.code+' '+j.title)))].sort().forEach(x=>sel.add(new Option(x,x.split(' ')[0])));sel.value=cur;const cc=$('#rch'),cv=cc.value;cc.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.channels))].sort().forEach(x=>cc.add(new Option(x,x)));cc.value=cv;renderResumes()}
-function renderResumes(){const job=$('#rjob').value;const tb=$('#rrows');tb.replaceChildren();let n=0;
-const f={q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked,cs:$('#rcs').value,ck:$('#rcert').value,lk:$('#rlang').value,st:$('#rsal').value,lo:$('#rsmin').value,hi:$('#rsmax').value};
+let rdata=[],rtok=0;const rpick=new Map();
+function pickMsg(t,ok){const m=$('#rpicked');if(t){m.className='msg '+(ok?'ok':'err');m.textContent=t;return}m.className='msg';m.textContent=rpick.size?'已勾選 '+rpick.size+' 位：'+[...rpick.values()].join('、'):'勾選姓名旁的方框（2–4 位）可並排比較'}
+async function loadResumes(){const j=await (await fetch('/api/resumes')).json();rdata=Array.isArray(j)?j:[];rpick.clear();pickMsg();const sel=$('#rjob');const cur=sel.value;sel.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.jobs.map(j=>j.code+' '+j.title)))].sort().forEach(x=>sel.add(new Option(x,x.split(' ')[0])));sel.value=cur;const cc=$('#rch'),cv=cc.value;cc.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.channels))].sort().forEach(x=>cc.add(new Option(x,x)));cc.value=cv;renderResumes()}
+async function renderResumes(){const tok=++rtok;const qk=await window.quickKeys($('#rq').value);if(tok!==rtok)return;const job=$('#rjob').value;const tb=$('#rrows');tb.replaceChildren();let n=0;
+const f={qKeys:qk,q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked,cs:$('#rcs').value,ck:$('#rcert').value,lk:$('#rlang').value,st:$('#rsal').value,lo:$('#rsmin').value,hi:$('#rsmax').value};
 for(const d of rdata){if(job&&!d.jobs.some(j=>j.code===job))continue;
 if(!window.matchResume(d,f))continue;n++;
 const expLines=d.experiences.map(x=>x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'+(x.duties?'：'+x.duties:''));
@@ -343,7 +349,9 @@ const ex=d.experiences.length?more(d.experiences.length+' 段：'+d.experiences[
 if(scr&&ex!==scr)ex.append(scr);
 if(d.otherExperienceNotes.length)ex.append(el('div',{className:'n',textContent:'非正職備註：'+d.otherExperienceNotes.join('；')}));
 const tip=[...d.warnings].join('\\n');const stip=d.securityFlags.join('\\n');
-const nameCell=el('td',{},d.name);if(d.sameNameHints.length)nameCell.append(el('div',{className:'warn'},more('👥 同名不同人',d.sameNameHints)));
+const pk=d.jobs[0].candidateKey;const cb=el('input',{type:'checkbox',title:'勾選後可並排比較',checked:rpick.has(pk),style:'margin:0 3px 0 0;vertical-align:-2px'});
+cb.onchange=()=>{if(cb.checked){if(rpick.size>=4){cb.checked=false;pickMsg('最多勾選 4 位',false);return}rpick.set(pk,d.name)}else rpick.delete(pk);pickMsg()};
+const nameCell=el('td',{},cb,d.name);if(d.sameNameHints.length)nameCell.append(el('div',{className:'warn'},more('👥 同名不同人',d.sameNameHints)));
 const ship=more(d.firstReceivedAt.slice(5,10)+' · '+d.channels.join('、')+(d.submissions>1?' · '+d.submissions+'次':''),d.submissionDetails.map(x=>x.receivedAt.slice(0,16).replace('T',' ')+'｜'+x.channel+'｜'+x.jobCode+' '+x.jobTitle+(x.forwardedBy?'｜'+x.forwardedBy:'')+(x.receivedAtSource&&x.receivedAtSource!=='mail'?'｜時間來源：'+x.receivedAtSource:'')),'wide');
 tb.append(el('tr',{},el('td',{className:'jobs',textContent:d.jobs.map(j=>j.code+' '+j.title).join('\\n')}),nameCell,el('td',{},el('div',{textContent:d.phone+(d.residence?' · '+d.residence:'')}),el('div',{className:'sub',textContent:d.email})),el('td',{},ship),
 el('td',{},d.education.length?more(d.education[0]+(d.education.length>1?' 等'+d.education.length+'項':''),d.education):none()),el('td',{textContent:d.fulltime}),
@@ -358,7 +366,12 @@ $('#mrows').replaceChildren(...(box.length?box.map(m=>el('tr',{},...base(m),el('
 $('#trows').replaceChildren(...(tr.length?tr.map(m=>el('tr',{},...base(m),el('td',{textContent:m.trashedAt.slice(0,16).replace('T',' ')}),el('td',{},act(m,'restore','還原'),act(m,'delete','永久刪除')))):[el('tr',{},el('td',{colSpan:6,textContent:'垃圾桶是空的'}))]))}
 function salaryUi(){const on=['月薪','時薪'].includes($('#rsal').value);$('#rsmin').disabled=!on;$('#rsmax').disabled=!on;if(!on){$('#rsmin').value='';$('#rsmax').value=''}}
 for(const id of ['rjob','rch','rcs','rsal','ryu'])$('#'+id).onchange=()=>{salaryUi();renderResumes()};
-for(const id of ['rq','ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).oninput=renderResumes;
+for(const id of ['ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).oninput=renderResumes;
+let rqT;$('#rq').oninput=()=>{clearTimeout(rqT);rqT=setTimeout(renderResumes,250)};
+function keepBar(f){const b=$('#rcmpbar'),y=b.getBoundingClientRect().top;return Promise.resolve(f()).then(()=>window.scrollBy(0,b.getBoundingClientRect().top-y))}
+$('#rcmp').onclick=()=>{if(rpick.size<2){pickMsg('請勾選 2 到 4 位',false);return}keepBar(()=>window.renderCompare($('#rcmpout'),[...rpick.keys()],$('#rq').value,false))};
+$('#rclear').onclick=()=>{keepBar(()=>{rpick.clear();pickMsg();$('#rcmpout').replaceChildren();return renderResumes()})};
+$('#radv').onclick=(e)=>{e.preventDefault();showPage('p7');window.openAdvancedSearch({q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked})};
 $('#rreset').onclick=()=>{for(const id of ['rjob','rch','rcs','rsal','rq','ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).value='';$('#ryu').checked=false;salaryUi();renderResumes()};
 loadResumes();
 const H={'X-Requested-By':'recruit-ui'};

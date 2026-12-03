@@ -11,10 +11,11 @@ import type { BonusRule, JobRules, MustRule, RulesFile } from './rules.ts';
 import { judgeAll, loadJudgeViews, rescore } from './judge.ts';
 import type { JudgeOutput } from './judge.ts';
 import { JOBS } from './lib/jobs.ts';
+import { alertText, newlyQualified } from './talent.ts';
 
 export interface JobCounts { pass: number; pending: number; fail: number; recommend: number; possible: number }
 export type Counts = Record<string, JobCounts>;
-export interface HistoryEntry { at: string; fromVersion: number; toVersion: number; reason: string; changes: string[]; backup: string; restoredFrom?: string }
+export interface HistoryEntry { at: string; fromVersion: number; toVersion: number; reason: string; changes: string[]; backup: string; restoredFrom?: string; talent?: string[] }
 export interface RulesEditInput { jobs?: unknown; baseVersion?: unknown; reason?: unknown }
 type Fail = { ok: false; error: string; errors?: string[] };
 
@@ -168,13 +169,13 @@ export function getRulesForEdit(historyDir: string) {
 }
 
 /** 試算：用新條件重算一次，回傳各職缺人數的前後比較；不寫檔、不改資料庫。 */
-export function previewRules(db: DatabaseSync, input: RulesEditInput): { ok: true; before: Counts; after: Counts; changes: string[]; moves: string[] } | Fail {
+export function previewRules(db: DatabaseSync, input: RulesEditInput): { ok: true; before: Counts; after: Counts; changes: string[]; moves: string[]; talent: string[] } | Fail {
   const current = loadRules();
   const b = buildRules(input, current);
   if (!b.ok) return b;
   const views = loadJudgeViews(db);
   const A = judgeAll(views, current), B = judgeAll(views, b.rules);
-  return { ok: true, before: countsOf(A), after: countsOf(B), changes: diffRules(current, b.rules), moves: rankChanges(db, A, B) };
+  return { ok: true, before: countsOf(A), after: countsOf(B), changes: diffRules(current, b.rules), moves: rankChanges(db, A, B), talent: newlyQualified(db, b.rules, A, B).map(alertText) };
 }
 
 function writeRules(db: DatabaseSync, current: RulesFile, next: RulesFile, reason: string, historyDir: string, restoredFrom?: string) {
@@ -189,10 +190,10 @@ function writeRules(db: DatabaseSync, current: RulesFile, next: RulesFile, reaso
   renameSync(path + '.tmp', path);
   const A = judgeAll(loadJudgeViews(db), current);
   const B = rescore(db, saved);
-  const before = countsOf(A), after = countsOf(B), moves = rankChanges(db, A, B);
-  const entry: HistoryEntry = { at: new Date().toISOString(), fromVersion: current.version, toVersion: saved.version, reason, changes, backup, ...(restoredFrom ? { restoredFrom } : {}) };
+  const before = countsOf(A), after = countsOf(B), moves = rankChanges(db, A, B), talent = newlyQualified(db, saved, A, B).map(alertText);
+  const entry: HistoryEntry = { at: new Date().toISOString(), fromVersion: current.version, toVersion: saved.version, reason, changes, backup, ...(restoredFrom ? { restoredFrom } : {}), ...(talent.length ? { talent } : {}) };
   appendFileSync(join(historyDir, 'log.jsonl'), JSON.stringify(entry) + '\n', 'utf8');
-  return { ok: true as const, version: saved.version, changes, before, after, moves };
+  return { ok: true as const, version: saved.version, changes, before, after, moves, talent };
 }
 
 /** 儲存：必填原因、版本要對得上（避免兩個視窗互相覆蓋）；舊版先備份，寫檔後立即重算判定。 */

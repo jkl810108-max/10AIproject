@@ -26,12 +26,17 @@
     return box;
   }
 
-  function render() {
+  let rtok = 0;
+  async function render() {
+    const tok = ++rtok;
+    const qKeys = await window.quickKeys($('#jq').value); // 搜尋框與「搜尋與比較」同一套比對（伺服器端）
+    if (tok !== rtok) return; // 打字很快時，只畫最後一次
     const root = $('#p4body');
     root.replaceChildren();
     if (!data) return;
     const job = $('#jjob').value, st = $('#jst').value;
     const f = filters(), ch = f.ch, active = Object.entries(f).some(([k, v]) => k !== 'yu' && String(v).trim());
+    f.qKeys = qKeys;
     f.ch = ''; // 管道看這個職缺本身的投遞管道（r.channels），不看此人其他職缺的
     const keep = (key, channels) => {
       if (ch && !(channels || []).includes(ch)) return false;
@@ -83,6 +88,18 @@
       if (!list.length) tb2.append(el('tr', {}, el('td', { colSpan: 5, textContent: empty })));
       root.append(el('div', { className: 'wrap' }, window.fxTable([10, 17, 15, 6, 52], el('thead', {}, el('tr', {}, ...['姓名', '原應徵', '推薦職缺', '加分', '理由與原文引用'].map((t) => el('th', { textContent: t })))), tb2)));
     }
+
+    // 人才庫回撈（暫定）：曾標備取／不適合、目前符合其他開放中職缺的人
+    const talent = (data.talent || []).filter((r) => (!job || r.targetJob === job) && keep(r.key, (byKey.get(r.key) || {}).channels));
+    root.append(el('h2', { textContent: `人才庫回撈：${talent.length} 筆` }));
+    root.append(el('p', { className: 'msg', textContent: `曾被您標「${(data.talentDecisions || []).join('」或「')}」的人，目前符合其他開放中職缺的全部必要條件（暫定）。在「條件設定」重新開放職缺或修改條件時，若有人因此變成符合，也會主動提醒。只提醒，不會改動您先前的決定與理由。` }));
+    const tb3 = el('tbody');
+    for (const r of talent) tb3.append(el('tr', {}, el('td', { textContent: r.name }),
+      el('td', {}, ...r.previous.map((p) => el('div', { textContent: p.job + ' ' + title(p.job) + '：' + p.decision + (p.reason ? '（' + p.reason + '）' : '') }))),
+      el('td', { textContent: r.targetJob + ' ' + title(r.targetJob) }),
+      el('td', {}, ...r.must.map((m) => el('div', { className: 'm' }, el('span', { textContent: ICON[m.status] + ' ', style: `color:${COLOR[m.status]};font-weight:bold` }), el('b', { textContent: m.label }), el('span', { textContent: '　' + m.reason }), ...m.evidence.slice(0, 1).map(htmlLine))))));
+    if (!talent.length) tb3.append(el('tr', {}, el('td', { colSpan: 4, textContent: '目前沒有。標過備取或不適合的人，若符合其他開放中的職缺，會出現在這裡。' })));
+    root.append(el('div', { className: 'wrap' }, window.fxTable([10, 27, 15, 48], el('thead', {}, el('tr', {}, ...['姓名', '先前的決定（理由）', '目前符合的職缺', '必要條件與原文引用'].map((t) => el('th', { textContent: t })))), tb3)));
   }
 
   // 與「履歷資料表」相同的篩選條件（比對規則共用 window.matchResume）
@@ -115,7 +132,7 @@
   page.append(el('h1', { textContent: '判定結果（必要條件與加分）' }),
     el('div', { className: 'bar' }, el('label', {}, '職缺 ', el('select', { id: 'jjob', onchange: render })),
       el('label', {}, '狀態 ', el('select', { id: 'jst', onchange: render }, new Option('全部', ''), new Option('符合', 'pass'), new Option('待確認', 'pending'), new Option('未達', 'fail'))),
-      el('label', {}, '搜尋 ', txt('jq', '姓名／技能／公司', 180)), el('span', { className: 'msg', id: 'jcount' })),
+      el('label', {}, '搜尋 ', txt('jq', '姓名、技能或經歷內容', 180)), el('span', { className: 'msg', id: 'jcount' })),
     el('div', { className: 'bar filters' },
       el('label', {}, '管道 ', el('select', { id: 'jch', onchange: render }, new Option('全部', ''))),
       el('label', {}, '正職年資至少 ', num('jyr', 64, 0.5), ' 年'),

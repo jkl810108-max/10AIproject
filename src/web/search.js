@@ -25,8 +25,9 @@
       el('div', { className: 'bar' }, el('label', {}, '', mode), el('label', {}, '管道 ', ch), el('label', {}, '正職年資至少 ', yrs, ' 年'), el('label', {}, unk, ' 含年資不明者'), el('label', {}, '排序 ', sort), el('label', {}, showAll, ' 顯示全部履歷（看每個人命中哪些）')),
       scopeBox, el('div', { className: 'bar' }, el('button', { className: 'primary', textContent: '搜尋', onclick: run }), msg)), out, cmp);
 
-  async function init() {
-    if (meta) return;
+  let initP = null;
+  const init = () => initP || (initP = doInit()); // 只初始化一次（同時被呼叫也不會重複加選項）
+  async function doInit() {
     meta = await (await fetch('/api/search-presets')).json();
     meta.jobs.forEach((j) => job.add(new Option(j.code + ' ' + j.title, j.code)));
     const sc = el('div', {});
@@ -46,7 +47,7 @@
     const r = await fetch('/api/search-presets', { method: 'POST', headers: H, body: JSON.stringify({ jobCode: job.value, conditions: cond.value, scopes: scopes() }) });
     const j = await r.json();
     msg.textContent = j.ok ? '已儲存（變更會留紀錄）' : j.error; msg.className = 'msg ' + (j.ok ? 'ok' : 'err');
-    if (j.ok) { meta = null; await init(); }
+    if (j.ok) meta.presets = (await (await fetch('/api/search-presets')).json()).presets;
   }
 
   async function run() {
@@ -81,7 +82,13 @@
 
   async function compare() {
     if (picked.size < 2 || picked.size > 4) { msg.textContent = '請勾選 2 到 4 位'; msg.className = 'msg err'; return; }
-    const r = await fetch('/api/compare', { method: 'POST', headers: H, body: JSON.stringify({ keys: [...picked], conditions: cond.value }) });
+    await renderCompare(cmp, [...picked], cond.value);
+  }
+
+  // 並排比較的畫面（「履歷資料表」勾選後也共用這一段）
+  // scrollTo：比較表出現後要捲到哪裡；false＝不捲動（履歷資料表自己維持按鈕位置）
+  async function renderCompare(cmp, keys, conditions, scrollTo) {
+    const r = await fetch('/api/compare', { method: 'POST', headers: H, body: JSON.stringify({ keys, conditions }) });
     const j = await r.json();
     cmp.replaceChildren();
     if (!j.ok) { cmp.append(el('p', { className: 'err', textContent: j.error })); return; }
@@ -89,9 +96,22 @@
     const body = j.rows.map(([f, label]) => el('tr', { style: j.differs[f] ? 'background:#fff7e0' : '' }, el('th', { textContent: label + (j.differs[f] ? ' ≠' : ''), style: 'background:#eef3f9;color:#222;text-align:left' }), ...j.cols.map((c) => el('td', { textContent: c[f], style: 'white-space:pre-line' }))));
     if (j.cols[0].hits.length) j.cols[0].hits.forEach((h, i) => body.push(el('tr', {}, el('th', { textContent: '條件：' + h.alts.join(' 或 '), style: 'background:#eef3f9;color:#222;text-align:left' }), ...j.cols.map((c) => el('td', { textContent: c.hits[i].matched ? '✔ 命中' : '✘ 沒有', className: c.hits[i].matched ? 'ok' : 'err' })))));
     cmp.append(el('h2', { textContent: '並排比較（有差異的項目標成淡黃色）' }), el('div', { className: 'wrap', style: 'max-height:none' }, window.fxTable([18, ...j.cols.map(() => 82 / j.cols.length)], el('thead', {}, head), el('tbody', {}, ...body))));
-    cmp.scrollIntoView({ block: 'start' });
+    if (scrollTo !== false) (scrollTo || cmp).scrollIntoView({ block: 'start' });
   }
 
+  // 從「履歷資料表」的「進階搜尋 →」帶過來：搜尋詞、管道、年資
+  async function openAdvancedSearch(o) {
+    await init();
+    job.value = ''; mode.value = 'all'; showAll.checked = false;
+    cond.value = (o.q || '').trim();
+    ch.value = o.ch || ''; yrs.value = o.yr || ''; unk.checked = !!o.yu;
+    scopeBox.querySelectorAll('input').forEach((i) => { i.checked = meta.defaultScopes.includes(i.value); });
+    msg.textContent = '已帶入「履歷資料表」的搜尋條件；可再加條件（每行一個）後按「搜尋」。'; msg.className = 'msg ok';
+    await run();
+  }
+
+  window.renderCompare = renderCompare;
+  window.openAdvancedSearch = openAdvancedSearch;
   window.pageHooks = window.pageHooks || {};
   window.pageHooks.p7 = init;
 })();

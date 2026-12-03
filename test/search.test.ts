@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { openDb } from '../src/db.ts';
 import { ROOT, importInbox, inboxDirOf } from '../src/pipeline.ts';
-import { COMPARE_ROWS, comparePeople, conditionsFromRules, getPresets, savePreset, searchPeople } from '../src/search.ts';
+import { COMPARE_ROWS, comparePeople, conditionsFromRules, getPresets, quickSearch, savePreset, searchPeople } from '../src/search.ts';
 import { createReviewServer } from '../src/server.ts';
 
 mkdirSync(join(ROOT, 'data'), { recursive: true });
@@ -152,6 +152,44 @@ describe('並排比較', () => {
   });
 });
 
+describe('履歷資料表／判定結果的搜尋框（與搜尋與比較同一套比對）', () => {
+  const quick = (q: string) => withDb((db) => {
+    const keys = new Set(quickSearch(db, q).keys);
+    return [...new Set((db.prepare('SELECT candidate_key k, name FROM candidates').all() as Array<{ k: string; name: string }>).filter((c) => keys.has(c.k)).map((c) => c.name))].sort();
+  });
+  it('英文以完整單字比對：Java 不會找到只寫 JavaScript 的乙（丙是因為應徵職缺名稱含 Java，預設範圍含應徵職缺，T28）', () => {
+    assert.deepEqual(quick('Java'), ['丙', '甲']);
+    assert.deepEqual(quick('JavaScript'), ['乙']);
+  });
+  it('會搜工作內容（只寫在工作內容裡的 Oracle、Spring Boot）', () => {
+    assert.deepEqual(quick('Oracle'), ['丙']);
+    assert.deepEqual(quick('API'), ['甲']);
+  });
+  it('可用「|」表示或；也可搜姓名', () => {
+    assert.deepEqual(quick('Vue | Oracle'), ['丙', '乙']);
+    assert.deepEqual(quick('乙'), ['乙']);
+    assert.deepEqual(quick('  '), []);
+  });
+  it('結果與「搜尋與比較」（預設範圍）一致；同一人投兩個職缺，兩個候選人鍵都回傳', () => {
+    withDb((db) => {
+      for (const q of ['Java', 'Vue', '開發', 'SQL | Oracle']) {
+        const s = searchPeople(db, { conditions: q }).rows.map((r) => r.name).sort();
+        assert.deepEqual(quick(q), s, q);
+      }
+      const ka = (db.prepare("SELECT candidate_key k FROM candidates WHERE name = '甲'").all() as Array<{ k: string }>).map((x) => x.k).sort();
+      assert.equal(ka.length, 2);
+      assert.deepEqual(quickSearch(db, 'Spring Boot').keys.sort(), ka);
+    });
+  });
+  it('並排比較可用任一個候選人鍵（履歷資料表傳的是第一個應徵職缺的鍵）', () => {
+    withDb((db) => {
+      const ka = (db.prepare("SELECT candidate_key k FROM candidates WHERE name = '甲' ORDER BY job_code DESC").all() as Array<{ k: string }>).map((x) => x.k);
+      const kb = (db.prepare("SELECT candidate_key k FROM candidates WHERE name = '乙'").get() as { k: string }).k;
+      for (const k of ka) assert.ok(comparePeople(db, [k, kb]).ok, k);
+    });
+  });
+});
+
 describe('各職缺的搜尋條件', () => {
   it('儲存、讀回；變更留紀錄；不存在的職缺被拒', () => {
     withDb((db) => {
@@ -187,6 +225,7 @@ describe('網頁 API', () => {
     const m = (await (await fetch(`${base}/api/search-presets`)).json()) as { scopes: unknown[]; jobs: unknown[] };
     assert.ok(m.scopes.length > 5 && m.jobs.length === 7);
     assert.equal((await fetch(`${base}/web/search.js`)).status, 200);
+    assert.equal(((await (await fetch(`${base}/api/quick-search?q=Spring%20Boot`)).json()) as { keys: string[] }).keys.length, 2);
     assert.match(((await (await fetch(`${base}/api/search-fill?job=J02`)).json()) as { conditions: string }).conditions, /Vue/);
   });
 });

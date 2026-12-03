@@ -31,7 +31,7 @@ const post = async (path: string, body: unknown, headers: Record<string, string>
   const r = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
   return { status: r.status, j: (await r.json()) as Record<string, any> };
 };
-const getRules = async () => (await (await fetch(base + '/api/rules')).json()) as { version: number; rules: RulesFile['jobs']; jobs: Array<{ code: string }>; history: Array<{ backup: string; reason: string; changes: string[] }> };
+const getRules = async () => (await (await fetch(base + '/api/rules')).json()) as { version: number; rules: RulesFile['jobs']; jobs: Array<{ code: string }>; history: Array<{ backup: string; reason: string; changes: string[]; talent?: string[] }> };
 const withoutDocker = (jobs: RulesFile['jobs']) => {
   const c = structuredClone(jobs);
   c.J01.bonus = c.J01.bonus.filter((b) => b.id !== 'docker-k8s');
@@ -165,6 +165,42 @@ describe('條件設定（網頁調整規則）', () => {
       assert.deepEqual(o.j.changes, ['J03 重新開放（恢復接受跨職缺推薦）']);
       assert.equal(recJ03(), rec0);
       assert.ok(!('closed' in loadRules().jobs.J03));
+    } finally { db.close(); }
+  });
+
+  it('人才庫回撈：曾標不適合、符合其他開放中職缺的人列出；重新開放職缺時主動提醒；人工決定不變', { skip: SKIP }, async () => {
+    const db = new DatabaseSync(ctx.dbPath);
+    try {
+      type J = { talent: Array<{ name: string; targetJob: string; previous: Array<{ job: string; decision: string; reason: string }> }>; talentDecisions: string[] };
+      const judg = async () => (await (await fetch(base + '/api/judgements')).json()) as J;
+      assert.deepEqual((await judg()).talentDecisions, ['備取', '不適合']);
+      // 簡昱廷：投 J01 未達、但符合 J07 的全部必要條件（建議推薦）
+      const key = (db.prepare("SELECT candidate_key k FROM candidates WHERE name = '簡昱廷' AND job_code = 'J01'").get() as { k: string }).k;
+      assert.equal((await judg()).talent.filter((t) => t.name === '簡昱廷').length, 0, '還沒標決定前不算人才庫');
+      assert.equal((await post('/api/review', { key, decision: '不適合', reason: '無 Java 經驗' })).status, 200);
+      const t = (await judg()).talent.find((x) => x.name === '簡昱廷');
+      assert.ok(t, '標不適合後出現在人才庫');
+      assert.equal(t!.targetJob, 'J07');
+      assert.deepEqual(t!.previous, [{ job: 'J01', decision: '不適合', reason: '無 Java 經驗' }]);
+
+      // 關閉 J07 → 人才庫不再列 J07
+      let r = await getRules();
+      const closed = structuredClone(r.rules); closed.J07 = { ...closed.J07, closed: true };
+      assert.equal((await post('/api/rules-save', { jobs: closed, baseVersion: r.version, reason: 'J07 暫停' })).status, 200);
+      assert.ok(!(await judg()).talent.some((x) => x.targetJob === 'J07'));
+
+      // 重新開放 J07：試算與儲存都主動提醒
+      r = await getRules();
+      const open = structuredClone(r.rules); delete open.J07.closed;
+      const pv = await post('/api/rules-preview', { jobs: open });
+      assert.ok(pv.j.talent.some((s: string) => s.startsWith('J07') && s.includes('簡昱廷') && s.includes('J01 不適合')), JSON.stringify(pv.j.talent));
+      const sv = await post('/api/rules-save', { jobs: open, baseVersion: r.version, reason: 'J07 重新開缺' });
+      assert.deepEqual(sv.j.talent, pv.j.talent);
+      assert.deepEqual((await getRules()).history[0].talent, pv.j.talent, '提醒也記在修改紀錄');
+      assert.ok((await judg()).talent.some((x) => x.name === '簡昱廷' && x.targetJob === 'J07'));
+
+      const m = db.prepare('SELECT decision, reason FROM manual_review WHERE candidate_key = ?').get(key) as { decision: string; reason: string };
+      assert.deepEqual([m.decision, m.reason], ['不適合', '無 Java 經驗'], '只提醒，不改人工決定');
     } finally { db.close(); }
   });
 
