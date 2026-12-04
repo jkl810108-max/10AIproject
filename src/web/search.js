@@ -1,11 +1,11 @@
-// 「進階搜尋」分頁：自訂關鍵字條件、命中依據（欄位＋原文片段）、並排比較 2–4 位。不計分、不淘汰。
+// 「進階搜尋」分頁：自訂關鍵字條件、命中依據（欄位＋原文片段）。不計分、不淘汰。（並排比較已移到「判定結果」）
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
   const H = { 'X-Requested-By': 'recruit-ui', 'Content-Type': 'application/json' };
   const ST = { pass: '符合', pending: '待確認', fail: '未達' };
   const page = $('#p7');
-  let meta = null, picked = new Set(), last = null;
+  let meta = null, last = null;
 
   const cond = el('textarea', { id: 'sq', rows: 5, style: 'width:100%;font:inherit', placeholder: '每行一個條件；同義詞用「|」或「或」隔開，例如：\nJava\nSpring Boot | Spring\nSQL | MySQL | Oracle' });
   const job = el('select', { id: 'sjob', onchange: () => { loadPreset(); auto(); } }, new Option('（不指定職缺）', ''));
@@ -22,13 +22,13 @@
   // 條件或選項一改就自動重新搜尋（不用再按按鈕）
   let timer = null, seq = 0;
   function auto(ms = 0) { clearTimeout(timer); timer = setTimeout(run, ms); }
-  const out = el('div'), cmp = el('div');
+  const out = el('div');
 
-  page.append(el('h1', { textContent: '進階搜尋（關鍵字搜尋與並排比較）' }),
+  page.append(el('h1', { textContent: '進階搜尋（關鍵字搜尋）' }),
     el('p', { className: 'msg', textContent: '不產生分數，也不淘汰任何人；只告訴您每個條件命中了哪個詞、在哪個欄位、原文是什麼。英文要完整單字相符（Java 不會命中 JavaScript）；全形半形、大小寫視為相同。' }),
     el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', job), el('button', { textContent: '帶入該職缺的判定條件', onclick: fill }), el('button', { textContent: '儲存為該職缺的搜尋條件', onclick: savePreset }), el('button', { textContent: '帶入評分條件 →', title: '把目前的條件（每行一條）新增為該職缺的加分條件，到「評分條件設定」調整後再儲存', onclick: toRules })), cond,
       el('div', { className: 'bar' }, el('label', {}, '', mode), el('label', {}, '管道 ', ch), el('label', {}, '正職年資至少 ', yrs, ' 年'), el('label', {}, unk, ' 含年資不明者'), el('label', {}, '排序 ', sort), el('label', {}, showAll, ' 顯示全部履歷（看每個人命中哪些）')),
-      scopeBox, el('div', { className: 'bar' }, el('span', { className: 'dim', textContent: '條件或選項一改就會自動重新搜尋。' }), msg)), out, cmp);
+      scopeBox, el('div', { className: 'bar' }, el('span', { className: 'dim', textContent: '條件或選項一改就會自動重新搜尋。' }), msg)), out);
 
   let initP = null;
   const init = () => initP || (initP = doInit()); // 只初始化一次（同時被呼叫也不會重複加選項）
@@ -75,7 +75,6 @@
     const res = await (await fetch('/api/search', { method: 'POST', headers: H, body: JSON.stringify(body) })).json();
     if (my !== seq) return; // 已經有更新的搜尋送出，丟掉這次較舊的結果
     last = res;
-    picked = new Set([...picked].filter((k) => last.rows.some((r) => r.key === k))); // 改選項後保留仍在結果中的勾選
     render();
   }
 
@@ -88,36 +87,15 @@
   function render() {
     out.replaceChildren();
     if (!last) return;
-    out.append(el('h2', { textContent: `結果：${last.shown} / 共 ${last.total} 位` }), el('p', { className: 'msg', textContent: '勾選 2–4 位後按「並排比較」。' }),
-      el('div', { className: 'bar' }, el('button', { textContent: '並排比較已勾選的', onclick: compare })));
+    out.append(el('h2', { textContent: `結果：${last.shown} / 共 ${last.total} 位` }));
     const tb = el('tbody');
     for (const r of last.rows) {
-      const cb = el('input', { type: 'checkbox', checked: picked.has(r.key), onchange: () => { cb.checked ? picked.add(r.key) : picked.delete(r.key); } });
-      tb.append(el('tr', {}, el('td', {}, cb), el('td', { textContent: r.name + (r.passes ? '' : '（未全中）') }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.channels.join('、') }),
+      tb.append(el('tr', {}, el('td', { textContent: r.name + (r.passes ? '' : '（未全中）') }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.channels.join('、') }),
         el('td', { textContent: r.firstReceivedAt.slice(5, 16).replace('T', ' ') }), el('td', { textContent: r.fulltime }), el('td', { textContent: r.judge.map((j) => j.job + ' ' + (ST[j.status] || j.status)).join('、') }),
         el('td', { textContent: last.conditions.length ? r.matchedCount + '/' + last.conditions.length : '—' }), el('td', {}, ...(r.conditions.length ? r.conditions.map(hitCell) : [el('span', { className: 'dim', textContent: '（沒有設定條件）' })]))));
     }
-    if (!last.rows.length) tb.append(el('tr', {}, el('td', { colSpan: 9, textContent: '沒有符合的人。可以改成「命中任一條件」，或勾「顯示全部履歷」看每個人命中哪些。' })));
-    out.append(el('div', { className: 'wrap' }, window.fxTable([4, 10, 9, 9, 9, 8, 11, 6, 34], el('thead', {}, el('tr', {}, ...['', '姓名', '應徵', '管道', '首次投遞', '正職年資', '判定', '命中', '命中依據（欄位＋原文）'].map((t) => el('th', { textContent: t })))), tb)));
-  }
-
-  async function compare() {
-    if (picked.size < 2 || picked.size > 4) { msg.textContent = '請勾選 2 到 4 位'; msg.className = 'msg err'; return; }
-    await renderCompare(cmp, [...picked], cond.value);
-  }
-
-  // 並排比較的畫面（「履歷資料表」勾選後也共用這一段）
-  // scrollTo：比較表出現後要捲到哪裡；false＝不捲動（履歷資料表自己維持按鈕位置）
-  async function renderCompare(cmp, keys, conditions, scrollTo) {
-    const r = await fetch('/api/compare', { method: 'POST', headers: H, body: JSON.stringify({ keys, conditions }) });
-    const j = await r.json();
-    cmp.replaceChildren();
-    if (!j.ok) { cmp.append(el('p', { className: 'err', textContent: j.error })); return; }
-    const head = el('tr', {}, el('th', { textContent: '項目' }), ...j.cols.map((c) => el('th', { textContent: c.name })));
-    const body = j.rows.map(([f, label]) => el('tr', { style: j.differs[f] ? 'background:#fff7e0' : '' }, el('th', { textContent: label + (j.differs[f] ? ' ≠' : ''), style: 'background:#eef3f9;color:#222;text-align:left' }), ...j.cols.map((c) => el('td', { textContent: c[f], style: 'white-space:pre-line' }))));
-    if (j.cols[0].hits.length) j.cols[0].hits.forEach((h, i) => body.push(el('tr', {}, el('th', { textContent: '條件：' + h.alts.join(' 或 '), style: 'background:#eef3f9;color:#222;text-align:left' }), ...j.cols.map((c) => el('td', { textContent: c.hits[i].matched ? '✔ 命中' : '✘ 沒有', className: c.hits[i].matched ? 'ok' : 'err' })))));
-    cmp.append(el('h2', { textContent: '並排比較（有差異的項目標成淡黃色）' }), el('div', { className: 'wrap', style: 'max-height:none' }, window.fxTable([18, ...j.cols.map(() => 82 / j.cols.length)], el('thead', {}, head), el('tbody', {}, ...body))));
-    if (scrollTo !== false) (scrollTo || cmp).scrollIntoView({ block: 'start' });
+    if (!last.rows.length) tb.append(el('tr', {}, el('td', { colSpan: 8, textContent: '沒有符合的人。可以改成「命中任一條件」，或勾「顯示全部履歷」看每個人命中哪些。' })));
+    out.append(el('div', { className: 'wrap' }, window.fxTable([11, 9, 9, 9, 8, 11, 6, 37], el('thead', {}, el('tr', {}, ...['姓名', '應徵', '管道', '首次投遞', '正職年資', '判定', '命中', '命中依據（欄位＋原文）'].map((t) => el('th', { textContent: t })))), tb)));
   }
 
   // 帶到「評分條件設定」：每一行新增為一條加分條件（不會直接儲存）
@@ -139,7 +117,6 @@
     await run();
   }
 
-  window.renderCompare = renderCompare;
   window.openAdvancedSearch = openAdvancedSearch;
   window.pageHooks = window.pageHooks || {};
   window.pageHooks.p7 = init;

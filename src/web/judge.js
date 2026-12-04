@@ -1,4 +1,4 @@
-// 「判定結果」分頁：每職缺的符合／待確認／未達、加分分數、逐條理由與履歷原文引用、跨職缺推薦。
+// 「判定結果」分頁：每職缺的符合／待確認／未達、加分分數、逐條理由與履歷原文引用、跨職缺推薦；勾選 2–4 位可並排比較。
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -7,6 +7,10 @@
   const ICON = { pass: '✔', pending: '？', fail: '✘' };
   let data = null;
   let byKey = new Map(); // 候選人鍵（職缺:電話）→ 履歷資料表那一列（同一套篩選條件）
+  const H = { 'X-Requested-By': 'recruit-ui', 'Content-Type': 'application/json' };
+  // 並排比較的勾選：以「人」為單位（同一人在不同職缺表格勾哪一個都算同一位），鍵用此人第一個應徵職缺的候選人鍵
+  const pick = new Map();
+  const personKey = (key) => { const d = byKey.get(key); return d ? d.jobs[0].candidateKey : key; };
 
   const badge = (s) => el('span', { textContent: LABEL[s], style: `background:${COLOR[s]};color:#fff;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap` });
   const htmlLine = (h) => { const d = el('div', { className: 'ev' }); d.innerHTML = h; return d; }; // 內容在伺服器端已跳脫，只含 <mark>
@@ -24,6 +28,47 @@
     if (!r.bonus.length) box.append(el('div', { className: 'dim', textContent: '沒有符合的加分條件' }));
     for (const b of r.bonus) box.append(el('div', { className: 'm' }, el('b', { textContent: '＋1 ' + b.label }), htmlLine(b.evidence)));
     return box;
+  }
+
+  function pickMsg(t, ok) {
+    const m = $('#jpicked');
+    if (t) { m.className = 'msg ' + (ok ? 'ok' : 'err'); m.textContent = t; return; }
+    m.className = 'msg';
+    m.textContent = pick.size ? '已勾選 ' + pick.size + ' 位：' + [...pick.values()].join('、') : '勾選姓名旁的方框（2–4 位）可並排比較';
+  }
+  function pickBox(r) {
+    const pk = personKey(r.key);
+    const cb = el('input', { type: 'checkbox', title: '勾選後可並排比較', checked: pick.has(pk), style: 'margin:0 3px 0 0;vertical-align:-2px' });
+    cb.onchange = () => {
+      if (cb.checked) { if (pick.size >= 4) { cb.checked = false; pickMsg('最多勾選 4 位', false); return; } pick.set(pk, r.name); } else pick.delete(pk);
+      pickMsg();
+      // 同一人出現在其他職缺表格時，勾選狀態一起更新
+      document.querySelectorAll('#p4body input[data-pk]').forEach((x) => { if (x.dataset.pk === pk) x.checked = pick.has(pk); });
+    };
+    cb.dataset.pk = pk;
+    return cb;
+  }
+  // 並排比較的畫面；conditions＝搜尋框的文字（有寫時多列「條件：… 命中／沒有」）
+  async function renderCompare(cmp, keys, conditions) {
+    const r = await fetch('/api/compare', { method: 'POST', headers: H, body: JSON.stringify({ keys, conditions }) });
+    const j = await r.json();
+    cmp.replaceChildren();
+    if (!j.ok) { cmp.append(el('p', { className: 'err', textContent: j.error })); return; }
+    const head = el('tr', {}, el('th', { textContent: '項目' }), ...j.cols.map((c) => el('th', { textContent: c.name })));
+    const body = j.rows.map(([f, label]) => el('tr', { style: j.differs[f] ? 'background:#fff7e0' : '' }, el('th', { textContent: label + (j.differs[f] ? ' ≠' : ''), style: 'background:#eef3f9;color:#222;text-align:left' }), ...j.cols.map((c) => el('td', { textContent: c[f], style: 'white-space:pre-line' }))));
+    if (j.cols[0].hits.length) j.cols[0].hits.forEach((h, i) => body.push(el('tr', {}, el('th', { textContent: '條件：' + h.alts.join(' 或 '), style: 'background:#eef3f9;color:#222;text-align:left' }), ...j.cols.map((c) => el('td', { textContent: c.hits[i].matched ? '✔ 命中' : '✘ 沒有', className: c.hits[i].matched ? 'ok' : 'err' })))));
+    cmp.append(el('h2', { textContent: '並排比較（有差異的項目標成淡黃色）' }), el('div', { className: 'wrap', style: 'max-height:none' }, window.fxTable([18, ...j.cols.map(() => 82 / j.cols.length)], el('thead', {}, head), el('tbody', {}, ...body))));
+  }
+  // 按鈕列位置不動：比較表出現或消失後，把畫面捲回原處
+  function keepBar(f) { const b = $('#jcmpbar'), y = b.getBoundingClientRect().top; return Promise.resolve(f()).then(() => window.scrollBy(0, b.getBoundingClientRect().top - y)); }
+
+  // 「並排比較」按鈕：點一下產生比較表，再點一下收起（按鈕文字跟著變）
+  const CMP_ON = '生成比較圖', CMP_OFF = '收起比較圖';
+  function hideCompare() { $('#jcmpout').replaceChildren(); $('#jcmp').textContent = CMP_ON; }
+  function toggleCompare() {
+    if ($('#jcmpout').children.length) { keepBar(hideCompare); return; }
+    if (pick.size < 2) { pickMsg('請勾選 2 到 4 位', false); return; }
+    keepBar(() => renderCompare($('#jcmpout'), [...pick.keys()], $('#jq').value).then(() => { if ($('#jcmpout').children.length) $('#jcmp').textContent = CMP_OFF; }));
   }
 
   let rtok = 0;
@@ -61,7 +106,7 @@
       for (const r of rows) {
         const flags = el('div', {}, ...r.flags.map((f) => el('div', { className: f.level === 'warn' ? 'warn' : 'dim', textContent: '⚑ ' + f.text, style: 'cursor:default' })));
         const rk = r.rank ?? (r.pendingRank ? '待' + r.pendingRank : '');
-        tb.append(el('tr', {}, el('td', { textContent: rk, title: r.rank ? '名次（只給符合者）' : r.pendingRank ? '待確認中的順序（不是名次）：確認後才會有正式名次' : '' }), el('td', { textContent: r.name + (r.submissions > 1 ? `（${r.submissions} 次投遞）` : '') }),
+        tb.append(el('tr', {}, el('td', { textContent: rk, title: r.rank ? '名次（只給符合者）' : r.pendingRank ? '待確認中的順序（不是名次）：確認後才會有正式名次' : '' }), el('td', {}, pickBox(r), r.name + (r.submissions > 1 ? `（${r.submissions} 次投遞）` : '')),
           el('td', { textContent: r.channels.join('、') + ' · ' + r.firstReceivedAt.slice(5, 10) }), el('td', {}, badge(r.status)), el('td', { textContent: r.bonusCount + '/' + r.bonusTotal }),
           el('td', {}, el('details', {}, el('summary', { textContent: r.must.map((m) => ICON[m.status]).join(' ') + '　看逐條理由' }), detail(r))),
           el('td', {}, flags), el('td', { textContent: r.decision ? r.decision + (r.reason ? '：' + r.reason : '') : '' })));
@@ -115,6 +160,8 @@
     data = j.jobs ? j : null;
     byKey = new Map();
     for (const d of Array.isArray(res) ? res : []) for (const x of d.jobs) byKey.set(x.candidateKey, d);
+    for (const k of [...pick.keys()]) if (!byKey.has(k)) pick.delete(k); // 重新匯入後已不存在的人取消勾選
+    pickMsg();
     const sel = $('#jjob'), cur = sel.value;
     sel.replaceChildren(new Option('全部', ''));
     if (data) data.jobs.forEach((x) => sel.add(new Option(x.code + ' ' + x.title, x.code)));
@@ -142,7 +189,12 @@
       el('label', {}, '期望薪資 ', el('select', { id: 'jsal', onchange: () => { salaryUi(); render(); } }, new Option('全部', ''), new Option('月薪', '月薪'), new Option('時薪', '時薪'), new Option('面議', '面議'), new Option('未填', '未填')),
         ' ', num('jsmin', 80), ' ～ ', num('jsmax', 80)),
       el('button', { textContent: '重設條件', onclick: () => { for (const id of ['jjob', 'jst', 'jq', 'jch', 'jyr', 'jcs', 'jcert', 'jlang', 'jsal', 'jsmin', 'jsmax']) $('#' + id).value = ''; $('#jyu').checked = false; salaryUi(); render(); } })),
+    el('div', { id: 'jcmpout' }),
+    el('div', { className: 'bar', id: 'jcmpbar' }, el('span', { className: 'msg', id: 'jpicked' }),
+      el('button', { id: 'jcmp', textContent: CMP_ON, title: '點一下產生比較表，再點一下收起', onclick: toggleCompare }),
+      el('button', { textContent: '清除勾選', onclick: () => keepBar(() => { pick.clear(); pickMsg(); hideCompare(); return render(); }) })),
     el('div', { id: 'p4body' }));
+  pickMsg();
   $('#jsmin').placeholder = '最低'; $('#jsmax').placeholder = '最高';
   salaryUi();
   window.pageHooks = window.pageHooks || {};
