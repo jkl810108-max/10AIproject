@@ -7,6 +7,7 @@ import type { IngestResult } from './ingest.ts';
 import { rescore } from './judge.ts';
 import { HUMAN_DDL } from './dupes.ts';
 import { SEARCH_DDL } from './search.ts';
+import { MANUAL_RESUME_DDL } from './manual-resume.ts';
 import { loadRules } from './rules.ts';
 
 // evaluations 為已移除的舊評分表，仍列在此以便清掉舊資料庫裡殘留的表
@@ -51,6 +52,7 @@ export function openDb(path: string): DatabaseSync {
   db.exec(LINKS_DDL);
   db.exec(HUMAN_DDL); // 疑似重複判定與人工修正：人工表，永不重建
   db.exec(SEARCH_DDL); // 各職缺儲存的搜尋條件：人工表
+  db.exec(MANUAL_RESUME_DDL); // 人工轉成履歷的信：人工表
   return db;
 }
 

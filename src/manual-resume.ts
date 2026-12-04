@@ -1,0 +1,259 @@
+// 人工轉成履歷：系統無法判斷的信，由招募專員確認「這是履歷」後轉入履歷資料表。
+// 人工決定存在 mail_as_resume（以信件內容 sha256 為鍵，人工表，永不 drop），在「匯入時」套用，所以重新匯入不會消失。
+// 版面無法自動辨識，所以：姓名／電話／Email／職缺／管道以專員填寫為準；其餘欄位依「標籤 | 值」盡量帶入；
+// 工作經歷不逐段結構化，整封信文字放進「自由敘述經歷」，年資一律需人工確認。敏感欄位在存入前先遮蔽。
+import { readFileSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
+import type { IngestResult } from './ingest.ts';
+import { extractAttachment } from './lib/attachments.ts';
+import { JOBS, matchJob } from './lib/jobs.ts';
+import { parseEml } from './lib/mime.ts';
+import type { ParsedMail } from './lib/mime.ts';
+import { MASK, maskSensitive } from './lib/sensitive.ts';
+import { dateToIsoTaipei, htmlToLines } from './lib/text.ts';
+import { blankSubmission, extractUrls, scanInjection } from './parsers/common.ts';
+import type { Channel, Submission } from './types.ts';
+
+type Row = Record<string, unknown>;
+
+export const MANUAL_RESUME_DDL = `
+CREATE TABLE IF NOT EXISTS mail_as_resume (
+  sha256 TEXT PRIMARY KEY,
+  name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+  job_code TEXT NOT NULL, channel TEXT NOT NULL, reason TEXT NOT NULL, decided_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mail_as_resume_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, sha256 TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('convert','undo')),
+  detail TEXT NOT NULL, reason TEXT NOT NULL, logged_at TEXT NOT NULL
+);`;
+
+export const CHANNELS: Channel[] = ['A人力銀行', 'B人力銀行', 'C打工平台', 'D人才網', '內推', '自薦'];
+
+export interface ManualResume { sha256: string; name: string; phone: string; email: string; jobCode: string; channel: Channel; reason: string }
+export type Guess = Omit<ManualResume, 'sha256' | 'reason'>;
+
+/** 表格「標籤 | 值」的標籤 → 欄位（中英文；雙語標籤「中文 / English」任一邊認得就算）。 */
+const LABELS: Array<[RegExp, keyof Submission]> = [
+  [/^(姓名|name|full name)$/i, 'name'],
+  [/^(電話|手機|聯絡電話|行動電話|phone|mobile|tel)$/i, 'phone'],
+  [/^(e-?mail|電子郵件|電子信箱)$/i, 'email'],
+  [/^(應徵職務|應徵職缺|position|position applied for)$/i, 'jobTitleRaw'],
+  [/^(居住地|現居地|居住地區|residence|location)$/i, 'residence'],
+  [/^(希望待遇|期望待遇|期望薪資|expected salary|salary)$/i, 'desiredSalary'],
+  [/^(可上班日|到職日|可到職日|availability|available date)$/i, 'availableDate'],
+  [/^(希望地點|希望工作地點|preferred location)$/i, 'desiredLocation'],
+  [/^(就業狀態|employment status)$/i, 'employmentStatus'],
+  [/^(擅長工具|技能專長|技能|專長|tools|skills|technical skills)$/i, 'skills'],
+  [/^(語文能力|語言能力|languages)$/i, 'languages'],
+  [/^(證照|certificates|certifications|licenses)$/i, 'certs'],
+  [/^(總年資|total experience)$/i, 'claimedYears'],
+  [/^(自我推薦|cover note|cover letter)$/i, 'selfIntro'],
+];
+/** 應徵者自述不會、沒用過的句子；以及整欄都是「不會的項目」的標籤。 */
+// 單獨的「不會」不算（例：「重送時不會重複寫入」），要是「我不會」「不會操作／使用」這類自述才算。
+const NEGATION = /我(本人)?(完全)?不會|不會(操作|使用|寫)|沒有(實作|實務|使用|相關)?經驗|沒有使用過|沒用過|未曾(使用|接觸|部署|操作)?|不熟悉?|只看過|not familiar|no experience|never used|have not used|haven't used/i;
+/** 工作經歷段落的標題（「■ 工作經歷 / Experience」任一邊認得就算）。 */
+const EXP_SECTION = /^(工作經歷|工作經驗|經歷|work experience|experience|employment history|professional experience)$/i;
+const NEG_SECTION =/^(我?不會的項目|不熟悉的項目|不會的技能|skills not held|not familiar with)$/i;
+const EDU =/^(最高學歷|學歷|education|highest education)$/i;
+
+function fieldOf(label: string): keyof Submission | 'education' | null {
+  for (const part of label.replace(/[:：]/g, '').split('/').map((p) => p.trim().replace(/\s+/g, ' '))) {
+    if (EDU.test(part)) return 'education';
+    const hit = LABELS.find(([re]) => re.test(part));
+    if (hit) return hit[1];
+  }
+  return null;
+}
+
+interface MailText { mail: ParsedMail; lines: string[]; attachmentText: string[]; attachmentNotes: string[] }
+
+function readMail(path: string): MailText {
+  const mail = parseEml(readFileSync(path));
+  // <head>（含 <title> 主旨）不是履歷內容，先去掉
+  const raw = mail.textHtml ? htmlToLines(mail.textHtml.replace(/<head[\s\S]*?<\/head>/i, '')) : mail.textPlain.split(/\r?\n/);
+  const lines = raw.map((l) => maskSensitive(l.replace(/\s*\|\s*$/, '').trim())).filter(Boolean);
+  const attachmentText: string[] = [];
+  const attachmentNotes: string[] = [];
+  for (const a of mail.attachments) {
+    const r = extractAttachment(a.filename ?? '', a.contentType, a.data);
+    if (r.status === 'ok') attachmentText.push(...r.text.split(/\r?\n/).map((l) => maskSensitive(l.trim())).filter(Boolean));
+    else attachmentNotes.push(`附件「${r.name}」（${r.kind}）無法擷取文字：${r.message}`);
+  }
+  return { mail, lines, attachmentText, attachmentNotes };
+}
+
+function guessChannel(mail: ParsedMail): Channel {
+  const t = `${mail.fromName} ${mail.subject}`;
+  if (/A人力銀行|A Job Bank/i.test(t)) return 'A人力銀行';
+  if (/B人力銀行|B Job Bank/i.test(t)) return 'B人力銀行';
+  if (/C打工|Part-?time C/i.test(t)) return 'C打工平台';
+  if (/D人才網|Talent D/i.test(t)) return 'D人才網';
+  if (/^內推/.test(mail.subject.trim())) return '內推';
+  return '自薦';
+}
+
+/** 依信件內容建立履歷（欄位盡量帶入）；manual 有值時以專員填寫的為準。 */
+function buildSubmission(t: MailText, manual?: ManualResume): Submission {
+  const { mail } = t;
+  const s = blankSubmission(manual?.channel ?? guessChannel(mail));
+  const all = [...t.lines, ...t.attachmentText];
+  for (const line of all) {
+    const cells = line.split(' | ');
+    if (cells.length < 2) continue;
+    const f = fieldOf(cells[0]);
+    const value = cells.slice(1).join(' | ').trim();
+    if (!f || !value || value.includes(MASK)) continue;
+    if (f === 'education') { if (!s.education.length) s.education.push(value); continue; }
+    const cur = (s as unknown as Record<string, unknown>)[f];
+    if (typeof cur === 'string' && !cur) (s as unknown as Record<string, string>)[f] = value;
+  }
+  const text = all.join('\n');
+  // 「工作經歷」欄只放經歷段落（■ 工作經歷／Work experience 到下一個 ■ 之間），已帶入其他欄位的
+  // 「標籤 | 值」（學歷、待遇、技能…）不重複放；信裡沒有經歷段落時，才用「沒有帶入任何欄位的其餘文字」。
+  // 另外：去掉平台抬頭（含寄件者名稱、又不是欄位的行）；應徵者自述「不會／沒用過」的句子移出、另列提醒。
+  const brand = mail.fromName.trim();
+  const negated: string[] = [];
+  const expLines: string[] = [];
+  const restLines: string[] = [];
+  let section: 'exp' | 'other' | '' = '';
+  let sawExp = false;
+  for (const line of all) {
+    const cells = line.split(' | ');
+    if (brand.length >= 2 && line.includes(brand) && !fieldOf(cells[0])) continue;
+    if (/^■/.test(line.trim())) {
+      section = cells[0].replace(/^■\s*/, '').split('/').some((p) => EXP_SECTION.test(p.trim())) ? 'exp' : 'other';
+      if (section === 'exp') sawExp = true;
+      continue;
+    }
+    const negLabel = cells.length >= 2 && NEG_SECTION.test(cells[0].trim());
+    const body = negLabel ? cells.slice(1).join(' | ') : line;
+    const keep: string[] = [];
+    for (const p of body.split(/(?<=[。；;！!])/)) {
+      if (!p.trim()) continue;
+      if (negLabel || NEGATION.test(p)) negated.push(p.trim()); else keep.push(p.trim());
+    }
+    const k = keep.join('').replace(/[⟦⟧↳]/g, ' ').replace(/[ \t　]{2,}/g, ' ').trim();
+    if (!k || (cells.length >= 2 && fieldOf(cells[0]))) continue;
+    (section === 'exp' ? expLines : restLines).push(k);
+  }
+  const matchText = (sawExp ? expLines : restLines).join('\n');
+  if (!s.email) s.email = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(text.replace(mail.fromAddr, ''))?.[0] ?? '';
+  if (!s.phone) s.phone = /(?<!\d)(09\d{2}-?\d{3}-?\d{3}|0\d{1,2}-?\d{3,4}-?\d{4})(?!\d)/.exec(text)?.[1] ?? '';
+  if (!s.name) {
+    const m = /[】\]]\s*([^【】[\]]{2,40}?)\s*$/.exec(mail.subject.trim()) ?? /[－-]\s*(\S{2,20})\s*$/.exec(mail.subject.trim());
+    s.name = m?.[1] ?? '';
+  }
+  if (!s.jobTitleRaw) s.jobTitleRaw = mail.subject;
+  s.portfolioUrls = extractUrls(text);
+  const inj = scanInjection(matchText);
+  s.freeTextExperience = inj.cleaned.trim();
+  s.securityFlags.push(...inj.hits.map((h) => `信件內疑似夾帶指令，已忽略：${h}`));
+  if (text.includes(MASK)) s.sensitiveRemoved.push('原信中的敏感欄位（已遮蔽）');
+  if (negated.length) s.warnings.push(`應徵者自述不會／沒用過（未納入條件比對）：${negated.join(' ')}`);
+  if (manual) {
+    s.name = manual.name; s.phone = manual.phone; s.email = manual.email; s.channel = manual.channel;
+  }
+  s.jobCode = manual?.jobCode ?? matchJob(s.jobTitleRaw) ?? matchJob(mail.subject);
+  return s;
+}
+
+/** 轉成履歷表單的預填值（專員確認後才會存）。 */
+export function guessResume(path: string): Guess {
+  const s = buildSubmission(readMail(path));
+  return { name: s.name, phone: s.phone, email: s.email, jobCode: s.jobCode ?? '', channel: s.channel };
+}
+
+/** 匯入時：把人工判定為履歷的信轉成履歷結果。 */
+export function ingestManualResume(path: string, base: IngestResult, m: ManualResume): IngestResult {
+  const t = readMail(path);
+  const s = buildSubmission(t, m);
+  s.mailDate = base.mailDate;
+  s.receivedAt = base.mailDate ?? '';
+  s.receivedAtSource = '信件標頭 Date（人工轉成履歷）';
+  s.warnings.push(`招募專員從「無法判斷郵件」人工轉為履歷（理由：${m.reason}）`);
+  s.warnings.push('版面無法自動辨識：工作經歷未逐段整理（只取信中「工作經歷」段落的文字），年資需人工確認');
+  s.warnings.push('條件比對用帶入的欄位（技能、學歷、語文…）與工作經歷段落；應徵者自述不會／沒用過的句子不納入，判定請人工核對');
+  s.warnings.push(...t.attachmentNotes);
+  if (!s.receivedAt) s.warnings.push('無法取得投遞時間');
+  for (const [k, v] of [['電話', s.phone], ['Email', s.email]] as const) if (!v) s.warnings.push(`缺少${k}`);
+  return { ...base, kind: 'resume', submission: s, notice: undefined };
+}
+
+export function loadManualResumes(db: DatabaseSync): Map<string, ManualResume> {
+  const m = new Map<string, ManualResume>();
+  for (const r of db.prepare('SELECT * FROM mail_as_resume').all() as Row[]) {
+    m.set(r.sha256 as string, { sha256: r.sha256 as string, name: r.name as string, phone: r.phone as string, email: r.email as string, jobCode: r.job_code as string, channel: r.channel as Channel, reason: r.reason as string });
+  }
+  return m;
+}
+
+/** 匯入流程用：結果是非履歷、但專員判定為履歷者，改成履歷。 */
+export function applyManualResumes(results: Array<{ path: string; res: IngestResult }>, map: Map<string, ManualResume>): IngestResult[] {
+  return results.map(({ path, res }) => {
+    const m = map.get(res.sha256);
+    return m && res.kind !== 'resume' ? ingestManualResume(path, res, m) : res;
+  });
+}
+
+type Result = { ok: true } | { ok: false; error: string };
+const now8 = (d: Date): string => dateToIsoTaipei(d);
+
+export function saveManualResume(db: DatabaseSync, i: Partial<ManualResume>, now: Date = new Date()): Result {
+  const sha = String(i.sha256 ?? '');
+  if (!/^[0-9a-f]{64}$/.test(sha)) return { ok: false, error: '信件代碼格式不對' };
+  const mail = db.prepare('SELECT kind FROM emails WHERE sha256 = ? LIMIT 1').get(sha) as Row | undefined;
+  if (!mail) return { ok: false, error: '找不到這封信' };
+  if (mail.kind === 'resume') return { ok: false, error: '這封信已經是履歷' };
+  if (mail.kind === 'job_expiry_reminder') return { ok: false, error: '職缺到期提醒不是履歷，不能轉入' };
+  const v = {
+    name: String(i.name ?? '').trim(), phone: String(i.phone ?? '').trim(), email: String(i.email ?? '').trim(),
+    jobCode: String(i.jobCode ?? '').trim(), channel: String(i.channel ?? '').trim(), reason: String(i.reason ?? '').trim(),
+  };
+  if (!v.name) return { ok: false, error: '請填姓名' };
+  if (!v.phone && !v.email) return { ok: false, error: '電話與 Email 至少要填一個（用來辨識是不是同一人）' };
+  if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) return { ok: false, error: 'Email 格式不對' };
+  if (!JOBS.some((j) => j.code === v.jobCode)) return { ok: false, error: '請選應徵職缺' };
+  if (!(CHANNELS as string[]).includes(v.channel)) return { ok: false, error: '請選管道' };
+  if (!v.reason) return { ok: false, error: '請填理由（為什麼判斷這封是履歷）' };
+  if (v.name.length > 60 || v.phone.length > 40 || v.email.length > 200 || v.reason.length > 1000) return { ok: false, error: '內容太長' };
+  const at = now8(now);
+  db.exec('BEGIN');
+  try {
+    db.prepare(`INSERT OR REPLACE INTO mail_as_resume (sha256, name, phone, email, job_code, channel, reason, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(sha, v.name, v.phone, v.email, v.jobCode, v.channel, v.reason, at);
+    db.prepare('INSERT INTO mail_as_resume_log (sha256, action, detail, reason, logged_at) VALUES (?, ?, ?, ?, ?)')
+      .run(sha, 'convert', JSON.stringify({ name: v.name, phone: v.phone, email: v.email, jobCode: v.jobCode, channel: v.channel }), v.reason, at);
+    db.prepare('DELETE FROM mail_trash WHERE sha256 = ?').run(sha); // 從垃圾桶轉入的，一併移出垃圾桶
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return { ok: true };
+}
+
+export function undoManualResume(db: DatabaseSync, sha: string, reason: string, now: Date = new Date()): Result {
+  const r = db.prepare('SELECT * FROM mail_as_resume WHERE sha256 = ?').get(sha) as Row | undefined;
+  if (!r) return { ok: false, error: '這封信沒有被人工轉成履歷' };
+  if (!reason.trim()) return { ok: false, error: '請填理由（為什麼改回無法判斷）' };
+  const at = now8(now);
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM mail_as_resume WHERE sha256 = ?').run(sha);
+    db.prepare('INSERT INTO mail_as_resume_log (sha256, action, detail, reason, logged_at) VALUES (?, ?, ?, ?, ?)')
+      .run(sha, 'undo', JSON.stringify({ name: r.name, jobCode: r.job_code }), reason.trim(), at);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return { ok: true };
+}
+
+export interface ConvertedRow { sha256: string; file: string; subject: string; name: string; phone: string; email: string; jobCode: string; jobTitle: string; channel: string; reason: string; decidedAt: string; applied: boolean }
+
+/** 已人工轉成履歷的信（applied=false：信件副本不在了或尚未重新匯入）。 */
+export function listManualResumes(db: DatabaseSync): ConvertedRow[] {
+  const rows = db.prepare(`SELECT m.*, e.file, e.subject, e.kind FROM mail_as_resume m LEFT JOIN emails e ON e.sha256 = m.sha256 ORDER BY m.decided_at DESC`).all() as Row[];
+  const seen = new Set<string>();
+  return rows.filter((r) => !seen.has(r.sha256 as string) && seen.add(r.sha256 as string)).map((r) => ({
+    sha256: r.sha256 as string, file: (r.file as string) ?? '', subject: (r.subject as string) ?? '', name: r.name as string, phone: r.phone as string, email: r.email as string,
+    jobCode: r.job_code as string, jobTitle: JOBS.find((j) => j.code === r.job_code)?.title ?? '', channel: r.channel as string, reason: r.reason as string,
+    decidedAt: r.decided_at as string, applied: r.kind === 'resume',
+  }));
+}

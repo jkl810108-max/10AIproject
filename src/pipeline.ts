@@ -7,6 +7,7 @@ import type { Candidate, SubEntry } from './dedupe.ts';
 import { openDb, writeAll } from './db.ts';
 import { ingestFile } from './ingest.ts';
 import type { IngestResult } from './ingest.ts';
+import { applyManualResumes, loadManualResumes } from './manual-resume.ts';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const DB_PATH = join(ROOT, 'data', 'recruit.db');
@@ -20,8 +21,9 @@ export interface ImportOutcome {
 /** 解析整個資料夾的 .eml，去重後寫入資料庫（dbPath 可指定，供測試使用）。 */
 export function importDir(dir: string, dbPath: string = DB_PATH): ImportOutcome {
   const files = readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.eml')).sort();
-  const results = files.map((f) => ingestFile(join(dir, f)));
   const db = openDb(dbPath);
+  // 人工轉成履歷的信：在去重之前改成履歷
+  const results = applyManualResumes(files.map((f) => ({ path: join(dir, f), res: ingestFile(join(dir, f)) })), loadManualResumes(db));
   applyCorrections(results, loadCorrections(db)); // 人工修正在去重之前套用
   const { entries, candidates, links } = dedupe(results, loadDecisions(db));
   writeAll(db, results, entries, candidates, links);
@@ -42,17 +44,18 @@ export function importInbox(dbPath: string = DB_PATH): InboxOutcome {
   const root = inboxDirOf(dbPath);
   const batches = existsSync(root) ? readdirSync(root).filter((b) => statSync(join(root, b)).isDirectory()).sort() : [];
   const seen = new Set<string>();
-  const results: IngestResult[] = [];
+  const raw: Array<{ path: string; res: IngestResult }> = [];
   let skipped = 0;
   for (const b of batches) {
     for (const f of readdirSync(join(root, b)).filter((x) => x.toLowerCase().endsWith('.eml')).sort()) {
       const res = ingestFile(join(root, b, f));
       if (seen.has(res.sha256)) { skipped++; continue; }
       seen.add(res.sha256);
-      results.push({ ...res, file: `${b}/${f}` });
+      raw.push({ path: join(root, b, f), res: { ...res, file: `${b}/${f}` } });
     }
   }
   const db = openDb(dbPath);
+  const results = applyManualResumes(raw, loadManualResumes(db)); // 人工轉成履歷的信：在去重之前改成履歷
   applyCorrections(results, loadCorrections(db));
   const { entries, candidates, links } = dedupe(results, loadDecisions(db));
   writeAll(db, results, entries, candidates, links);

@@ -1,4 +1,4 @@
-// 非履歷郵件與垃圾桶驗收：使用自製小信件（會被分類成非履歷），不需要範例信件。
+// 無法判斷郵件與垃圾桶驗收：使用自製小信件（會被分類成非履歷），不需要範例信件。
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
@@ -9,6 +9,7 @@ import { createReviewServer } from '../src/server.ts';
 import { defaultCtx, runClear, runImportInbox } from '../src/actions.ts';
 import type { Ctx } from '../src/actions.ts';
 import { ROOT, inboxDirOf } from '../src/pipeline.ts';
+import { MASK, maskSensitive } from '../src/mails.ts';
 
 mkdirSync(join(ROOT, 'data'), { recursive: true });
 const tmp = mkdtempSync(join(ROOT, 'data', 'test-'));
@@ -36,6 +37,9 @@ before(async () => {
   put('20261001000000', 'b.eml', '乙');
   assert.equal(runImportInbox(ctx).ok, true);
   server = createReviewServer(ctx);
+  // 「刪除全部資料」在同一個程序裡同步執行，全部測試並行時可能卡住超過 5 秒；
+  // 伺服器預設的 keep-alive 逾時（5 秒）會在這時關掉閒置連線，下一個請求就撞上 ECONNRESET。測試裡放寬即可。
+  server.keepAliveTimeout = 60_000;
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -45,10 +49,10 @@ after(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-describe('非履歷郵件頁', () => {
-  it('首頁有「非履歷郵件」分頁、郵件匣與垃圾桶', async () => {
+describe('無法判斷郵件頁', () => {
+  it('首頁有「無法判斷郵件」分頁、郵件匣與垃圾桶', async () => {
     const html = await (await fetch(base)).text();
-    assert.match(html, /data-p="p3">非履歷郵件/);
+    assert.match(html, /data-p="p3">無法判斷郵件/);
     assert.match(html, /<h2>郵件匣<\/h2>/);
     assert.match(html, /<h2>垃圾桶<\/h2>/);
   });
@@ -56,6 +60,27 @@ describe('非履歷郵件頁', () => {
     const m = await mails();
     assert.deepEqual(m.inbox.map((x) => x.subject).sort(), ['乙', '甲']);
     assert.equal(m.trash.length, 0);
+  });
+  it('看原信：回傳寄件者、主旨與內文文字', async () => {
+    const sha = (await mails()).inbox.find((x) => x.subject === '乙')!.sha256;
+    const j = (await (await fetch(`${base}/api/mail-content?sha=${sha}`)).json()) as { ok: boolean; subject: string; from: string; body: string[] };
+    assert.equal(j.ok, true);
+    assert.equal(j.subject, '乙');
+    assert.match(j.from, /a@example.com/);
+    assert.deepEqual(j.body, ['乙']);
+  });
+  it('看原信：代碼格式不對或找不到時回報錯誤', async () => {
+    assert.equal((await fetch(`${base}/api/mail-content?sha=../../x`)).status, 400);
+    assert.equal((await fetch(`${base}/api/mail-content?sha=${'0'.repeat(64)}`)).status, 400);
+  });
+  it('看原信：遮掉敏感欄位（表格、冒號、「30歲　男」寫法），其他欄位照常', () => {
+    assert.equal(maskSensitive('性別 | 男'), `性別 | ${MASK}`);
+    assert.equal(maskSensitive('Date of birth | 1990/01/01'), `Date of birth | ${MASK}`);
+    assert.equal(maskSensitive('婚姻狀況 / Marital status | 未婚'), `婚姻狀況 / Marital status | ${MASK}`);
+    assert.equal(maskSensitive('國籍：中華民國，現居台北'), `國籍：${MASK}，現居台北`);
+    assert.equal(maskSensitive('王小明　30歲　男　應徵快照'), `王小明　${MASK}　應徵快照`);
+    assert.equal(maskSensitive('E-mail | a@b.c'), 'E-mail | a@b.c');
+    assert.equal(maskSensitive('最高學歷 | 資訊工程學士'), '最高學歷 | 資訊工程學士');
   });
 });
 

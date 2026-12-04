@@ -73,7 +73,7 @@ export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
     db = openDb(ctx.dbPath);
     rebuildMachineTables(db);
     rmSync(inboxDirOf(ctx.dbPath), { recursive: true, force: true }); // 一併清掉專案內的信件副本，否則下次匯入會把資料救回來
-    if (includeReview) { db.exec('DELETE FROM manual_review'); db.exec('DELETE FROM review_log'); db.exec('DELETE FROM mail_trash'); }
+    if (includeReview) { db.exec('DELETE FROM manual_review'); db.exec('DELETE FROM review_log'); db.exec('DELETE FROM mail_trash'); db.exec('DELETE FROM mail_as_resume'); db.exec('DELETE FROM mail_as_resume_log'); }
     return { ok: true, files: [], message: `已清除${includeReview ? '全部資料（含人工覆核紀錄）' : '匯入資料（人工覆核紀錄保留）'}，專案內的信件副本也已刪除（原始信件不受影響）。刪除前已備份資料庫：${backup}（內含個資，不需要時請自行刪除）。` };
   } catch (e) { return fail(`清除失敗：${msg(e)}`); } finally { db?.close(); }
 }
