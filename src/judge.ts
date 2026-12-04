@@ -22,6 +22,8 @@ export interface JudgeExp extends MatchExp {
 export interface JudgeView extends MatchView {
   key: string; jobCode: string; name: string; channels: string[]; firstReceivedAt: string; appliedJobs: string[]; experiences: JudgeExp[];
   hasStructuredExp: boolean;
+  /** 「人」的鍵（同一人投多個職缺時相同）；沒給就當作一人一個候選人。 */
+  personKey?: string;
 }
 
 export interface MustResult { id: string; label: string; status: Status; reason: string; evidence: string[] /* 已跳脫的 HTML */ }
@@ -265,15 +267,24 @@ export function judgeAll(views: JudgeView[], rules: RulesFile): JudgeOutput {
     applied.push(...rankJob(rows));
   }
   // 跨職缺推薦：本人沒投過、且仍開放中的職缺；分「建議推薦」與「可能適合」兩層，都另列，不計入該職缺的符合人數
-  const recommended: Recommendation[] = [];
+  // 以「人」為單位：同一人投 A、B 兩職缺、兩份都可推薦到 C 時，C 只列一筆（取建議推薦優先、加分多、投遞早的那份）
+  const personOf = (v: JudgeView): string => v.personKey || v.key;
+  const appliedByPerson = new Map<string, Set<string>>();
+  for (const v of views) { const s = appliedByPerson.get(personOf(v)) ?? new Set<string>(); for (const x of v.appliedJobs) s.add(x); appliedByPerson.set(personOf(v), s); }
+  const best = new Map<string, Recommendation & { at: string }>();
   for (const v of views) {
+    const applied = appliedByPerson.get(personOf(v)) as Set<string>;
     for (const job of Object.keys(rules.jobs)) {
-      if (v.appliedJobs.includes(job) || rules.jobs[job].closed) continue; // 已投過的、已關閉的職缺不推薦
+      if (applied.has(job) || rules.jobs[job].closed) continue; // 本人（任一份履歷）已投過的、已關閉的職缺不推薦
       const j = judge(v, job, rules.jobs[job]);
       const tier = recommendTier(j, rules);
-      if (tier) recommended.push({ candidateKey: v.key, jobCode: job, tier, j });
+      if (!tier) continue;
+      const id = personOf(v) + '|' + job, cur = best.get(id);
+      const better = !cur || (tier === 'recommend' && cur.tier !== 'recommend') || (tier === cur.tier && (j.bonus.length > cur.j.bonus.length || (j.bonus.length === cur.j.bonus.length && v.firstReceivedAt < cur.at)));
+      if (better) best.set(id, { candidateKey: v.key, jobCode: job, tier, j, at: v.firstReceivedAt });
     }
   }
+  const recommended: Recommendation[] = [...best.values()].map(({ at: _at, ...r }) => r);
   return { applied, recommended };
 }
 
@@ -292,7 +303,7 @@ export function loadJudgeViews(db: DatabaseSync): JudgeView[] {
     }));
     return {
       key: c.candidate_key as string, jobCode: c.job_code as string, name: c.name as string, channels: arr(c.channels), firstReceivedAt: c.first_received_at as string,
-      appliedJobs: [c.job_code as string, ...arr(c.other_jobs)], experiences: xs, hasStructuredExp: xs.length > 0,
+      appliedJobs: [c.job_code as string, ...arr(c.other_jobs)], experiences: xs, hasStructuredExp: xs.length > 0, personKey: (c.person_key as string) || (c.candidate_key as string),
       skills: (s.skills as string) ?? '', certs: (s.certs as string) ?? '', languages: (s.languages as string) ?? '', education: arr(s.education),
       selfIntro: (s.self_intro as string) ?? '', screening: (s.screening_answer as string) ?? '', links: arr(s.portfolio_urls),
       freeText: (s.free_text_experience as string) ?? '', jobTitleRaw: (s.job_title_raw as string) ?? '', residence: (s.residence as string) ?? '',

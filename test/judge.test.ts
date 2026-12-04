@@ -235,6 +235,24 @@ describe('跨職缺推薦', () => {
     assert.ok(!out.recommended.some((r) => r.jobCode === 'J02'), '已投的職缺不重複推薦');
     assert.equal(out.applied.filter((a) => a.jobCode === 'J01').length, 0, '不算進 J01 的候選人');
   });
+  it('同一人投兩個職缺、兩份都可推薦到同一職缺 → 只列一筆（以人為單位），也不算進該職缺的應徵人數', () => {
+    const base = {
+      personKey: 'P', skills: 'MySQL、HTML、CSS、JavaScript',
+      experiences: [exp({ start: '2019-01', months: 40, title: 'Java 後端工程師' }), exp({ start: '2023-01', months: 6, title: '前端工程師', duties: 'Vue' })],
+    };
+    // 第二份的 appliedJobs 故意只寫自己的職缺：「已投過的職缺不推薦」也要以人為單位
+    const a = view({ ...base, key: 'p1', jobCode: 'J02', appliedJobs: ['J02', 'J07'], firstReceivedAt: '2026-10-02T10:00:00+08:00' });
+    const b = view({ ...base, key: 'p2', jobCode: 'J07', appliedJobs: ['J07'], firstReceivedAt: '2026-10-01T10:00:00+08:00' });
+    const out = judgeAll([a, b], rules);
+    const j01 = out.recommended.filter((r) => r.jobCode === 'J01');
+    assert.equal(j01.length, 1, 'J01 只推薦一次');
+    assert.equal(j01[0].candidateKey, 'p2', '同等級、同加分時取較早投遞的那份');
+    assert.ok(!out.recommended.some((r) => r.jobCode === 'J02' || r.jobCode === 'J07'), '本人投過的職缺（任一份）都不推薦');
+    assert.equal(out.applied.filter((x) => x.jobCode === 'J01').length, 0);
+    // 沒有 personKey（不同人）則各自推薦
+    const out2 = judgeAll([{ ...a, personKey: undefined, appliedJobs: ['J02'] }, { ...b, personKey: undefined, key: 'q2', appliedJobs: ['J07'] }], rules);
+    assert.equal(out2.recommended.filter((r) => r.jobCode === 'J01').length, 2);
+  });
 });
 
 // ---------- 從信件匯入到資料庫、API

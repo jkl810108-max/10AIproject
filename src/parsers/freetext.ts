@@ -51,10 +51,12 @@ export function parseSelfPitch(subject: string, body: string): Submission {
       let company: string, title: string;
       if (parts.length >= 2) { company = parts[0]; title = parts.slice(1).join(' '); }
       else { const ct = splitCompanyTitle(m[3]); company = ct.company; title = ct.title; }
-      const dt = /[（(](兼職|全職|實習|工讀)[）)]\s*$/.exec(title);
+      // 職稱後括號標示的工作性質：「正職」與「全職」同義，都算明載正職（否則寫「正職」的會被當成未註明）
+      const TYPE_TAG = /[（(]\s*(兼職|全職|正職|實習|工讀)\s*[）)]\s*$/;
+      const dt = TYPE_TAG.exec(title);
       cur = {
-        company, title: title.replace(/[（(](兼職|全職|實習|工讀)[）)]\s*$/, '').trim(), start: m[1], end: ongoing ? null : m[2], ongoing,
-        declaredType: dt ? (dt[1] === '全職' ? '全職' : dt[1] === '實習' ? '實習' : '兼職') : null, industry: null, duties: '', evidence: line.trim(),
+        company, title: title.replace(TYPE_TAG, '').trim(), start: m[1], end: ongoing ? null : m[2], ongoing,
+        declaredType: dt ? (dt[1] === '全職' || dt[1] === '正職' ? dt[1] : dt[1] === '實習' ? '實習' : '兼職') : null, industry: null, duties: '', evidence: line.trim(),
       };
       continue;
     }

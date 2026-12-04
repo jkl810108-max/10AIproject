@@ -118,11 +118,16 @@ describe('各職缺與最缺人', () => {
 });
 
 describe('逾期未處理', () => {
-  it('超過 3 天（收到日 ≤ 10/1）才算；10/2 起不算', () => {
+  it('超過 3 天（收到日 ≤ 10/1）才算；10/2 起不算；上週以前收件的積件也列出', () => {
     const r = report();
     const names = r.overdue.map((x) => x.name).sort();
-    assert.deepEqual(names, ['乙一', '甲一', '甲三', '甲二'].sort());
+    assert.deepEqual(names, ['乙一', '甲一', '甲三', '甲二', '週外一'].sort());
     assert.ok(r.overdue.every((x) => x.days > 3));
+    assert.equal(r.overdue.find((x) => x.name === '週外一')!.week, 'backlog', '9/20 收件＝上週以前的積件');
+    assert.ok(r.overdue.filter((x) => x.name !== '週外一').every((x) => x.week === 'week'));
+    assert.deepEqual([r.overview.overdueWeek, r.overview.overdueBacklog], [4, 1], '本週收件與積件分開算');
+    assert.ok(!r.overdue.some((x) => x.name === '週外二'), '統計截止日當天收到的不算');
+    assert.equal(r.overview.people, 9, '本週新收件人數不含積件');
   });
   it('已標決定、或勾了已回覆，就不算逾期', () => {
     const db = openDb(dbPath);
@@ -130,7 +135,7 @@ describe('逾期未處理', () => {
     db.prepare("INSERT INTO manual_review (candidate_key, decision, reason, note, updated_at) VALUES (?, '進面試', '符合', '', '2026-10-05T09:00:00+08:00')").run(key('甲一'));
     db.prepare("INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at) VALUES (?, NULL, '', '', '2026-10-02T10:00:00+08:00', '2026-10-05T09:00:00+08:00')").run(key('甲二'));
     db.close();
-    assert.deepEqual(report().overdue.map((x) => x.name).sort(), ['乙一', '甲三'].sort());
+    assert.deepEqual(report().overdue.map((x) => x.name).sort(), ['乙一', '甲三', '週外一'].sort());
     assert.equal(report({ overdueDays: 30 }).overdue.length, 0);
     const j = report().jobs.find((x) => x.code === 'J01')!;
     assert.equal(j.interview, 1);

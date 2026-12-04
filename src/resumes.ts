@@ -4,7 +4,7 @@
 // 不含自傳全文；性別、年齡等敏感欄位在解析時就已丟棄，這裡不會出現。
 import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
-import { normEmail, normPhone } from './lib/text.ts';
+import { personGroupsOf } from './dupes.ts';
 import { monthsText, tenureText } from './lib/exp.ts';
 
 type Row = Record<string, unknown>;
@@ -52,29 +52,28 @@ export function parseSalary(raw: string): { type: string; amount: number | null 
   if (!s) return { type: '未填', amount: null };
   if (s.includes('面議')) return { type: '面議', amount: null };
   const kind = /^(月薪|時薪|日薪|年薪)/.exec(s)?.[1];
-  const num = /(\d[\d,]*)/.exec(s)?.[1];
-  if (kind && num) return { type: kind, amount: Number(num.replace(/,/g, '')) };
+  const amount = salaryAmount(s);
+  if (kind && amount !== null) return { type: kind, amount };
   return { type: '其他', amount: null };
 }
 
-/** 把「人＋職缺」的候選人依電話／Email 是否相同，合併成「人」。 */
-function groupPeople(candKeys: string[], subs: Row[], links: Array<[string, string]> = []): Map<string, string[]> {
-  const parent = new Map<string, string>(candKeys.map((k) => [k, k]));
-  const find = (x: string): string => { let r = x; while (parent.get(r) !== r) r = parent.get(r) as string; parent.set(x, r); return r; };
-  const owner = new Map<string, string>(); // 電話／Email → 第一個擁有它的候選人
-  for (const s of subs) {
-    const k = s.candidate_key as string;
-    for (const id of [normPhone(s.phone as string) && `p:${normPhone(s.phone as string)}`, normEmail(s.email as string) && `e:${normEmail(s.email as string)}`]) {
-      if (!id) continue;
-      const o = owner.get(id);
-      if (o === undefined) owner.set(id, k);
-      else parent.set(find(k), find(o));
-    }
+/**
+ * 金額：「90,000」「9 萬」「4.5萬」「9萬5千」「9萬5」「90k」都換成元。範圍（5–6 萬）取第一個數字（下限）；
+ * 單位只寫在後面（5-6萬）時，前面的數字套同一個單位。全形數字先轉半形。
+ */
+export function salaryAmount(raw: string): number | null {
+  const s = (raw ?? '').normalize('NFKC').replace(/(\d),(?=\d{3}\b)/g, '$1');
+  const m = /(\d+(?:\.\d+)?)\s*(萬|千|[kK])?\s*(?:(\d+(?:\.\d+)?)\s*(千)?)?/.exec(s);
+  if (!m) return null;
+  let unit = m[2];
+  if (!unit) { // 「5-6萬」「5~6 萬」：單位在範圍後面
+    const r = /^\s*[-－–~～至到]\s*\d+(?:\.\d+)?\s*(萬|千|[kK])/.exec(s.slice((m.index ?? 0) + m[0].length));
+    if (r) unit = r[1];
   }
-  for (const [a, b] of links) if (parent.has(a) && parent.has(b)) parent.set(find(a), find(b)); // 人工確認為同一人（投遞不同職缺）
-  const groups = new Map<string, string[]>();
-  for (const k of candKeys) { const r = find(k); groups.set(r, [...(groups.get(r) ?? []), k]); }
-  return groups;
+  const n = Number(m[1]);
+  if (unit === '萬') return Math.round(n * 10000 + (m[3] ? Number(m[3]) * (m[4] ? 1000 : Number(m[3]) < 10 ? 1000 : 1) : 0));
+  if (unit === '千' || unit === 'k' || unit === 'K') return Math.round(n * 1000);
+  return n;
 }
 
 export function listResumes(db: DatabaseSync): ResumeRow[] {
@@ -83,8 +82,10 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
   const expCount = new Map((db.prepare('SELECT submission_id id, COUNT(*) n FROM experiences GROUP BY submission_id').all() as Row[]).map((r) => [r.id as number, r.n as number]));
   const exps = db.prepare('SELECT * FROM experiences WHERE submission_id = ? ORDER BY id');
   const candByKey = new Map(cands.map((c) => [c.candidate_key as string, c]));
-  const links = (db.prepare('SELECT a, b FROM candidate_links').all() as Row[]).map((r): [string, string] => [r.a as string, r.b as string]);
-  const groups = groupPeople(cands.map((c) => c.candidate_key as string), subs, links);
+  // 「人」的分組由匯入時的去重算好（含人工判定同一人／不是同一人），這裡只照著分
+  const personOf = personGroupsOf(db);
+  const groups = new Map<string, string[]>();
+  for (const c of cands) { const p = personOf.get(c.candidate_key as string) ?? (c.candidate_key as string); groups.set(p, [...(groups.get(p) ?? []), c.candidate_key as string]); }
 
   const people = [...groups.values()].map((keys) => {
     const mine = subs.filter((s) => keys.includes(s.candidate_key as string));
@@ -108,7 +109,7 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
       .sort((a, b) => a.code.localeCompare(b.code));
     const hints = (byName.get((show.name as string) ?? '') ?? []).filter((j) => j !== i).map((j) => {
       const o = people[j];
-      return `另一位同名者（電話 ${(o.show.phone as string) || '無'}、${(o.show.email as string) || '無 Email'}；投遞 ${uniq(o.mine.map((s) => s.job_code as string)).join('、')}），電話與 Email 都不同，視為不同人`;
+      return `另一位同名者（電話 ${(o.show.phone as string) || '無'}、${(o.show.email as string) || '無 Email'}；投遞 ${uniq(o.mine.map((s) => s.job_code as string)).join('、')}），${(o.show.phone && o.show.phone === show.phone) || (o.show.email && String(o.show.email).toLowerCase() === String(show.email).toLowerCase()) ? "聯絡方式相同，但已人工判定不是同一人" : "電話與 Email 都不同，視為不同人"}`;
     });
     return {
       key: jobs[0].candidateKey, name: show.name as string, phone: (show.phone as string) ?? '', email: (show.email as string) ?? '', residence: (show.residence as string) ?? '',

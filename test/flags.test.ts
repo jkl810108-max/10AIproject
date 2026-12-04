@@ -65,6 +65,13 @@ describe('期望薪資旗標', () => {
     assert.match(computeFlags(view({ desiredSalary: '月薪 90,000 元' }), job('J01'), ASOF).find((f) => f.kind === 'salary')?.text ?? '', /超過職缺範圍/);
     assert.deepEqual(kinds(view({ desiredSalary: '月薪 80,000 元' }), 'J01'), []);
   });
+  it('中文金額「萬」與阿拉伯數字結果相同：月薪 9 萬元＝月薪 90,000 元，都超過上限而提醒', () => {
+    const t = (s: string) => computeFlags(view({ desiredSalary: s }), job('J01'), ASOF).filter((f) => f.kind === 'salary').map((f) => f.level);
+    assert.deepEqual(t('月薪 9 萬元'), ['warn']);
+    assert.deepEqual(t('月薪 9 萬元'), t('月薪 90,000 元'));
+    for (const s of ['月薪9萬', '月薪 ９萬', '月薪 8萬5千', '月薪 90k']) assert.deepEqual(t(s), ['warn'], s);
+    for (const s of ['月薪 8 萬', '月薪 7.5萬', '月薪 5-6萬']) assert.deepEqual(t(s), [], s + ' 不超過上限');
+  });
   it('面議、沒填不標；時薪與月薪不互相換算，只提醒計薪方式不同', () => {
     assert.deepEqual(kinds(view({ desiredSalary: '面議' }), 'J01'), []);
     assert.deepEqual(kinds(view({ desiredSalary: '' }), 'J01'), []);

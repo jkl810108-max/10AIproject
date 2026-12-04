@@ -31,6 +31,8 @@ export interface Candidate {
   otherExperienceNotes: string[];
   warnings: string[];
   otherJobs: string[];
+  /** 「人」的鍵（跨職缺）：同一人的各職缺候選人相同。履歷資料表、週報人數、推薦、人才庫都以它分人（含人工判定）。 */
+  personKey: string;
   sameNameHints: string[];
 }
 
@@ -41,21 +43,41 @@ class UF {
   union(a: number, b: number): void { this.p[this.find(a)] = this.find(b); }
 }
 
-/** 人工判定：『不是同一人』的兩份履歷不會被自動合併；『確認同一人』的一定合併。 */
+/**
+ * 人工判定：『確認同一人』的一定合併；『不是同一人』的兩份履歷不會被合併——
+ * 不只擋這兩份信直接相連，也擋經由第三封信（同電話或同 Email）間接連在一起。
+ */
 function clusterBy(entries: SubEntry[], dec: Decisions): Map<number, SubEntry[]> {
   const uf = new UF(entries.length);
-  const seen = new Map<string, number>();
+  const idx = new Map(entries.map((e, i) => [e.sha, i]));
   const blocked = new Set(dec.different.map(([a, b]) => pairKey(a, b)));
+  const members = new Map<number, number[]>(entries.map((_e, i) => [i, [i]]));
+  /** 兩群之間有任何一對被判『不是同一人』就不能合併。 */
+  const canJoin = (a: number, b: number): boolean => {
+    const ra = uf.find(a), rb = uf.find(b);
+    if (ra === rb) return true;
+    for (const x of members.get(ra) ?? []) for (const y of members.get(rb) ?? []) if (blocked.has(pairKey(entries[x].sha, entries[y].sha))) return false;
+    return true;
+  };
+  const join = (a: number, b: number): void => {
+    const ra = uf.find(a), rb = uf.find(b);
+    if (ra === rb) return;
+    uf.union(ra, rb);
+    const r = uf.find(ra);
+    members.set(r, [...(members.get(ra) ?? []), ...(members.get(rb) ?? [])]);
+    if (r !== ra) members.delete(ra);
+    if (r !== rb) members.delete(rb);
+  };
+  for (const [a, b] of dec.same) { const x = idx.get(a), y = idx.get(b); if (x !== undefined && y !== undefined) join(x, y); }
+  const seen = new Map<string, number[]>(); // 電話／Email → 用過它的信
   entries.forEach((e, i) => {
     for (const k of [e.phone.length >= 9 ? `p:${e.phone}` : '', e.email ? `e:${e.email}` : '']) {
       if (!k) continue;
-      const j = seen.get(k);
-      if (j === undefined) seen.set(k, i);
-      else if (!blocked.has(pairKey(e.sha, entries[j].sha))) uf.union(i, j);
+      const prev = seen.get(k) ?? [];
+      for (const j of prev) if (canJoin(i, j)) join(i, j);
+      seen.set(k, [...prev, i]);
     }
   });
-  const idx = new Map(entries.map((e, i) => [e.sha, i]));
-  for (const [a, b] of dec.same) { const x = idx.get(a), y = idx.get(b); if (x !== undefined && y !== undefined) uf.union(x, y); }
   const out = new Map<number, SubEntry[]>();
   entries.forEach((e, i) => {
     const r = uf.find(i);
@@ -106,7 +128,7 @@ export function dedupe(results: IngestResult[], dec: Decisions = { same: [], dif
         fullTimeMonths: ft.months, fullTimeUnknownCount: ft.unknownCount, fullTimeTentativeCount: ft.tentativeCount,
         otherExperienceNotes: primary.sub.experiences.filter((e) => e.employmentType !== '正職').map(expNote),
         warnings: claimed ? [...warnings, `平台自填總年資「${claimed}」僅供對照，未用於計算`] : warnings,
-        otherJobs: [], sameNameHints: [],
+        otherJobs: [], sameNameHints: [], personKey: '',
       });
     }
   }
@@ -119,7 +141,7 @@ export function dedupe(results: IngestResult[], dec: Decisions = { same: [], dif
     c.sameNameHints = [...new Set(
       entries
         .filter((e) => names.has(e.sub.name) && personOf.get(e.id) !== pid)
-        .map((e) => `${e.sub.jobCode ?? '未對應'} 同名「${e.sub.name}」但電話與 Email 皆不同，視為不同人（未合併）`),
+        .map((e) => `${e.sub.jobCode ?? '未對應'} 同名「${e.sub.name}」${c.members.some((m) => (m.phone.length >= 9 && m.phone === e.phone) || (m.email && m.email === e.email)) ? '聯絡方式相同，但已人工判定不是同一人' : '但電話與 Email 皆不同，視為不同人'}（未合併）`),
     )];
   }
   // 鍵必須唯一：兩位候選人若共用同一支電話（例如被人工判定『不是同一人』），較晚者加上信件 sha 後綴
@@ -132,6 +154,14 @@ export function dedupe(results: IngestResult[], dec: Decisions = { same: [], dif
     for (const c of group.slice(1)) c.key = `${c.key}#${minSha(c).slice(0, 8)}`;
   }
   candidates.sort((a, b) => a.jobCode.localeCompare(b.jobCode) || a.firstReceivedAt.localeCompare(b.firstReceivedAt));
+  // 人的鍵：同一人（personOf 相同）的候選人中，字典序最小的候選人鍵
+  const personKeyOf = new Map<number, string>();
+  for (const c of candidates) {
+    const pid = personOf.get(c.primary.id) as number;
+    const cur = personKeyOf.get(pid);
+    if (cur === undefined || c.key < cur) personKeyOf.set(pid, c.key);
+  }
+  for (const c of candidates) c.personKey = personKeyOf.get(personOf.get(c.primary.id) as number) as string;
   // 人工確認為同一人、但投遞不同職缺（所以是不同候選人）→ 記下連結，讓履歷資料表與週報把他們算成同一人
   const keyOfEntry = new Map<number, string>();
   for (const c of candidates) for (const m of c.members) keyOfEntry.set(m.id, c.key);

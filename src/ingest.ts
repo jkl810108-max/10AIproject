@@ -57,6 +57,24 @@ function unwrapForward(mail: ParsedMail, lines: string[]): Forward | null {
   return { origAddr: (from?.[1] ?? '').toLowerCase(), origDate, origDateRaw: d?.[0] ?? '' };
 }
 
+/**
+ * 回信只留「新寫的部分」：去掉 > 開頭的引用行，以及「…寫道：」「wrote:」「-----Original Message-----」「原始郵件」之後的舊信內容。
+ * 用來判斷詢問信：應徵者回信問「有沒有收到履歷」時常附上原信全文，不能因為引用裡有學歷、經歷就當成新履歷。
+ */
+export function stripQuoted(text: string): string {
+  const out: string[] = [];
+  for (const l of text.split(/\r?\n/)) {
+    if (/^\s*-{2,}\s*(original message|原始郵件|原始訊息|轉寄的郵件)/i.test(l) || /(寫道|wrote)\s*[:：]\s*$/i.test(l)) break;
+    if (out.some((x) => x.trim()) && /^\s*(寄件者|from)\s*[:：]/i.test(l)) break; // 新內容之後接著的舊信標頭
+    if (/^\s*>/.test(l)) continue;
+    out.push(l);
+  }
+  return out.join('\n');
+}
+/** 詢問是否收到履歷的字句（只看新寫的部分）。 */
+export const INQUIRY = /有收到|是否收到|收到了嗎|收到我的|確認.{0,10}(收到|履歷)|請問.{0,20}履歷/;
+const RESUME_MARK = /學歷|工作經歷|專長/;
+
 function dayOf(iso: string): string {
   return iso.slice(0, 10);
 }
@@ -120,20 +138,23 @@ export function ingestFile(path: string): IngestResult {
     sub.forwardedBy = `內推人：${mail.fromName}`;
     sub.jobTitleRaw = jobText;
   } else if (!fwd && /^(Re:\s*)?應徵/i.test(subj)) {
-    // 本文是履歷？還是詢問信？
-    if (/^Re:/i.test(subj) && !/學歷|工作經歷|專長/.test(plain)) {
+    // 本文是履歷？還是詢問信？只看新寫的部分（回信常附上原信全文，引用裡的學歷、經歷不算）：
+    // 新寫的部分沒有履歷內容、也沒有讀得出文字的附件，且是回信或寫了詢問字句 → 詢問信，不新增候選人
+    const fresh = stripQuoted(plain);
+    const hasAtt = mail.attachments.some((a) => extractAttachment(a.filename ?? '', a.contentType, a.data).status === 'ok');
+    if ((/^Re:/i.test(subj) || INQUIRY.test(fresh)) && !RESUME_MARK.test(fresh) && !hasAtt) {
       const who = /^Re:\s*應徵.+?[－-]\s*(\S+)/i.exec(subj)?.[1] ?? mail.fromName;
       return {
         ...base, kind: 'candidate_inquiry',
         notice: {
           type: 'candidate_inquiry', senderName: who, senderEmail: mail.fromAddr,
-          summary: `${who} 來信詢問先前寄出的履歷是否收到（內文：「${plain.replace(/\s+/g, ' ').trim().slice(0, 60)}」）。不是新履歷，請回覆確認收件。`,
+          summary: `${who} 來信詢問先前寄出的履歷是否收到（內文：「${fresh.replace(/\s+/g, ' ').trim().slice(0, 60)}」）。不是新履歷，請回覆確認收件。`,
         },
       };
     }
     // 本文沒有履歷內容（只有「附上履歷」）時，改讀附件；本文有履歷就用本文，附件只提醒
     const atts = mail.attachments.map((a) => ({ a, r: extractAttachment(a.filename ?? '', a.contentType, a.data) }));
-    const bodyHasResume = /學歷|工作經歷|專長/.test(plain);
+    const bodyHasResume = RESUME_MARK.test(fresh);
     const usable = bodyHasResume ? undefined : atts.find((x) => x.r.status === 'ok');
     if (usable) {
       const inj = scanInjection(usable.r.text);
@@ -149,7 +170,7 @@ export function ingestFile(path: string): IngestResult {
   }
 
   if (!sub) {
-    const looksInquiry = !fwd && /有收到|是否收到|確認.*履歷/.test(plain + subj);
+    const looksInquiry = !fwd && INQUIRY.test(stripQuoted(plain || lines.join('\n')) + subj);
     if (looksInquiry)
       return { ...base, kind: 'candidate_inquiry', notice: { type: 'candidate_inquiry', senderName: mail.fromName, senderEmail: mail.fromAddr, summary: `${mail.fromName} 來信詢問：${subj}` } };
     return {

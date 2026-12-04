@@ -13,18 +13,20 @@
   const metric = el('select', { id: 'rpm', onchange: load }, new Option('符合率（符合封數 ÷ 履歷封數）', 'pass_rate'), new Option('符合＋待確認率', 'pass_pending_rate'), new Option('符合封數', 'pass_count'));
   const sample = el('input', { id: 'rps', type: 'number', min: 0, max: 1000, value: 5, style: 'width:60px', onchange: load });
   const od = el('input', { id: 'rpo', type: 'number', min: 0, max: 60, value: 3, style: 'width:60px', onchange: load });
+  const asOf = el('input', { id: 'rpa', type: 'date', style: 'width:150px', onchange: load });
   const dl = el('a', { id: 'rpdl', textContent: '下載給主管的 HTML（只有彙總數字，沒有姓名）', download: '招募週報.html', target: '_blank' });
   page.append(el('h1', { textContent: '每週招募週報' }),
-    el('div', { className: 'bar' }, el('label', {}, '管道品質指標 ', metric), el('label', {}, '樣本少於 ', sample, ' 封不參與「最好」'), el('label', {}, '逾期天數 ', od), dl), body);
+    el('div', { className: 'bar' }, el('label', {}, '統計截止日 ', asOf), el('label', {}, '管道品質指標 ', metric), el('label', {}, '樣本少於 ', sample, ' 封不參與「最好」'), el('label', {}, '逾期天數 ', od), dl), body);
 
-  const qs = () => `metric=${metric.value}&minSample=${sample.value || 0}&overdueDays=${od.value || 0}`;
+  const qs = () => `metric=${metric.value}&minSample=${sample.value || 0}&overdueDays=${od.value || 0}` + (asOf.value ? '&asOf=' + asOf.value : '');
 
   async function load() {
     const r = await (await fetch('/api/report?' + qs())).json();
     dl.href = '/report-manager.html?' + qs();
     body.replaceChildren();
     if (r.error) { body.append(el('p', { className: 'err', textContent: r.error })); return; }
-    body.append(el('p', { className: 'msg', textContent: `統計期間 ${r.weekStart} ～ ${r.weekEnd}（依原始投遞時間；轉寄信不用轉寄時間）　製表日 ${r.asOf}` }));
+    if (!asOf.value) asOf.value = r.asOf; // 預設＝設定的基準日
+    body.append(el('p', { className: 'msg', textContent: `統計期間 ${r.weekStart} ～ ${r.weekEnd}（統計截止日 ${r.asOf} 的前 7 天；依原始投遞時間，轉寄信不用轉寄時間）　製表日 ${r.generatedAt}` }));
 
     body.append(el('h2', { textContent: '給主管的信（草稿，3–5 行；系統不會寄信，請您確認後自行寄出）' }));
     const ta = el('textarea', { value: r.mailDraft, readOnly: true, style: 'width:100%;height:230px' });
@@ -35,7 +37,8 @@
     const o = r.overview;
     body.append(el('h2', { textContent: '一、收信量與人數' }), table(['項目', '數量', '說明'], [25, 12, 63], [
       ['收到信件', o.mails, '上週招募信箱全部信件'], ['履歷投遞（封）', o.resumes, '每次投遞都計，管道效果以此為準'],
-      ['應徵者（人）', o.people, `同一人算 1 人；少計 ${o.mergedExtra} 封重複投遞`], ['非履歷信件', o.nonResume, '不計入候選人，列在下方'], ['同事轉寄還原', o.forwarded, '投遞時間已還原為原投遞時間']]));
+      ['應徵者（人）', o.people, `同一人算 1 人；少計 ${o.mergedExtra} 封重複投遞`], ['非履歷信件', o.nonResume, '不計入候選人，列在下方'], ['同事轉寄還原', o.forwarded, '投遞時間已還原為原投遞時間'],
+      ['逾期未處理（本週收件）', o.overdueWeek, '本週收件、超過 ' + r.overdueDays + ' 天未處理'], ['逾期積件（上週以前收件）', o.overdueBacklog, '截至統計截止日仍未處理（上週以前收件）']]));
 
     body.append(el('h2', { textContent: '二、各管道（收信封數照實計算，不去重）' }), table(['管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '主要職缺', '備註'], [12, 10, 7, 8, 7, 24, 18, 14],
       r.channels.map((c) => [c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? c.pass + ' 封' : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate),
@@ -51,8 +54,8 @@
         j.recommendedList.length ? el('span', { textContent: '　｜　推薦自其他職缺：' + j.recommendedList.map((x) => x.name + '（原應徵 ' + x.from + '）').join('、') }) : ''));
     }
 
-    body.append(el('h2', { textContent: `四、時效：收到超過 ${r.overdueDays} 天尚未處理（${r.overdue.length} 筆，含姓名，只給您看）` }),
-      table(['姓名', '職缺', '判定', '投遞時間', '已過天數'], [20, 15, 15, 30, 20], r.overdue.map((x) => [x.name, x.jobCode, x.status === 'pass' ? '符合' : x.status === 'pending' ? '待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.days])));
+    body.append(el('h2', { textContent: `四、時效：截至 ${r.asOf} 收到超過 ${r.overdueDays} 天尚未處理（${r.overdue.length} 筆：本週收件 ${o.overdueWeek}、上週以前的積件 ${o.overdueBacklog}；含姓名，只給您看）` }),
+      table(['姓名', '職缺', '判定', '投遞時間', '收件週', '已過天數'], [18, 12, 12, 26, 16, 16], r.overdue.map((x) => [x.name, x.jobCode, x.status === 'pass' ? '符合' : x.status === 'pending' ? '待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.week === 'week' ? '本週' : '上週以前（積件）', x.days])));
 
     body.append(el('h2', { textContent: '五、非履歷信件（不計入統計，但要讓您知道）' }), table(['類型', '說明', '寄件者', '日期'], [14, 54, 20, 12], r.notices.map((n) => [n.type === 'job_expiry_reminder' ? '職缺到期提醒' : n.type === 'candidate_inquiry' ? '應徵者詢問' : '無法判斷', n.summary, n.sender, n.date])));
   }

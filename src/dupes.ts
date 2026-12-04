@@ -137,8 +137,23 @@ function loadSides(db: DatabaseSync): Side[] {
 
 const info = (s: Side): SideInfo => ({ name: s.name, phone: s.phone, email: s.email, jobCode: s.jobCode, channel: s.channel, receivedAt: s.receivedAt, residence: s.residence, education: s.education, latestExp: s.latestExp });
 
-/** 人（跨職缺）的分組：電話／Email 相同，或已被人工確認為同一人。供排除建議、週報人數使用。 */
+/**
+ * 人（跨職缺）的分組：候選人鍵 → 人的鍵。匯入時由去重算好（電話／Email 相同、人工確認同一人，並尊重「不是同一人」），
+ * 存在 candidates.person_key。履歷資料表、週報人數、跨職缺推薦、人才庫、搜尋都用這一份，不可各算各的。
+ */
 export function personGroupsOf(db: DatabaseSync): Map<string, string> {
+  const rows = db.prepare("SELECT candidate_key k, person_key p FROM candidates").all() as Row[];
+  return new Map(rows.map((r) => [r.k as string, (r.p as string) || (r.k as string)]));
+}
+
+/** 舊資料庫（還沒有 person_key 欄位）開啟時補上：用舊的分組方式（電話／Email＋人工連結）算一次，重新匯入後就改用新算法。 */
+export function backfillPersonKeys(db: DatabaseSync): void {
+  const g = legacyPersonGroups(db);
+  const up = db.prepare('UPDATE candidates SET person_key = ? WHERE candidate_key = ?');
+  for (const [k, root] of g) up.run(root, k);
+}
+
+function legacyPersonGroups(db: DatabaseSync): Map<string, string> {
   const keys = (db.prepare('SELECT candidate_key FROM candidates').all() as Row[]).map((r) => r.candidate_key as string);
   const parent = new Map(keys.map((k) => [k, k]));
   const find = (x: string): string => { let r = x; while (parent.get(r) !== r && parent.get(r) !== undefined) r = parent.get(r) as string; return r; };

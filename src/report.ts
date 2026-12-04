@@ -5,9 +5,9 @@
 // 主管版只含彙總數字（無姓名、聯絡方式）；含姓名的可約名單與逾期名單只在專員畫面。
 import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
-import { normEmail, normPhone } from './lib/text.ts';
 import { REPORT_CONFIG } from './settings.ts';
-import { pendingSuggestionCount } from './dupes.ts';
+import { dateToIsoTaipei } from './lib/text.ts';
+import { pendingSuggestionCount, personGroupsOf } from './dupes.ts';
 import type { ChannelMetric } from './settings.ts';
 
 type Row = Record<string, unknown>;
@@ -17,7 +17,7 @@ export const METRIC_LABEL: Record<ChannelMetric, string> = {
   pass_rate: '符合率（符合封數 ÷ 履歷封數）', pass_pending_rate: '符合＋待確認率', pass_count: '符合封數',
 };
 
-export interface ReportOptions { metric?: ChannelMetric; minSample?: number; overdueDays?: number; asOf?: string }
+export interface ReportOptions { metric?: ChannelMetric; minSample?: number; overdueDays?: number; asOf?: string; /** 製表時間（預設現在）。 */ now?: Date }
 
 export interface ChannelStat {
   name: string; mails: number; resumes: number; pass: number; pending: number; fail: number; unscored: number;
@@ -29,13 +29,17 @@ export interface JobStat {
   passNames: string[]; recommendedList: Array<{ name: string; from: string }>; passByChannel: Record<string, number>;
   byChannel: Array<[string, number]>; pendingReasons: Array<[string, number]>;
 }
-export interface OverdueItem { name: string; jobCode: string; status: string; received: string; days: number }
+/** week：本週收件；backlog：上週以前收件、截至統計截止日仍未處理的積件。 */
+export interface OverdueItem { name: string; jobCode: string; status: string; received: string; days: number; week: 'week' | 'backlog' }
 export interface NoticeItem { type: string; summary: string; sender: string; date: string }
 
 export interface Report {
+  /** 統計截止日（統計期間＝此日前 7 天；逾期天數也以此日計算）。 */
   asOf: string; weekStart: string; weekEnd: string;
+  /** 製表日：實際產生週報的日期（台北時間）。 */
+  generatedAt: string;
   metric: ChannelMetric; metricLabel: string; minSample: number; overdueDays: number;
-  overview: { mails: number; resumes: number; nonResume: number; people: number; candidates: number; mergedExtra: number; forwarded: number; dupPending: number };
+  overview: { mails: number; resumes: number; nonResume: number; people: number; candidates: number; mergedExtra: number; forwarded: number; dupPending: number; overdueWeek: number; overdueBacklog: number };
   channels: ChannelStat[]; bestChannel: ChannelStat | null; jobs: JobStat[]; scarcest: JobStat | null;
   overdue: OverdueItem[]; notices: NoticeItem[]; provisional: string[];
   email: string[];
@@ -49,6 +53,7 @@ const md = (d: string): string => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 
 export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   const asOf = o.asOf ?? REPORT_CONFIG.asOf;
+  const generatedAt = dateToIsoTaipei(o.now ?? new Date()).slice(0, 10);
   const metric = o.metric ?? REPORT_CONFIG.report.metric;
   const minSample = o.minSample ?? REPORT_CONFIG.report.minSample;
   const overdueDays = o.overdueDays ?? REPORT_CONFIG.overdue.days;
@@ -74,16 +79,9 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
     .map((n): NoticeItem => ({ type: n.type as string, summary: n.summary as string, sender: n.sender_name as string, date: (n.mail_date as string).slice(0, 16).replace('T', ' ') }));
 
   // 人數：同一人（電話或 Email 相同）算 1 位，跨職缺也合併
-  const parent = new Map<string, string>(cands.map((c) => [c.candidate_key as string, c.candidate_key as string]));
-  const find = (x: string): string => { let r = x; while (parent.get(r) !== r) r = parent.get(r) as string; parent.set(x, r); return r; };
-  const owner = new Map<string, string>();
-  for (const c of cands) for (const k of [normPhone(c.phone as string).length >= 9 ? `p:${normPhone(c.phone as string)}` : '', normEmail(c.email as string) ? `e:${normEmail(c.email as string)}` : '']) {
-    if (!k) continue;
-    const o2 = owner.get(k);
-    if (o2) parent.set(find(c.candidate_key as string), find(o2)); else owner.set(k, c.candidate_key as string);
-  }
-  for (const l of all('SELECT a, b FROM candidate_links')) if (parent.has(l.a as string) && parent.has(l.b as string)) parent.set(find(l.a as string), find(l.b as string));
-  const people = new Set(cands.map((c) => find(c.candidate_key as string))).size;
+  // 人的分組由匯入時的去重算好（含人工判定同一人／不是同一人），與履歷資料表一致
+  const personOf = personGroupsOf(db);
+  const people = new Set(cands.map((c) => personOf.get(c.candidate_key as string) ?? (c.candidate_key as string))).size;
 
   const status = (key: string): string | null => (evals.get(key)?.status as string) ?? null;
 
@@ -108,13 +106,15 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   const eligible = ranked.filter((d) => !d.small);
   const bestChannel = (eligible.length ? eligible : ranked)[0] ?? null;
 
-  // 逾期：超過 N 天、未標決定、未勾已回覆
+  // 逾期：超過 N 天、未標決定、未勾已回覆（暫定）。不只本週收件——上週以前收件、截至統計截止日仍未處理的積件也要列出
   const overdue: OverdueItem[] = [];
-  for (const c of cands) {
+  for (const c of all('SELECT candidate_key, name, job_code, first_received_at FROM candidates')) {
+    const first = day((c.first_received_at as string) ?? '');
+    if (!first || first > weekEnd) continue; // 統計截止日之後才收到的不算
     const m = manual.get(c.candidate_key as string);
     if (m?.decision || m?.replied_at) continue;
-    const days = diff(asOf, day(c.first_received_at as string));
-    if (days > overdueDays) overdue.push({ name: c.name as string, jobCode: c.job_code as string, status: status(c.candidate_key as string) ?? '未評分', received: (c.first_received_at as string).slice(0, 16).replace('T', ' '), days });
+    const days = diff(asOf, first);
+    if (days > overdueDays) overdue.push({ name: c.name as string, jobCode: c.job_code as string, status: status(c.candidate_key as string) ?? '未評分', received: (c.first_received_at as string).slice(0, 16).replace('T', ' '), days, week: first >= weekStart ? 'week' : 'backlog' });
   }
   overdue.sort((a, b) => b.days - a.days);
 
@@ -143,16 +143,18 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   const scarcest = [...jobs].sort((a, b) => a.pass - b.pass || a.pending - b.pending || b.people - a.people)[0] ?? null;
 
   const r: Report = {
-    asOf, weekStart, weekEnd, metric, metricLabel: METRIC_LABEL[metric], minSample, overdueDays,
+    asOf, weekStart, weekEnd, generatedAt, metric, metricLabel: METRIC_LABEL[metric], minSample, overdueDays,
     overview: {
       mails: subs.length + nonResume.length, resumes: subs.length, nonResume: nonResume.length, people, candidates: cands.length,
       mergedExtra: subs.length - cands.length, dupPending: pendingSuggestionCount(db), forwarded: subs.filter((s) => String(s.forwarded_by ?? '').startsWith('同事轉寄')).length,
+      overdueWeek: overdue.filter((x) => x.week === 'week').length, overdueBacklog: overdue.filter((x) => x.week === 'backlog').length,
     },
     channels, bestChannel, jobs, scarcest, overdue, notices,
     provisional: [
       `管道品質：${METRIC_LABEL[metric]}；履歷少於 ${minSample} 封的管道不參與「最好」的比較（暫定，待 H27）`,
       '最缺人職缺：符合人數最少者，同數再比待確認人數（職缺說明沒有名額，暫定，待 H26）',
-      `逾期：超過 ${overdueDays} 個日曆天、未標決定且未勾已回覆（暫定，待 G24、G25；郵件匯出沒有寄件匣，無法自動得知誰已回覆）`,
+      `逾期：超過 ${overdueDays} 個日曆天、未標決定且未勾已回覆；含上週以前收件的積件（暫定，待 G24、G25：日曆天或工作天、沒有寄件紀錄時如何確認已回覆、已決定但未回覆是否仍算逾期）`,
+      `統計期間：統計截止日 ${asOf} 的前 7 天（${weekStart}～${weekEnd}）；製表日 ${generatedAt}；預設截止日＝設定的基準日（暫定，可在週報頁改）`,
     ],
     email: [],
   };
@@ -176,7 +178,7 @@ export function mailLines(r: Report): string[] {
     const why = s.pendingReasons.map(([l, n]) => `${l} ${n} 人`).join('、');
     lines.push(`最缺人的職缺是 ${s.title}：應徵 ${s.people} 人，符合 ${s.pass} 人、待確認 ${s.pending} 人${why ? `（待確認主因：${why}）` : ''}。`);
   }
-  lines.push(`目前有 ${r.overdue.length} 筆履歷收到超過 ${r.overdueDays} 天尚未處理。`);
+  lines.push(`截至 ${md(r.asOf)} 有 ${r.overdue.length} 筆履歷收到超過 ${r.overdueDays} 天尚未處理${o.overdueBacklog ? `（其中 ${o.overdueBacklog} 筆是上週以前收件的積件）` : ''}。`);
   if (s) {
     let tip = s.pending
       ? `下週建議：先電話確認 ${s.title} 的 ${s.pending} 位待確認人選${s.pendingReasons[0] ? `（主因：${s.pendingReasons[0][0]}）` : ''}`
@@ -198,16 +200,16 @@ export function renderManagerHtml(r: Report): string {
   return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>招募週報 ${r.weekStart}～${r.weekEnd}</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;max-width:920px;margin:24px auto;padding:0 16px;color:#222}h1{font-size:22px}h2{font-size:17px;margin-top:26px;border-bottom:2px solid #2f5d8a;padding-bottom:4px}
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
-<h1>招募週報</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}　製表日：${r.asOf}</p>
+<h1>招募週報</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}（統計截止日 ${r.asOf} 前 7 天）　製表日：${r.generatedAt}</p>
 <div class="note">本週報只含彙總數字，不含任何應徵者姓名、聯絡資料，也不含任何受保護的個人屬性（系統依規定不保存）。標示「暫定」的定義尚待招募專員與用人主管確認。</div>
 <h2>重點摘要</h2><ol>${r.email.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>
 <h2>一、收信量與人數</h2><table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
-${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}</table>
+${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}${td('逾期未處理（本週收件）', r.overview.overdueWeek, `本週收件、超過 ${r.overdueDays} 天未處理`)}${td('逾期積件（上週以前收件）', r.overview.overdueBacklog, `截至 ${r.asOf} 仍未處理`)}</table>
 <h2>二、各管道（收信封數照實計算）</h2><table>${th('管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '備註')}
 ${r.channels.map((c) => td(c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? `${c.pass} 封` : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate), c.small ? `樣本少（<${r.minSample} 封）` : '')).join('')}</table>
 <h2>三、各職缺</h2><table>${th('職缺', '應徵人數', '符合（可約）', '待確認', '未達', '推薦自其他職缺（另列）', '進面試', '備取', '逾期未處理')}
 ${r.jobs.map((j) => td(`${j.code} ${j.title}`, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.overdue)).join('')}</table>
-<h2>四、時效</h2><p>收到超過 ${r.overdueDays} 天尚未處理：<b>${r.overdue.length}</b> 筆。</p>
+<h2>四、時效</h2><p>截至 ${r.asOf}，收到超過 ${r.overdueDays} 天尚未處理：<b>${r.overdue.length}</b> 筆（本週收件 ${r.overview.overdueWeek} 筆、上週以前收件的積件 ${r.overview.overdueBacklog} 筆）。</p>
 <h2>五、待決事項</h2><ul>${r.notices.filter((n) => n.type === 'job_expiry_reminder').map((n) => `<li>${esc(n.summary)}</li>`).join('') || '<li>無</li>'}</ul>
 <h2>六、統計定義（暫定）</h2><ul>${r.provisional.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
 </body></html>`;

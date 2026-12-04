@@ -20,7 +20,13 @@ export interface CandidateRow {
   key: string; jobCode: string; jobTitle: string; name: string; phone: string; email: string; channels: string[]; submissions: number;
   firstReceivedAt: string; overdue: boolean; daysElapsed: number; warnings: string[]; securityFlags: string[];
   decision: Decision | null; reason: string; note: string; repliedAt: string | null;
+  /** 改派職缺前、在原職缺的覆核紀錄（只供查閱，不沿用到新職缺）。 */
+  previousReviews: PreviousReview[];
 }
+export interface PreviousReview { jobCode: string; jobTitle: string; decision: string | null; reason: string; note: string; updatedAt: string }
+
+/** 候選人鍵「職缺:識別碼(#後綴)」的識別碼部分（電話／Email／檔名）。 */
+const identOf = (key: string): string => key.slice(key.indexOf(':') + 1).replace(/#[0-9a-f]{8}$/, '');
 
 export function listCandidates(db: DatabaseSync): CandidateRow[] {
   const rows = db.prepare(`
@@ -28,6 +34,17 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
     FROM candidates c
     LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key
     ORDER BY c.job_code, c.first_received_at`).all() as Row[];
+  // 改派職缺：候選人鍵含職缺代碼，職缺對應改變後鍵就變了，原職缺的覆核紀錄對不上任何候選人。
+  // 依識別碼（電話／Email）找回這些紀錄，掛在同一人的新候選人上供查閱；新職缺不沿用原決定，仍是待覆核。
+  const live = new Set(rows.map((r) => r.candidate_key as string));
+  const orphans = new Map<string, PreviousReview[]>();
+  for (const m of db.prepare("SELECT * FROM manual_review WHERE decision IS NOT NULL OR reason != '' OR note != ''").all() as Row[]) {
+    const k = m.candidate_key as string;
+    if (live.has(k) || !k.includes(':')) continue;
+    const job = k.slice(0, k.indexOf(':'));
+    const id = identOf(k);
+    orphans.set(id, [...(orphans.get(id) ?? []), { jobCode: job, jobTitle: jobTitle(job), decision: (m.decision as string) ?? null, reason: (m.reason as string) ?? '', note: (m.note as string) ?? '', updatedAt: (m.updated_at as string) ?? '' }]);
+  }
   return rows.map((r) => {
     const days = dayDiff(REPORT_CONFIG.asOf, (r.first_received_at as string).slice(0, 10));
     return {
@@ -36,6 +53,7 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
       firstReceivedAt: r.first_received_at as string, daysElapsed: days, overdue: days > REPORT_CONFIG.overdue.days && !r.replied_at && !r.decision, // 已勾已回覆、或已標決定，就不算逾期
       warnings: arr(r.warnings), securityFlags: arr(r.security_flags),
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,
+      previousReviews: (orphans.get(identOf(r.candidate_key as string)) ?? []).filter((p) => p.jobCode !== r.job_code),
     };
   });
 }
