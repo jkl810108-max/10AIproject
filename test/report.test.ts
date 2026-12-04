@@ -163,7 +163,8 @@ describe('網頁 API', () => {
     assert.ok(j.overdue.some((x) => x.name === '乙一'));
     assert.match(j.mailDraft, /不會自動寄送/);
     const html = await (await fetch(`${base}/report-manager.html`)).text();
-    assert.match(html, /招募週報（主管版）/);
+    assert.match(html, /<h1>招募週報<\/h1>/);
+    assert.doesNotMatch(html, /主管版/);
     assert.ok(!html.includes('乙一'));
   });
   it('參數檢查：指標不正確 → 400；離譜的數字被忽略而不是被採用', async () => {

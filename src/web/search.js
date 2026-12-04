@@ -8,22 +8,27 @@
   let meta = null, picked = new Set(), last = null;
 
   const cond = el('textarea', { id: 'sq', rows: 5, style: 'width:100%;font:inherit', placeholder: '每行一個條件；同義詞用「|」或「或」隔開，例如：\nJava\nSpring Boot | Spring\nSQL | MySQL | Oracle' });
-  const job = el('select', { id: 'sjob', onchange: () => { loadPreset(); } }, new Option('（不指定職缺）', ''));
-  const mode = el('select', {}, new Option('全部條件都要命中', 'all'), new Option('命中任一條件', 'any'));
-  const yrs = el('input', { type: 'number', min: 0, step: 0.5, style: 'width:64px' });
-  const unk = el('input', { type: 'checkbox' });
-  const ch = el('select', {}, new Option('全部管道', ''));
-  const sort = el('select', {}, new Option('投遞時間（先到先看）', 'received'), new Option('命中條件數', 'hits'), new Option('正職年資', 'tenure'), new Option('姓名', 'name'));
-  const showAll = el('input', { type: 'checkbox' });
+  const job = el('select', { id: 'sjob', onchange: () => { loadPreset(); auto(); } }, new Option('（不指定職缺）', ''));
+  const mode = el('select', { onchange: () => auto() }, new Option('全部條件都要命中', 'all'), new Option('命中任一條件', 'any'));
+  const yrs = el('input', { type: 'number', min: 0, step: 0.5, style: 'width:64px', oninput: () => auto(500) });
+  const unk = el('input', { type: 'checkbox', onchange: () => auto() });
+  const ch = el('select', { onchange: () => auto() }, new Option('全部管道', ''));
+  const sort = el('select', { onchange: () => auto() }, new Option('投遞時間（先到先看）', 'received'), new Option('命中條件數', 'hits'), new Option('正職年資', 'tenure'), new Option('姓名', 'name'));
+  const showAll = el('input', { type: 'checkbox', onchange: () => auto() });
   const scopeBox = el('details', {}, el('summary', { textContent: '搜尋範圍（預設不含自我推薦、連結）' }));
   const msg = el('span', { className: 'msg' });
+  scopeBox.addEventListener('change', () => auto()); // 搜尋範圍勾選框是之後才加進來的，用事件委派
+  cond.addEventListener('input', () => auto(700));   // 打字停下來 0.7 秒後才搜尋，避免每打一個字就送一次
+  // 條件或選項一改就自動重新搜尋（不用再按按鈕）
+  let timer = null, seq = 0;
+  function auto(ms = 0) { clearTimeout(timer); timer = setTimeout(run, ms); }
   const out = el('div'), cmp = el('div');
 
   page.append(el('h1', { textContent: '進階搜尋（關鍵字搜尋與並排比較）' }),
     el('p', { className: 'msg', textContent: '不產生分數，也不淘汰任何人；只告訴您每個條件命中了哪個詞、在哪個欄位、原文是什麼。英文要完整單字相符（Java 不會命中 JavaScript）；全形半形、大小寫視為相同。' }),
     el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', job), el('button', { textContent: '帶入該職缺的判定條件', onclick: fill }), el('button', { textContent: '儲存為該職缺的搜尋條件', onclick: savePreset }), el('button', { textContent: '帶入評分條件 →', title: '把目前的條件（每行一條）新增為該職缺的加分條件，到「評分條件設定」調整後再儲存', onclick: toRules })), cond,
       el('div', { className: 'bar' }, el('label', {}, '', mode), el('label', {}, '管道 ', ch), el('label', {}, '正職年資至少 ', yrs, ' 年'), el('label', {}, unk, ' 含年資不明者'), el('label', {}, '排序 ', sort), el('label', {}, showAll, ' 顯示全部履歷（看每個人命中哪些）')),
-      scopeBox, el('div', { className: 'bar' }, el('button', { className: 'primary', textContent: '搜尋', onclick: run }), msg)), out, cmp);
+      scopeBox, el('div', { className: 'bar' }, el('span', { className: 'dim', textContent: '條件或選項一改就會自動重新搜尋。' }), msg)), out, cmp);
 
   let initP = null;
   const init = () => initP || (initP = doInit()); // 只初始化一次（同時被呼叫也不會重複加選項）
@@ -54,7 +59,7 @@
     const p = meta.presets.find((x) => x.jobCode === job.value);
     if (p) { cond.value = p.conditions; scopeBox.querySelectorAll('input').forEach((i) => { i.checked = p.scopes.includes(i.value); }); msg.textContent = '已載入該職缺儲存的搜尋條件（' + p.updatedAt.slice(0, 10) + '）'; msg.className = 'msg'; }
   }
-  async function fill() { if (!job.value) { msg.textContent = '請先選職缺'; msg.className = 'msg err'; return; } cond.value = (await (await fetch('/api/search-fill?job=' + job.value)).json()).conditions; msg.textContent = '已帶入；可自行增刪後搜尋'; msg.className = 'msg ok'; }
+  async function fill() { if (!job.value) { msg.textContent = '請先選職缺'; msg.className = 'msg err'; return; } cond.value = (await (await fetch('/api/search-fill?job=' + job.value)).json()).conditions; msg.textContent = '已帶入；可自行增刪，結果會自動更新'; msg.className = 'msg ok'; auto(); }
   async function savePreset() {
     if (!job.value) { msg.textContent = '請先選職缺'; msg.className = 'msg err'; return; }
     const r = await fetch('/api/search-presets', { method: 'POST', headers: H, body: JSON.stringify({ jobCode: job.value, conditions: cond.value, scopes: scopes() }) });
@@ -66,8 +71,11 @@
   async function run() {
     await init();
     const body = { conditions: cond.value, mode: mode.value, scopes: scopes(), minYears: yrs.value, includeUnknown: unk.checked, channel: ch.value, job: job.value, sort: sort.value, showAll: showAll.checked };
-    last = await (await fetch('/api/search', { method: 'POST', headers: H, body: JSON.stringify(body) })).json();
-    picked = new Set();
+    const my = ++seq;
+    const res = await (await fetch('/api/search', { method: 'POST', headers: H, body: JSON.stringify(body) })).json();
+    if (my !== seq) return; // 已經有更新的搜尋送出，丟掉這次較舊的結果
+    last = res;
+    picked = new Set([...picked].filter((k) => last.rows.some((r) => r.key === k))); // 改選項後保留仍在結果中的勾選
     render();
   }
 
@@ -84,7 +92,7 @@
       el('div', { className: 'bar' }, el('button', { textContent: '並排比較已勾選的', onclick: compare })));
     const tb = el('tbody');
     for (const r of last.rows) {
-      const cb = el('input', { type: 'checkbox', onchange: () => { cb.checked ? picked.add(r.key) : picked.delete(r.key); } });
+      const cb = el('input', { type: 'checkbox', checked: picked.has(r.key), onchange: () => { cb.checked ? picked.add(r.key) : picked.delete(r.key); } });
       tb.append(el('tr', {}, el('td', {}, cb), el('td', { textContent: r.name + (r.passes ? '' : '（未全中）') }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.channels.join('、') }),
         el('td', { textContent: r.firstReceivedAt.slice(5, 16).replace('T', ' ') }), el('td', { textContent: r.fulltime }), el('td', { textContent: r.judge.map((j) => j.job + ' ' + (ST[j.status] || j.status)).join('、') }),
         el('td', { textContent: last.conditions.length ? r.matchedCount + '/' + last.conditions.length : '—' }), el('td', {}, ...(r.conditions.length ? r.conditions.map(hitCell) : [el('span', { className: 'dim', textContent: '（沒有設定條件）' })]))));
@@ -127,7 +135,7 @@
     cond.value = (o.q || '').trim();
     ch.value = o.ch || ''; yrs.value = o.yr || ''; unk.checked = !!o.yu;
     scopeBox.querySelectorAll('input').forEach((i) => { i.checked = meta.defaultScopes.includes(i.value); });
-    msg.textContent = o.from === 'rules' ? '已帶入「評分條件設定」這條的關鍵字（顯示全部履歷，看每個人命中哪些）。注意：進階搜尋不套用同義詞表、範圍可自選，結果可能與判定不同；判定結果以「評分條件設定」的試算為準。' : '已帶入「履歷資料表」的搜尋條件；可再加條件（每行一個）後按「搜尋」。'; msg.className = 'msg ok';
+    msg.textContent = o.from === 'rules' ? '已帶入「評分條件設定」這條的關鍵字（顯示全部履歷，看每個人命中哪些）。注意：進階搜尋不套用同義詞表、範圍可自選，結果可能與判定不同；判定結果以「評分條件設定」的試算為準。' : '已帶入「履歷資料表」的搜尋條件；可再加條件（每行一個），結果會自動更新。'; msg.className = 'msg ok';
     await run();
   }
 

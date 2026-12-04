@@ -230,9 +230,32 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6p
 .filters{background:#f4f7fb;border:1px solid #d6e0ee;border-radius:6px;padding:8px}.tabs{display:flex;gap:8px;margin-bottom:14px}.tab{padding:8px 14px;border:1px solid #2f5d8a;background:#fff;color:#2f5d8a;cursor:pointer}.tab.on{background:#2f5d8a;color:#fff}.page[hidden]{display:none}
 h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}
 table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fx td{overflow-wrap:anywhere;word-break:break-word}.fx td input:not([type=checkbox]),.fx td select{width:100%;box-sizing:border-box}#rtable td.jobs{white-space:pre-line}#rtable td .sub{color:#555;font-size:12px}.pv{display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.more .body{white-space:normal;padding:4px 0}.more .body div{margin-bottom:3px}.dim{color:#999}#rtable details summary{cursor:pointer;color:#2f5d8a}.reason{width:200px}.draft{white-space:pre-wrap;background:#f7f7f7;border:1px solid #ccc;padding:10px;margin-top:10px}
+/* ---- 版面：左側深色側邊欄＋白色卡片（寬度不足 1280 時側邊欄改為頂端列，保住 1024 寬的 14 欄表格） ---- */
+body{margin:0;background:#f1f5f9;color:#1e293b}
+.side{position:fixed;top:0;left:0;bottom:0;width:220px;background:#1b2330;color:#fff;padding:18px 10px;box-sizing:border-box;overflow-y:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:0 8px 16px;border-bottom:1px solid #334155;margin-bottom:16px}.brand b{display:block;font-size:17px}.brand small{display:block;color:#94a3b8;font-size:12px;margin-top:2px}
+.logo{width:36px;height:36px;border-radius:8px;background:#334155;border:1px solid #64748b;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:18px;flex:none}
+.tabs{display:flex;flex-direction:column;gap:4px;margin:0}
+.tab{display:block;width:100%;text-align:left;padding:11px 14px;border:0;border-radius:8px;background:transparent;color:#e2e8f0;font-weight:bold;cursor:pointer}.tab:hover{background:#273244}
+.tab.on{background:#fff;color:#1e293b;box-shadow:inset 4px 0 0 #3b82f6}
+.main{margin-left:220px;padding:18px 28px 28px}
+.crumb{color:#64748b;font-size:14px;margin:4px 0 14px}.crumb span{margin:0 10px}.crumb b{color:#1e293b}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:22px 24px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.card h1{font-size:24px;color:#1e293b;margin:0 0 12px}.card h2{color:#1e293b}
+select,input,textarea{border:1px solid #cbd5e1;border-radius:6px;padding:6px 8px;background:#fff}input[type=checkbox]{padding:0}
+button{border:1px solid #cbd5e1;border-radius:6px;background:#fff;padding:6px 12px;cursor:pointer}button:hover{background:#f8fafc}
+.primary,button.primary{background:#3b6fd4;border-color:#3b6fd4;color:#fff}.primary:hover{background:#2f5db8}
+.bar label{color:#334155;font-weight:600;font-size:14px}
+th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tbody tr:nth-child(even){background:#f8fafc}
+.wrap{border:1px solid #e2e8f0;border-radius:8px}
+.filters{background:#f8fafc;border-color:#e2e8f0;border-radius:8px}
+.ops{border-color:#cbd5e1;border-radius:8px}.ops legend{color:#1e293b}
+@media (max-width:1279px){.side{position:static;width:auto;padding:10px 12px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}.brand{border:0;margin:0;padding:0}.tabs{flex-direction:row;flex-wrap:wrap}.tab{width:auto;padding:7px 12px}.tab.on{box-shadow:inset 0 -3px 0 #3b82f6}.main{margin-left:0;padding:10px 10px 20px}.card{padding:14px 12px}}
 </style></head><body>
-<h1>履歷篩選系統（本機）</h1>
-<div class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">進階搜尋</button><button class="tab" data-p="p8">評分條件設定</button></div>
+<aside class="side"><div class="brand"><span class="logo">履</span><span><b>履歷篩選系統</b><small>本機・招募專員使用</small></span></div>
+<nav class="tabs"><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p2">履歷覆核</button><button class="tab" data-p="p3">非履歷郵件</button><button class="tab" data-p="p4">判定結果</button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p6">重複與修正</button><button class="tab" data-p="p7">進階搜尋</button><button class="tab" data-p="p8">評分條件設定</button></nav></aside>
+<main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
+<div class="card">
 <div id="p1" class="page">
 <fieldset class="ops"><legend>匯入資料</legend>
 <div id="status" class="msg"></div>
@@ -269,8 +292,7 @@ table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:
 <div class="bar"><label>職缺 <select id="job"><option value="">全部</option></select></label>
 <label>狀態 <select id="flt"><option value="">全部</option><option value="todo">尚未決定</option><option value="od">逾期未回覆</option><option value="進面試">進面試</option><option value="備取">備取</option><option value="不適合">不適合</option></select></label>
 <a href="/manager-list" target="_blank">開啟給主管的面試名單</a><span class="msg" id="msg"></span></div>
-<table class="fx"><colgroup><col style="width:11%"><col style="width:17%"><col style="width:8%"><col style="width:9.5%"><col style="width:7%"><col style="width:10.5%"><col style="width:13%"><col style="width:10.5%"><col style="width:6%"><col style="width:7.5%"></colgroup><thead><tr><th>職缺</th><th>姓名／聯絡</th><th>管道</th><th>首次投遞</th><th>提醒</th><th>決定</th><th>理由（必填）</th><th>備註</th><th>已回覆</th><th></th></tr></thead><tbody id="rows"></tbody></table>
-<div id="draft"></div>
+<div class="wrap" id="rvwrap" style="max-height:440px"><table class="fx"><colgroup><col style="width:11%"><col style="width:17%"><col style="width:8%"><col style="width:9.5%"><col style="width:7%"><col style="width:10.5%"><col style="width:13%"><col style="width:10.5%"><col style="width:6%"><col style="width:7.5%"></colgroup><thead><tr><th>職缺</th><th>姓名／聯絡</th><th>管道</th><th>首次投遞</th><th>提醒</th><th>決定</th><th>理由（必填）</th><th>備註</th><th>已回覆</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <h2>婉拒信草稿清單（已標「不適合」的人）</h2>
 <p class="msg">系統不會寄出任何信件。請逐封確認內容後，複製到您的信箱自行寄出；寄出後可在上表勾「已回覆」。草稿不含內部判斷理由。</p>
 <div class="bar"><button id="rdreload">重新整理清單</button><button id="rdcopyall">複製全部草稿</button><span class="msg" id="rdmsg"></span></div>
@@ -290,6 +312,7 @@ table.fx{table-layout:fixed;width:100%}.fx thead th{white-space:nowrap;overflow:
 <div id="p6" class="page" hidden></div>
 <div id="p7" class="page" hidden></div>
 <div id="p8" class="page" hidden></div>
+</div></main>
 <script>
 window.matchResume=(d,f)=>{if(f.ch&&!d.channels.includes(f.ch))return false;
 const yr=parseFloat(f.yr);if(yr>0){const ok=d.fulltimeMonths>=yr*12||(f.yu&&d.fulltimeUnknown>0&&d.fulltimeMonths<yr*12);if(!ok)return false}
@@ -319,10 +342,13 @@ const dec=el('select',{},...['','進面試','備取','不適合'].map(v=>new Opt
 const rs=el('input',{className:'reason',value:d.reason,placeholder:'一句理由'});const nt=el('input',{value:d.note,placeholder:'備註'});const rp=el('input',{type:'checkbox',checked:!!d.repliedAt,title:d.repliedAt||''});
 const tip=[...d.warnings].join('\\n');const stip=d.securityFlags.join('\\n');
 const save=el('button',{textContent:'儲存',onclick:async()=>{const r=await fetch('/api/review',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-By':'recruit-ui'},body:JSON.stringify({key:d.key,decision:dec.value||null,reason:rs.value,note:nt.value,replied:rp.checked})});const j=await r.json();if(j.ok){say('已儲存：'+d.name,true);await load();loadDrafts()}else say(j.error,false)}});
-const letter=d.decision==='不適合'?el('button',{textContent:'婉拒信草稿',onclick:async()=>{const j=await (await fetch('/api/rejection-draft?key='+encodeURIComponent(d.key))).json();$('#draft').replaceChildren(j.ok?el('div',{className:'draft',textContent:'收件人：'+j.to+'\\n主旨：'+j.subject+'\\n\\n'+j.body}):el('div',{className:'err',textContent:j.error}))}}):'';
-tb.append(el('tr',{},el('td',{textContent:d.jobCode+' '+d.jobTitle}),el('td',{},d.name,el('br'),el('small',{textContent:d.phone+' '+d.email})),el('td',{textContent:d.channels.join('、')+(d.submissions>1?'（'+d.submissions+'次投遞）':'')}),el('td',{textContent:d.firstReceivedAt.slice(0,16).replace('T',' ')}),
+const letter=d.decision==='不適合'?el('button',{textContent:'婉拒信草稿',title:'在這一列下方顯示草稿；再按一次收起',onclick:async()=>{const nx=row.nextElementSibling;if(nx&&nx.classList.contains('draftrow')){nx.remove();letter.textContent='婉拒信草稿';return}
+const j=await (await fetch('/api/rejection-draft?key='+encodeURIComponent(d.key))).json();const txt=j.ok?'收件人：'+j.to+'\\n主旨：'+j.subject+'\\n\\n'+j.body:'';
+const cp=el('button',{textContent:'複製這封',onclick:async()=>{const ok=await copyText(txt);say(ok?'已複製：'+d.name+'（請到信箱貼上並自行寄出）':'無法自動複製，請手動選取文字複製',ok)}});
+row.after(el('tr',{className:'draftrow'},el('td',{colSpan:10},j.ok?el('div',{},el('div',{className:'bar'},el('b',{textContent:'婉拒信草稿｜'+d.name+'（系統不會寄信，請確認後自行寄出）'}),cp),el('div',{className:'draft',textContent:txt})):el('div',{className:'err',textContent:j.error}))));letter.textContent='收起草稿'}}):'';
+const row=el('tr',{},el('td',{textContent:d.jobCode+' '+d.jobTitle}),el('td',{},d.name,el('br'),el('small',{textContent:d.phone+' '+d.email})),el('td',{textContent:d.channels.join('、')+(d.submissions>1?'（'+d.submissions+'次投遞）':'')}),el('td',{textContent:d.firstReceivedAt.slice(0,16).replace('T',' ')}),
 el('td',{},d.overdue?el('span',{className:'od',textContent:'逾期 '+d.daysElapsed+' 天 '}):'',tip?el('span',{className:'warn',textContent:'⚠',title:tip}):'',stip?el('span',{className:'sec',textContent:' 🛡夾帶指令',title:stip}):''),
-el('td',{},dec),el('td',{},rs),el('td',{},nt),el('td',{},rp),el('td',{},save,letter)))}}
+el('td',{},dec),el('td',{},rs),el('td',{},nt),el('td',{},rp),el('td',{},save,letter));tb.append(row)}}
 $('#job').onchange=render;$('#flt').onchange=render;load();
 let rdData=[];const draftText=(x)=>'收件人：'+x.to+'\\n主旨：'+x.subject+'\\n\\n'+x.body;
 async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch{return false}}
@@ -385,7 +411,7 @@ async function runAct(action,batch){busy(true);$('#log').className='log';$('#log
 try{const r=await fetch('/api/run',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({action:action,batch:batch})});logIt(await r.json())}catch(e){logIt({ok:false,message:String(e)})}
 busy(false);await status();await load();await loadResumes();await loadMails()}
 $('#doImport').onclick=()=>{const p=$('#pick');p.value='';p.webkitdirectory=$('#mode').value==='dir';p.click()};
-function showPage(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));history.replaceState(null,'','#'+id);if(window.pageHooks&&window.pageHooks[id])window.pageHooks[id]()}
+function showPage(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.textContent;history.replaceState(null,'','#'+id);if(window.pageHooks&&window.pageHooks[id])window.pageHooks[id]()}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
 showPage(/^#p[1-9]$/.test(location.hash)?location.hash.slice(1):'p1');
 $('#pick').onchange=async()=>{const fs=[...$('#pick').files].filter(f=>f.name.toLowerCase().endsWith('.eml'));

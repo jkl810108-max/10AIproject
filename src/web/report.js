@@ -13,7 +13,7 @@
   const metric = el('select', { id: 'rpm', onchange: load }, new Option('符合率（符合封數 ÷ 履歷封數）', 'pass_rate'), new Option('符合＋待確認率', 'pass_pending_rate'), new Option('符合封數', 'pass_count'));
   const sample = el('input', { id: 'rps', type: 'number', min: 0, max: 1000, value: 5, style: 'width:60px', onchange: load });
   const od = el('input', { id: 'rpo', type: 'number', min: 0, max: 60, value: 3, style: 'width:60px', onchange: load });
-  const dl = el('a', { id: 'rpdl', textContent: '下載給主管的 HTML（只有彙總數字，沒有姓名）', download: '招募週報_主管版.html', target: '_blank' });
+  const dl = el('a', { id: 'rpdl', textContent: '下載給主管的 HTML（只有彙總數字，沒有姓名）', download: '招募週報.html', target: '_blank' });
   page.append(el('h1', { textContent: '每週招募週報' }),
     el('div', { className: 'bar' }, el('label', {}, '管道品質指標 ', metric), el('label', {}, '樣本少於 ', sample, ' 封不參與「最好」'), el('label', {}, '逾期天數 ', od), dl), body);
 

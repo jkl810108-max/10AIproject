@@ -198,8 +198,8 @@ export function renderManagerHtml(r: Report): string {
   return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>招募週報 ${r.weekStart}～${r.weekEnd}</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;max-width:920px;margin:24px auto;padding:0 16px;color:#222}h1{font-size:22px}h2{font-size:17px;margin-top:26px;border-bottom:2px solid #2f5d8a;padding-bottom:4px}
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
-<h1>招募週報（主管版）</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}　製表日：${r.asOf}</p>
-<div class="note">本版只含彙總數字，不含任何應徵者姓名、聯絡資料，也不含任何受保護的個人屬性（系統依規定不保存）。標示「暫定」的定義尚待招募專員與用人主管確認。</div>
+<h1>招募週報</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}　製表日：${r.asOf}</p>
+<div class="note">本週報只含彙總數字，不含任何應徵者姓名、聯絡資料，也不含任何受保護的個人屬性（系統依規定不保存）。標示「暫定」的定義尚待招募專員與用人主管確認。</div>
 <h2>重點摘要</h2><ol>${r.email.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>
 <h2>一、收信量與人數</h2><table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
 ${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}</table>
@@ -214,5 +214,5 @@ ${r.jobs.map((j) => td(`${j.code} ${j.title}`, j.people, j.pass, j.pending, j.fa
 }
 
 export function renderMailDraft(r: Report): string {
-  return `【草稿｜請招募專員確認後自行寄出，系統不會自動寄送】\n收件人：（用人主管）\n主旨：招募週報 ${md(r.weekStart)}–${md(r.weekEnd)}\n\n${r.email.map((l, i) => `${i + 1}. ${l}`).join('\n')}\n\n詳細數據見附件「招募週報（主管版）」。\n`;
+  return `【草稿｜請招募專員確認後自行寄出，系統不會自動寄送】\n收件人：（用人主管）\n主旨：招募週報 ${md(r.weekStart)}–${md(r.weekEnd)}\n\n${r.email.map((l, i) => `${i + 1}. ${l}`).join('\n')}\n\n詳細數據見附件「招募週報」。\n`;
 }
