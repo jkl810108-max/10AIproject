@@ -40,9 +40,14 @@
       ['應徵者（人）', o.people, `同一人算 1 人；少計 ${o.mergedExtra} 封重複投遞`], ['非履歷信件', o.nonResume, '不計入候選人，列在下方'], ['同事轉寄還原', o.forwarded, '投遞時間已還原為原投遞時間'],
       ['逾期未處理（本週收件）', o.overdueWeek, '本週收件、超過 ' + r.overdueDays + ' 天未處理'], ['逾期積件（上週以前收件）', o.overdueBacklog, '截至統計截止日仍未處理（上週以前收件）']]));
 
-    body.append(el('h2', { textContent: '二、各管道（收信封數照實計算，不去重）' }), table(['管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '主要職缺', '備註'], [12, 10, 7, 8, 7, 24, 18, 14],
-      r.channels.map((c) => [c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? c.pass + ' 封' : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate),
-        c.jobs.slice(0, 2).map(([j, n]) => j + '×' + n).join('、'), (r.bestChannel && r.bestChannel.name === c.name ? '★ 品質最好　' : '') + (c.small ? '樣本少（<' + r.minSample + ' 封）' : '')])));
+    // 管道品質依職缺類型（全職／兼職）分開比較：條件不同的職缺不放在一起排名
+    body.append(el('h2', { textContent: '二、各管道（收信封數照實計算，不去重；依職缺類型分開比較）' }));
+    for (const g of r.channelGroups || []) {
+      body.append(el('h3', { textContent: g.type + '職缺（' + g.jobs.join('、') + '）' }), el('p', { className: 'msg', textContent: g.note }),
+        table(['管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '主要職缺', '備註'], [12, 10, 7, 8, 7, 24, 18, 14],
+          g.channels.map((c) => [c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? c.pass + ' 封' : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate),
+            c.jobs.slice(0, 2).map(([j, n]) => j + '×' + n).join('、'), (g.best && g.best.name === c.name ? '★ 同類型中品質最好　' : '') + (c.small ? '樣本少（<' + r.minSample + ' 封）' : '')])));
+    }
 
     body.append(el('h2', { textContent: '三、各職缺（人數去重；跨職缺推薦另列，不計入該職缺符合人數）' }), table(['職缺', '應徵', '符合（可約）', '待確認', '未達', '推薦自其他職缺', '進面試', '備取', '不適合', '逾期未處理'], [25.5, 6, 11, 7.5, 6, 13, 7.5, 6, 7.5, 10],
       r.jobs.map((j) => [(r.scarcest && r.scarcest.code === j.code ? '⚠ 最缺人　' : '') + j.code + ' ' + j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.unsuitable, j.overdue])));

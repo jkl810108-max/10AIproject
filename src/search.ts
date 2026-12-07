@@ -66,7 +66,7 @@ export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number
     if (p.channel && !pr.channels.includes(p.channel)) continue;
     const yrs = Number(p.minYears);
     if (yrs > 0 && !(pr.months >= yrs * 12 || (p.includeUnknown && pr.unknown > 0 && pr.months < yrs * 12))) continue;
-    const res: CondResult[] = conds.length ? matchResume(pr.view, conds, scopes) : [];
+    const res: CondResult[] = conds.length ? matchResume(pr.view, conds, scopes).map(asSearch) : [];
     const matchedCount = res.filter((r) => r.matched).length;
     const passes = !conds.length || (mode === 'all' ? matchedCount === conds.length : matchedCount > 0);
     if (!passes && !p.showAll) continue;
@@ -87,6 +87,15 @@ export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number
  * 英文以完整單字比對、全形半形與大小寫視為相同、可用「|」或「或」表示任一），另外也比對姓名。
  * 回傳命中者的所有候選人鍵，讓前端依鍵篩選。
  */
+/**
+ * 搜尋不計分、不淘汰：只出現在否定句裡的詞（「不會 SQL」）也列出來，但在欄位名稱註明是否定句，讓專員自己判斷。
+ * （判定則不同：否定句不算具備，見 judge.ts。）
+ */
+function asSearch(r: CondResult): CondResult {
+  const neg = r.negated.map((h) => ({ ...h, field: `${h.field}（否定句：寫不會／沒有）` }));
+  return { ...r, hits: [...r.hits, ...neg], matched: r.matched || neg.length > 0 };
+}
+
 export function quickSearch(db: DatabaseSync, q: string): { keys: string[] } {
   const text = (q ?? '').trim().slice(0, 200);
   if (!text) return { keys: [] };
@@ -95,7 +104,7 @@ export function quickSearch(db: DatabaseSync, q: string): { keys: string[] } {
   const keys: string[] = [];
   for (const pr of loadPeople(db)) {
     const byName = norm(pr.name).includes(nq);
-    const byText = conds.length > 0 && matchResume(pr.view, conds, DEFAULT_SEARCH_SCOPES).every((r) => r.matched);
+    const byText = conds.length > 0 && matchResume(pr.view, conds, DEFAULT_SEARCH_SCOPES).map(asSearch).every((r) => r.matched);
     if (byName || byText) keys.push(...pr.keys);
   }
   return { keys };
@@ -130,7 +139,7 @@ export function comparePeople(db: DatabaseSync, keys: string[], conditions = '')
       experiences: v.experiences.map((e) => `${e.company}／${e.title}（${e.start ?? '?'}，${e.employmentType}${e.months ? `，${monthsText(e.months)}` : ''}）`).join('\n') || (v.freeText ? '敘述文字（見履歷）' : '未提供'),
       skills: v.skills || '未提供', certs: v.certs || '未提供', languages: v.languages || '未提供', driverLicense: v.driverLicense || '未提供', residence: v.residence || '未提供',
       availableDate: v.availableDate || '未提供', desiredSalary: v.desiredSalary || '未提供',
-      hits: conds.length ? matchResume(v, conds, DEFAULT_SEARCH_SCOPES).map((r) => ({ alts: r.alts, matched: r.matched })) : [],
+      hits: conds.length ? matchResume(v, conds, DEFAULT_SEARCH_SCOPES).map(asSearch).map((r) => ({ alts: r.alts, matched: r.matched })) : [],
     });
   }
   const differs = Object.fromEntries(COMPARE_ROWS.map(([f]) => [f, new Set(cols.map((c) => String(c[f]))).size > 1]));

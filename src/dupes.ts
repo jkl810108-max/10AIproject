@@ -301,6 +301,8 @@ export interface FixInput { sha: string; field: string; value: string; reason?: 
 
 /** 儲存一個欄位的人工修正；value 留空 = 還原系統值。 */
 export function saveCorrection(db: DatabaseSync, i: FixInput, now: Date = new Date()): Result {
+  if (!i || typeof i.sha !== 'string' || !i.sha || typeof i.field !== 'string') return { ok: false, error: '缺少要修正的履歷或欄位' };
+  if (i.value !== undefined && i.value !== null && typeof i.value !== 'string') return { ok: false, error: '修正值格式不正確' };
   const isExp = /^exp:\d+:type$/.test(i.field);
   if (!SIMPLE.has(i.field) && !isExp) return { ok: false, error: '這個欄位不能修正' };
   const sub = db.prepare('SELECT s.*, s.id sid FROM submissions s JOIN emails e ON e.file = s.file WHERE e.sha256 = ?').get(i.sha) as Row | undefined;

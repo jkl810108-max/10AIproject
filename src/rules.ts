@@ -16,6 +16,8 @@ export interface MustRule {
   minYears?: number;
   minWeeklyHours?: number;
   minSessionHours?: number;
+  /** schedule：營業日（0＝週一 … 6＝週日）。只計算營業日的時數；只能在非營業日排班＝未達。不設＝每天都算（暫定）。 */
+  businessDays?: number[];
   /** manual：一律「待確認」，需電話詢問；hintGroups 命中時只在依據裡引用，不改變狀態。 */
   question?: string;
   hintGroups?: string[][];

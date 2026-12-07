@@ -1,7 +1,7 @@
 {
   "version": 1,
   "provisional": true,
-  "note": "依待確認清單 A1–A3、B4–B6、C8、D12 的已確認回覆整理，並參考 resume-hub 的做法。必要條件決定符合／待確認／未達；加分條件每條 1 分，只用來排序（分數高者先，同分依投遞時間先到先排）。履歷沒寫＝待確認，寫了但不符＝未達。學歷與科系不是條件。每組 groups 的意思：每一組至少命中一個詞，全部組都命中才算。J04 出差依 A1 一律『待確認，需電話』。J05 排班【暫定，2026-12-02 依需求改】改用 C 打工平台篩選題答案自動判定（type: schedule）：可排班時段每週合計 ≥ 24 小時且每次 ≥ 4 小時＝符合，寫了但不足＝未達，沒有回答或看不懂＝待確認；要改回 A1 的一律待確認，把 schedule 改回 manual 即可。比對時會套用 config/synonyms.json 的同義詞表（暫定）。",
+  "note": "依readme.md 第二篇第三章 A1–A3、B4–B6、C8、D12 的已確認回覆整理，並參考 resume-hub 的做法。必要條件決定符合／待確認／未達；加分條件每條 1 分，只用來排序（分數高者先，同分依投遞時間先到先排）。履歷沒寫＝待確認，寫了但不符＝未達。學歷與科系不是條件。每組 groups 的意思：每一組至少命中一個詞，全部組都命中才算。J04 出差依 A1 一律『待確認，需電話』。J05 排班【暫定，2026-12-02 依需求改】改用 C 打工平台篩選題答案自動判定（type: schedule）：可排班時段每週合計 ≥ 24 小時且每次 ≥ 4 小時＝符合，寫了但不足＝未達，沒有回答或看不懂＝待確認；要改回 A1 的一律待確認，把 schedule 改回 manual 即可。J05 的 businessDays【暫定，2026-12-07 依人資模擬測試 HR-03 與訪談逐字稿「公司週六日未營業、僅能週六日排班者為未達」】可排班的日子全都不是營業日（只能週六日）＝未達；平日與週末都有者照原算法計算、只在引用中提醒（週末時數是否扣除待人資確認）；J07 Excel【暫定，2026-12-07 依人資模擬測試 HR-09 與職缺說明「熟悉 Excel 函數與樞紐分析」】改為 Excel＋（函數或樞紐分析）兩組，只寫 Excel＝待確認；若週末開始營業，在「評分條件設定」勾選週六日即可。比對時會套用 config/synonyms.json 的同義詞表（暫定）。",
   "recommend": {
     "note": "【暫定】跨職缺推薦分兩層，都另列、不計入該職缺的符合人數：建議推薦＝必要條件全符合；可能適合＝沒有未達、有待確認，且至少 minPassMust 條必要條件已符合（避免只因『需電話確認』的條件就把所有人列入）。",
     "possible": { "enabled": true, "minPassMust": 1 }
@@ -58,7 +58,7 @@
     },
     "J05": {
       "must": [
-        { "id": "schedule", "label": "每週可排班 24 小時以上、每次 4 小時起", "type": "schedule", "minWeeklyHours": 24, "minSessionHours": 4, "question": "每週可排班是否達 24 小時、每次是否 4 小時起", "showSchedule": true }
+        { "id": "schedule", "label": "每週可排班 24 小時以上、每次 4 小時起", "type": "schedule", "minWeeklyHours": 24, "minSessionHours": 4, "businessDays": [0, 1, 2, 3, 4], "question": "每週可排班是否達 24 小時、每次是否 4 小時起", "showSchedule": true }
       ],
       "bonus": [
         { "id": "cs-exp", "label": "客服或電話服務經驗", "type": "keyword", "groups": [["客服", "電話"]] },
@@ -80,7 +80,7 @@
     "J07": {
       "must": [
         { "id": "admin-years", "label": "1 年以上行政或總務經驗", "type": "years", "groups": [["行政", "總務", "庶務", "採購", "文件收發"]], "exclude": [], "minYears": 1 },
-        { "id": "excel", "label": "熟悉 Excel", "type": "keyword", "groups": [["Excel"]] }
+        { "id": "excel", "label": "熟悉 Excel 函數與樞紐分析", "type": "keyword", "groups": [["Excel"], ["函數", "樞紐", "樞紐分析", "VLOOKUP", "XLOOKUP", "Pivot"]] }
       ],
       "bonus": [
         { "id": "procurement", "label": "採購或活動籌辦經驗", "type": "keyword", "groups": [["採購", "活動", "尾牙", "籌辦"]] },

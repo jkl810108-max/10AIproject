@@ -9,6 +9,7 @@ import { HUMAN_DDL, backfillPersonKeys } from './dupes.ts';
 import { SEARCH_DDL } from './search.ts';
 import { MANUAL_RESUME_DDL } from './manual-resume.ts';
 import { loadRules } from './rules.ts';
+import { reconcileReviews } from './review.ts';
 
 // evaluations 為已移除的舊評分表，仍列在此以便清掉舊資料庫裡殘留的表
 const MACHINE_TABLES = ['candidate_links', 'evaluations', 'experiences', 'submissions', 'candidates', 'notices', 'emails'];
@@ -34,8 +35,16 @@ export function openDb(path: string): DatabaseSync {
     reason TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     replied_at TEXT,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    shas TEXT -- 存檔當時這位候選人的信件內容 sha256（JSON 陣列），候選人鍵改變時靠它對回正確的人
   )`);
+  // 舊資料庫的覆核表沒有 shas：補欄位，並以目前鍵對應的候選人補上指紋（只新增欄位，不改原有內容）
+  if (!(db.prepare("SELECT name FROM pragma_table_info('manual_review')").all() as Array<{ name: string }>).some((c) => c.name === 'shas')) {
+    db.exec('ALTER TABLE manual_review ADD COLUMN shas TEXT');
+    const hasData = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('submissions','emails')").all() as unknown[]).length === 2;
+    if (hasData) db.exec(`UPDATE manual_review SET shas = (SELECT json_group_array(sha) FROM (SELECT DISTINCT e.sha256 sha FROM submissions s JOIN emails e ON e.file = s.file WHERE s.candidate_key = manual_review.candidate_key ORDER BY 1))
+      WHERE EXISTS (SELECT 1 FROM submissions s WHERE s.candidate_key = manual_review.candidate_key)`);
+  }
   // 只增不改的歷史紀錄：每次覆核異動都留一筆，專員的決定與理由不會因覆寫而遺失。
   db.exec(`CREATE TABLE IF NOT EXISTS review_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,6 +57,8 @@ export function openDb(path: string): DatabaseSync {
     sha256 TEXT PRIMARY KEY,
     trashed_at TEXT NOT NULL
   )`);
+  // 全新的資料庫（還沒匯入過）：先建立空的機器表，各分頁顯示「尚無資料」而不是錯誤
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'candidates'").get()) rebuildMachineTables(db);
   db.exec(EVALUATIONS_DDL);
   db.exec(LINKS_DDL);
   // 舊資料庫的候選人表沒有 person_key：補欄位並用舊算法填一次（重新匯入後由去重重算）
@@ -146,6 +157,7 @@ export function writeAll(db: DatabaseSync, results: IngestResult[], entries: Sub
       const hit = candidates.find((c) => c.members.some((m) => m.email && m.email === r.notice?.senderEmail.toLowerCase()));
       insNotice.run(r.file, r.notice.type, r.notice.summary + (hit ? `（對應已收履歷：${hit.primary.sub.name}／${hit.jobCode}，投遞 ${hit.lastReceivedAt.slice(0, 16).replace('T', ' ')}）` : ''), r.notice.senderName, r.notice.senderEmail, hit?.key ?? null);
     }
+    reconcileReviews(db); // 候選人鍵可能改變：把覆核紀錄以信件指紋對回正確的人（同一個交易）
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

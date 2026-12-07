@@ -9,6 +9,7 @@ import { REPORT_CONFIG } from './settings.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
 import { pendingSuggestionCount, personGroupsOf } from './dupes.ts';
 import type { ChannelMetric } from './settings.ts';
+import { loadRules } from './rules.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -28,7 +29,14 @@ export interface JobStat {
   interview: number; backup: number; unsuitable: number; overdue: number;
   passNames: string[]; recommendedList: Array<{ name: string; from: string }>; passByChannel: Record<string, number>;
   byChannel: Array<[string, number]>; pendingReasons: Array<[string, number]>;
+  /** 待確認主因裡「依人資規定一律電話確認」的條件（例如 J04 出差）；有這種條件時符合人數偏低不代表缺人。 */
+  policyPending: string[];
 }
+/**
+ * 管道品質依「職缺類型」（全職／兼職）分組比較：不同類型的職缺判定條件差很多（兼職只有排班一條），直接混在一起排名會誤導。
+ * 一組內至少要有 2 個樣本足夠的管道才比較；不足就寫「資料不足」，不硬選。
+ */
+export interface ChannelGroup { type: string; jobs: string[]; channels: ChannelStat[]; best: ChannelStat | null; note: string }
 /** week：本週收件；backlog：上週以前收件、截至統計截止日仍未處理的積件。 */
 export interface OverdueItem { name: string; jobCode: string; status: string; received: string; days: number; week: 'week' | 'backlog' }
 export interface NoticeItem { type: string; summary: string; sender: string; date: string }
@@ -40,7 +48,7 @@ export interface Report {
   generatedAt: string;
   metric: ChannelMetric; metricLabel: string; minSample: number; overdueDays: number;
   overview: { mails: number; resumes: number; nonResume: number; people: number; candidates: number; mergedExtra: number; forwarded: number; dupPending: number; overdueWeek: number; overdueBacklog: number };
-  channels: ChannelStat[]; bestChannel: ChannelStat | null; jobs: JobStat[]; scarcest: JobStat | null;
+  channels: ChannelStat[]; channelGroups: ChannelGroup[]; jobs: JobStat[]; scarcest: JobStat | null;
   overdue: OverdueItem[]; notices: NoticeItem[]; provisional: string[];
   email: string[];
 }
@@ -67,44 +75,63 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   const cands = all('SELECT * FROM candidates').filter((c) => weekKeys.has(c.candidate_key as string));
   const evals = new Map(all("SELECT candidate_key, status, detail FROM evaluations WHERE kind = 'applied'").map((e) => [e.candidate_key as string, e]));
   // 週報的「推薦自其他職缺」只算「建議推薦」（必要條件全符合）；「可能適合」只在判定結果分頁另列
-  const recs = all("SELECT candidate_key, job_code FROM evaluations WHERE kind = 'recommended' AND status = 'pass'").filter((r) => weekKeys.has(r.candidate_key as string));
+  // 推薦以「人」為單位：同一人上週投 A、本週投 B，推薦可能來自上週那份履歷（判定頁每人每職缺只列一筆）。
+  // 只要這個人本週有投遞，他的推薦就列入本週；本週完全沒投遞的人不列，避免把期間外的事件算進來。
+  const personOf = personGroupsOf(db);
+  const pk = (k: string): string => personOf.get(k) ?? k;
+  const weekPersons = new Set([...weekKeys].map(pk));
+  const recs = all("SELECT candidate_key, job_code FROM evaluations WHERE kind = 'recommended' AND status = 'pass'").filter((r) => weekPersons.has(pk(r.candidate_key as string)));
   const manual = new Map(all('SELECT * FROM manual_review').map((m) => [m.candidate_key as string, m]));
-  const candByKey = new Map(cands.map((c) => [c.candidate_key as string, c]));
+  const candByKey = new Map(all('SELECT * FROM candidates').map((c) => [c.candidate_key as string, c]));
+  const rules = loadRules();
 
   // 非履歷信件（以信件日期歸屬本週）
-  const emails = all('SELECT file, kind, mail_date FROM emails').filter((e) => inWeek(e.mail_date as string));
+  const emails = all('SELECT file, kind, mail_date, subject, from_addr FROM emails').filter((e) => inWeek(e.mail_date as string));
   const nonResume = emails.filter((e) => e.kind !== 'resume');
   const notices = all('SELECT n.*, e.mail_date FROM notices n JOIN emails e ON e.file = n.file')
     .filter((n) => inWeek(n.mail_date as string))
     .map((n): NoticeItem => ({ type: n.type as string, summary: n.summary as string, sender: n.sender_name as string, date: (n.mail_date as string).slice(0, 16).replace('T', ' ') }));
+  // 無法判斷的信（壞檔、看不出是什麼的信）也要列出，專員只看週報才不會漏處理
+  for (const e of emails.filter((x) => x.kind === 'unknown')) notices.push({ type: 'unknown', summary: `無法判斷，請到「無法判斷郵件」查看：${(e.subject as string) || '（無主旨）'}`, sender: (e.from_addr as string) ?? '', date: ((e.mail_date as string) ?? '').slice(0, 16).replace('T', ' ') });
 
   // 人數：同一人（電話或 Email 相同）算 1 位，跨職缺也合併
   // 人的分組由匯入時的去重算好（含人工判定同一人／不是同一人），與履歷資料表一致
-  const personOf = personGroupsOf(db);
-  const people = new Set(cands.map((c) => personOf.get(c.candidate_key as string) ?? (c.candidate_key as string))).size;
+  const people = new Set(cands.map((c) => pk(c.candidate_key as string))).size;
 
   const status = (key: string): string | null => (evals.get(key)?.status as string) ?? null;
 
   // 各管道：每封照實算（不去重）
-  const ch = new Map<string, ChannelStat & { jobMap: Map<string, number> }>();
-  for (const s of subs) {
-    const name = s.channel as string;
-    const d = ch.get(name) ?? { name, mails: 0, resumes: 0, pass: 0, pending: 0, fail: 0, unscored: 0, passRate: null, passPendingRate: null, small: false, jobs: [], jobMap: new Map() };
-    d.mails++; d.resumes++;
-    const st = status(s.candidate_key as string);
-    if (st === 'pass') d.pass++; else if (st === 'pending') d.pending++; else if (st === 'fail') d.fail++; else d.unscored++;
-    d.jobMap.set(s.job_code as string, (d.jobMap.get(s.job_code as string) ?? 0) + 1);
-    ch.set(name, d);
-  }
-  const channels: ChannelStat[] = [...ch.values()].map(({ jobMap, ...d }) => ({
-    ...d, passRate: d.resumes ? d.pass / d.resumes : null, passPendingRate: d.resumes ? (d.pass + d.pending) / d.resumes : null,
-    small: d.resumes < minSample, jobs: [...jobMap.entries()].sort((a, b) => b[1] - a[1]),
-  })).sort((a, b) => b.mails - a.mails);
+  const channelStats = (list: Row[]): ChannelStat[] => {
+    const ch = new Map<string, ChannelStat & { jobMap: Map<string, number> }>();
+    for (const s of list) {
+      const name = s.channel as string;
+      const d = ch.get(name) ?? { name, mails: 0, resumes: 0, pass: 0, pending: 0, fail: 0, unscored: 0, passRate: null, passPendingRate: null, small: false, jobs: [], jobMap: new Map() };
+      d.mails++; d.resumes++;
+      const st = status(s.candidate_key as string);
+      if (st === 'pass') d.pass++; else if (st === 'pending') d.pending++; else if (st === 'fail') d.fail++; else d.unscored++;
+      d.jobMap.set(s.job_code as string, (d.jobMap.get(s.job_code as string) ?? 0) + 1);
+      ch.set(name, d);
+    }
+    return [...ch.values()].map(({ jobMap, ...d }) => ({
+      ...d, passRate: d.resumes ? d.pass / d.resumes : null, passPendingRate: d.resumes ? (d.pass + d.pending) / d.resumes : null,
+      small: d.resumes < minSample, jobs: [...jobMap.entries()].sort((a, b) => b[1] - a[1]),
+    })).sort((a, b) => b.mails - a.mails);
+  };
+  const channels = channelStats(subs);
   const key = (d: ChannelStat): [number, number] =>
     metric === 'pass_count' ? [d.pass, d.passRate ?? 0] : metric === 'pass_pending_rate' ? [d.passPendingRate ?? 0, d.pass] : [d.passRate ?? 0, d.pass];
-  const ranked = channels.filter((d) => d.resumes).sort((a, b) => key(b)[0] - key(a)[0] || key(b)[1] - key(a)[1]);
-  const eligible = ranked.filter((d) => !d.small);
-  const bestChannel = (eligible.length ? eligible : ranked)[0] ?? null;
+  const typeOf = (code: string): string => JOBS.find((j) => j.code === code)?.type || '未對應職缺';
+  const channelGroups: ChannelGroup[] = [...new Set(subs.map((s) => typeOf(s.job_code as string)))].sort((a, b) => (a === '全職' ? -1 : b === '全職' ? 1 : a.localeCompare(b))).map((type) => {
+    const list = subs.filter((s) => typeOf(s.job_code as string) === type);
+    const cs = channelStats(list);
+    const eligible = cs.filter((d) => !d.small).sort((a, b) => key(b)[0] - key(a)[0] || key(b)[1] - key(a)[1]);
+    const jobs = [...new Set(list.map((s) => s.job_code as string))].sort();
+    const best = type !== '未對應職缺' && eligible.length >= 2 ? eligible[0] : null;
+    const note = type === '未對應職缺' ? '未對應職缺的投遞不參與比較'
+      : best ? `${eligible.length} 個管道履歷達 ${minSample} 封以上，在同類型職缺內比較`
+      : `資料不足：履歷達 ${minSample} 封以上的管道只有 ${eligible.length} 個（至少要 2 個才比較），不排名`;
+    return { type, jobs, channels: cs, best, note };
+  });
 
   // 逾期：超過 N 天、未標決定、未勾已回覆（暫定）。不只本週收件——上週以前收件、截至統計截止日仍未處理的積件也要列出
   const overdue: OverdueItem[] = [];
@@ -138,6 +165,7 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
       interview: dec('進面試'), backup: dec('備取'), unsuitable: dec('不適合'), overdue: overdue.filter((x) => x.jobCode === j.code).length,
       passNames: st('pass').map((c) => c.name as string), recommendedList: recList, passByChannel: Object.fromEntries(passChs),
       byChannel: [...chs.entries()].sort((a, b) => b[1] - a[1]), pendingReasons: [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2),
+      policyPending: [...reasons.keys()].filter((l) => (rules.jobs[j.code]?.must ?? []).some((m) => m.type === 'manual' && m.label === l)),
     };
   });
   const scarcest = [...jobs].sort((a, b) => a.pass - b.pass || a.pending - b.pending || b.people - a.people)[0] ?? null;
@@ -149,10 +177,10 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
       mergedExtra: subs.length - cands.length, dupPending: pendingSuggestionCount(db), forwarded: subs.filter((s) => String(s.forwarded_by ?? '').startsWith('同事轉寄')).length,
       overdueWeek: overdue.filter((x) => x.week === 'week').length, overdueBacklog: overdue.filter((x) => x.week === 'backlog').length,
     },
-    channels, bestChannel, jobs, scarcest, overdue, notices,
+    channels, channelGroups, jobs, scarcest, overdue, notices,
     provisional: [
-      `管道品質：${METRIC_LABEL[metric]}；履歷少於 ${minSample} 封的管道不參與「最好」的比較（暫定，待 H27）`,
-      '最缺人職缺：符合人數最少者，同數再比待確認人數（職缺說明沒有名額，暫定，待 H26）',
+      `管道品質：${METRIC_LABEL[metric]}；依職缺類型（全職／兼職）分組比較，不跨類型排名；履歷少於 ${minSample} 封的管道不參與，同組不足 2 個管道時寫「資料不足」（暫定，待 H27）`,
+      '最缺人職缺：符合人數最少者，同數再比待確認人數；各職缺名額尚未設定，只是推估，不代表名額缺口（暫定，待 H26）',
       `逾期：超過 ${overdueDays} 個日曆天、未標決定且未勾已回覆；含上週以前收件的積件（暫定，待 G24、G25：日曆天或工作天、沒有寄件紀錄時如何確認已回覆、已決定但未回覆是否仍算逾期）`,
       `統計期間：統計截止日 ${asOf} 的前 7 天（${weekStart}～${weekEnd}）；製表日 ${generatedAt}；預設截止日＝設定的基準日（暫定，可在週報頁改）`,
     ],
@@ -165,18 +193,21 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
 /** 給主管的信：3–5 行，每行有數據；只引用該職缺自己的管道數據。 */
 export function mailLines(r: Report): string[] {
   const o = r.overview;
-  const b = r.bestChannel;
   const s = r.scarcest;
   const lines = [`上週（${md(r.weekStart)}–${md(r.weekEnd)}）招募信箱共收到 ${o.mails} 封信，其中履歷 ${o.resumes} 封、應徵者 ${o.people} 人（重複投遞已合併計算，少計 ${o.mergedExtra} 封${o.dupPending ? `；另有 ${o.dupPending} 組疑似重複待確認，確認後人數可能再減少` : ""}），非履歷信件 ${o.nonResume} 封不列入統計。`];
-  if (b) {
-    const mv = r.metric === 'pass_count' ? `符合 ${b.pass} 封` : r.metric === 'pass_pending_rate' ? `符合＋待確認率 ${pct(b.passPendingRate)}` : `符合率 ${pct(b.passRate)}`;
-    const main = b.jobs[0];
-    const focus = main && main[1] * 2 > b.resumes ? `，主要來自 ${main[0]} ${JOBS.find((j) => j.code === main[0])?.title ?? ''}（${main[1]} 封）` : '';
-    lines.push(`品質最好的管道是 ${b.name}：履歷 ${b.resumes} 封、符合 ${b.pass} 封（${mv}）${focus}。`);
+  const groups = r.channelGroups.filter((g) => g.type !== '未對應職缺');
+  if (groups.length) {
+    const part = groups.map((g) => {
+      const b = g.best;
+      if (!b) return `${g.type}職缺資料不足、不排名（履歷達 ${r.minSample} 封的管道不足 2 個）`;
+      const mv = r.metric === 'pass_count' ? `符合 ${b.pass} 封` : r.metric === 'pass_pending_rate' ? `符合＋待確認率 ${pct(b.passPendingRate)}` : `符合率 ${pct(b.passRate)}`;
+      return `${g.type}職缺是 ${b.name}（履歷 ${b.resumes} 封、符合 ${b.pass} 封，${mv}）`;
+    });
+    lines.push(`品質最好的管道（依職缺類型分開比較）：${part.join('；')}。`);
   }
   if (s) {
     const why = s.pendingReasons.map(([l, n]) => `${l} ${n} 人`).join('、');
-    lines.push(`最缺人的職缺是 ${s.title}：應徵 ${s.people} 人，符合 ${s.pass} 人、待確認 ${s.pending} 人${why ? `（待確認主因：${why}）` : ''}。`);
+    lines.push(`最缺人的職缺（以符合人數推估，名額未設定）是 ${s.title}：應徵 ${s.people} 人，符合 ${s.pass} 人、待確認 ${s.pending} 人${why ? `（待確認主因：${why}）` : ''}${s.policyPending.length ? `；其中「${s.policyPending.join('、')}」依人資規定一律電話確認，符合人數偏低不代表應徵者不足` : ''}。`);
   }
   lines.push(`截至 ${md(r.asOf)} 有 ${r.overdue.length} 筆履歷收到超過 ${r.overdueDays} 天尚未處理${o.overdueBacklog ? `（其中 ${o.overdueBacklog} 筆是上週以前收件的積件）` : ''}。`);
   if (s) {
@@ -185,7 +216,7 @@ export function mailLines(r: Report): string[] {
       : `下週建議：${s.title} 本週符合僅 ${s.pass} 人，建議加開刊登或調整管道`;
     const top = Object.entries(s.passByChannel).sort((a, b2) => b2[1] - a[1])[0];
     if (top) tip += `；該職缺符合者多來自 ${top[0]}（${top[1]} 人），可優先加碼`;
-    else if (s.byChannel[0]) tip += `；該職缺應徵者多來自 ${s.byChannel[0][0]}（${s.byChannel[0][1]} 人）但尚無人符合，建議檢視刊登條件或試其他管道`;
+    else if (s.byChannel[0] && !s.policyPending.length) tip += `；該職缺應徵者多來自 ${s.byChannel[0][0]}（${s.byChannel[0][1]} 人）但尚無人符合，建議檢視刊登條件或試其他管道`;
     lines.push(`${tip}。`);
   }
   return lines.slice(0, 5);
@@ -205,8 +236,8 @@ table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #c
 <h2>重點摘要</h2><ol>${r.email.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>
 <h2>一、收信量與人數</h2><table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
 ${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}${td('逾期未處理（本週收件）', r.overview.overdueWeek, `本週收件、超過 ${r.overdueDays} 天未處理`)}${td('逾期積件（上週以前收件）', r.overview.overdueBacklog, `截至 ${r.asOf} 仍未處理`)}</table>
-<h2>二、各管道（收信封數照實計算）</h2><table>${th('管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '備註')}
-${r.channels.map((c) => td(c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? `${c.pass} 封` : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate), c.small ? `樣本少（<${r.minSample} 封）` : '')).join('')}</table>
+<h2>二、各管道（收信封數照實計算；依職缺類型分開比較）</h2>${r.channelGroups.map((g) => `<p><b>${esc(g.type)}職缺（${esc(g.jobs.join('、'))}）</b>：${esc(g.note)}</p><table>${th('管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '備註')}
+${g.channels.map((c) => td(c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? `${c.pass} 封` : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate), (g.best?.name === c.name ? '★ 同類型中品質最好　' : '') + (c.small ? `樣本少（<${r.minSample} 封）` : ''))).join('')}</table>`).join('')}
 <h2>三、各職缺</h2><table>${th('職缺', '應徵人數', '符合（可約）', '待確認', '未達', '推薦自其他職缺（另列）', '進面試', '備取', '逾期未處理')}
 ${r.jobs.map((j) => td(`${j.code} ${j.title}`, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.overdue)).join('')}</table>
 <h2>四、時效</h2><p>截至 ${r.asOf}，收到超過 ${r.overdueDays} 天尚未處理：<b>${r.overdue.length}</b> 筆（本週收件 ${r.overview.overdueWeek} 筆、上週以前收件的積件 ${r.overview.overdueBacklog} 筆）。</p>

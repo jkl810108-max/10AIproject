@@ -57,7 +57,9 @@ function cleanMust(x: Record<string, unknown>): MustRule {
   const m: MustRule = { id: str(x.id, 40), label: str(x.label), type };
   if (type === 'years') { m.groups = groupsOf(x.groups); m.exclude = words(x.exclude); m.minYears = num(x.minYears); }
   if (type === 'keyword' || type === 'license') m.groups = groupsOf(x.groups);
-  if (type === 'schedule') { m.minWeeklyHours = num(x.minWeeklyHours); m.minSessionHours = num(x.minSessionHours); m.question = str(x.question) || undefined; m.showSchedule = true; }
+  if (type === 'schedule') { m.minWeeklyHours = num(x.minWeeklyHours); m.minSessionHours = num(x.minSessionHours); m.question = str(x.question) || undefined; m.showSchedule = true;
+    const bd = Array.isArray(x.businessDays) ? [...new Set((x.businessDays as unknown[]).filter((d): d is number => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6))].sort() : [];
+    if (bd.length && bd.length < 7) m.businessDays = bd; }
   if (type === 'manual') { m.question = str(x.question); const h = groupsOf(x.hintGroups); if (h.length) m.hintGroups = h; }
   return m;
 }
@@ -246,7 +248,7 @@ export function rankChanges(db: DatabaseSync, a: JudgeOutput, b: JudgeOutput): s
 /** 列出改了哪些條件（給紀錄與畫面看）。 */
 export function diffRules(a: RulesFile, b: RulesFile): string[] {
   const out: string[] = [];
-  const sig = (r: MustRule | BonusRule): string => JSON.stringify({ ...r, id: undefined, label: undefined });
+  const sig = (r: MustRule | BonusRule): string => canon({ ...r, id: undefined, label: undefined }); // 不管欄位順序
   for (const code of Object.keys(b.jobs)) {
     if (!a.jobs[code]) continue; // 新職缺在 diffSettings 另外列
     const ca = !!a.jobs[code]?.closed, cb = !!b.jobs[code]?.closed;

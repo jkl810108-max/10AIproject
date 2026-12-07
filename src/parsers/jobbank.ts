@@ -1,6 +1,6 @@
 // A 人力銀行、B 人力銀行：通知信內含整份履歷（HTML 表格）。兩家版面與欄位名稱不同。
 import type { Experience, Submission } from '../types.ts';
-import { htmlToLines, isoTaipei, toRecords } from '../lib/text.ts';
+import { dropForwardHeader, htmlToLines, isoTaipei, toRecords } from '../lib/text.ts';
 import { addSensitive, blankSubmission, kv, makeExperience, splitCompanyTitle } from './common.ts';
 import type { ExpInput } from './common.ts';
 
@@ -10,7 +10,7 @@ function flush(list: Experience[], d: ExpInput | null): void {
 
 export function parseA(html: string): Submission {
   const s = blankSubmission('A人力銀行');
-  const recs = toRecords(htmlToLines(html));
+  const recs = toRecords(dropForwardHeader(htmlToLines(html, true))); // 轉寄前言不可黏到履歷列
   let section = '';
   let cur: ExpInput | null = null;
   for (const raw of recs) {
@@ -21,7 +21,8 @@ export function parseA(html: string): Submission {
       section = rec.replace(/[■\s|]/g, '');
       continue;
     }
-    const head = /^(\S+)　(\d+)歲　(男|女)/.exec(rec);
+    // 姓名列可能不在記錄開頭（前面黏了其他沒有「|」的行），逐行找
+    const head = /(?:^|\n)\s*(\S+)　(\d+)歲　(男|女)/.exec(rec);
     if (head) {
       s.name = head[1];
       addSensitive(s, '性別', '年齡');
@@ -51,7 +52,8 @@ export function parseA(html: string): Submission {
     if (section === '工作經歷' && cur) {
       if (label === '產業類別') { cur.industry = value; continue; }
       if (label === '工作性質') { cur.declaredType = value; continue; }
-      if (label === '工作內容') { cur.duties = value; continue; }
+      // 「工作技能」可能在「工作內容」之前或之後：兩者都保留，不可互相覆蓋
+      if (label === '工作內容') { cur.duties = cur.duties ? `${value}\n${cur.duties}` : value; continue; }
       if (label === '工作技能') { cur.duties += `${cur.duties ? '\n' : ''}[技能] ${value}`; continue; }
       if (label === '職務類別' || label === '公司規模') continue;
     }
@@ -63,6 +65,7 @@ export function parseA(html: string): Submission {
       case 'E-mail': s.email = value; break;
       case '聯絡電話': s.phone = value; break;
       case '居住地': s.residence = value; break;
+      case '持有駕照': s.driverLicense = value; break;
       case '就業狀態': s.employmentStatus = value; break;
       case '基本資料': addSensitive(s, '出生年次'); break;
       case '希望待遇': s.desiredSalary = value; break;
@@ -83,7 +86,7 @@ export function parseA(html: string): Submission {
 
 export function parseB(html: string): Submission {
   const s = blankSubmission('B人力銀行');
-  const recs = toRecords(htmlToLines(html));
+  const recs = toRecords(dropForwardHeader(htmlToLines(html, true))); // 轉寄前言不可黏到履歷列
   let section = '';
   let cur: ExpInput | null = null;
   for (const raw of recs) {
@@ -94,7 +97,7 @@ export function parseB(html: string): Submission {
       section = rec.replace(/[■\s　|]/g, '');
       continue;
     }
-    const head = /^(\S+)　代碼\s*\d+/.exec(rec);
+    const head = /(?:^|\n)\s*(\S+)　代碼\s*\d+/.exec(rec);
     if (head) { s.name = head[1]; continue; }
     const t = /應徵時間：(\d{4})\/(\d{2})\/(\d{2})/.exec(rec);
     if (t) {
@@ -127,7 +130,8 @@ export function parseB(html: string): Submission {
     if (section === '工作經驗' && cur) {
       if (label === '工作性質') { cur.declaredType = value; continue; }
       if (label === '產業規模') { cur.industry = value.replace(/\s*[（(].*$/, ''); continue; }
-      if (label === '工作內容') { cur.duties = value; continue; }
+      if (label === '工作內容') { cur.duties = cur.duties ? `${value}\n${cur.duties}` : value; continue; }
+      if (label === '工作技能') { cur.duties += `${cur.duties ? '\n' : ''}[技能] ${value}`; continue; }
     }
     switch (label) {
       case '身高體重': addSensitive(s, '身高體重'); break;

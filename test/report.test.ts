@@ -95,12 +95,19 @@ describe('管道（收信量照實算，不去重）', () => {
     const b = r.channels.find((c) => c.name === 'B人力銀行')!;
     assert.deepEqual([b.pass, b.fail, b.passRate], [0, 2, 0]);
   });
-  it('樣本少於門檻的管道不參與「最好」；全部都少時才退而求其次', () => {
-    assert.equal(report({ minSample: 5 }).bestChannel?.name, 'A人力銀行');
+  const full = (o = {}) => report(o).channelGroups.find((g) => g.type === '全職')!;
+  it('管道依職缺類型分組比較；同組樣本足夠的管道不足 2 個 → 資料不足、不排名（不再退而求其次硬選）', () => {
     assert.equal(r.channels.find((c) => c.name === 'B人力銀行')!.small, true);
-    assert.equal(report({ minSample: 100 }).bestChannel?.name, 'A人力銀行', '全部樣本都少 → 仍選出符合率最高者');
+    assert.equal(full({ minSample: 5 }).best, null, '只有 A 達 5 封 → 無從比較');
+    assert.match(full({ minSample: 5 }).note, /資料不足/);
+    assert.equal(full({ minSample: 100 }).best, null);
+    assert.equal(full({ minSample: 1 }).best?.name, 'A人力銀行', '門檻 1 封時 A、B、自薦都可比較，A 符合率最高');
+    assert.match(mailLines(report({ minSample: 5 })).join('\n'), /全職職缺資料不足/);
   });
-  it('指標可切換：符合封數', () => assert.equal(report({ metric: 'pass_count' }).bestChannel?.name, 'A人力銀行'));
+  it('指標可切換：符合封數', () => assert.equal(full({ metric: 'pass_count', minSample: 1 }).best?.name, 'A人力銀行'));
+  it('不同類型的職缺不放在同一組：兼職職缺的投遞不會和全職管道一起排名', () => {
+    for (const g of report({ minSample: 1 }).channelGroups) assert.ok(g.jobs.every((j) => (g.type === '兼職') === (j === 'J05')), g.type + g.jobs.join());
+  });
 });
 
 describe('各職缺與最缺人', () => {

@@ -119,6 +119,7 @@ export function dedupe(results: IngestResult[], dec: Decisions = { same: [], dif
       const warnings = [...new Set(list.flatMap((e) => e.sub.warnings))];
       if (overlaps(primary.sub.experiences.filter((e) => e.employmentType === '正職'))) warnings.push('正職經歷期間有重疊，重疊的月份只算一次（規則 Q10 待確認）');
       if (ft.unknownCount) warnings.push(`有 ${ft.unknownCount} 段經歷月數不明（僅年份），未計入年資加總`);
+      if (ft.invalidCount) warnings.push(`有 ${ft.invalidCount} 段經歷日期異常（起始晚於基準日或結束早於起始），可能誤植，未計入年資，請確認`);
       if (ft.tentativeCount) warnings.push(`有 ${ft.tentativeCount} 段經歷未註明工作性質，年資已照期間計入，但標示「正職待確認」`);
       const claimed = primary.sub.claimedYears;
       candidates.push({

@@ -93,17 +93,70 @@ export function snippet(text: string, kws: string[], width = 28): string {
   return `${s0 > 0 ? '…' : ''}${html.replace(/\n/g, ' ／ ')}${e0 < text.length ? '…' : ''}`;
 }
 
-export interface CondResult { alts: string[]; hits: Array<{ kw: string[]; field: string; snippet: string }>; matched: boolean }
+// ---------------------------------------------------------------- 否定句
+// 「不會 SQL」「沒用過 Docker」「JavaScript 不熟」「無法配合出差」：詞出現了，但意思是沒有。這種命中不能當成正面證據。
+// 只看同一個子句（以，。；！？換行切開）：關鍵字前面有否定詞、且否定詞之後沒有再出現正面詞（熟悉、擅長、會使用…）→ 否定；
+// 關鍵字後面緊接著「不熟／不會／沒用過」或「：無」→ 否定。「、」不切子句（「不會 Java、Python」兩個都是否定），
+// 但「不會 SQL、熟悉 MySQL」的 MySQL 前面有正面詞「熟悉」，所以是正面。
+const NEG_BEFORE = /不會|不太會|不熟悉?|不擅長|不懂|不具備|沒有?(?:用過|使用過?|碰過|接觸過?|學過)|未(?:曾)?(?:使用|接觸|學過)|尚未(?:使用|接觸|學)|無法|不能|沒辦法|不方便|不便|不接受|不願意?|無(?=[^，。；\n]{0,8}經驗)|沒有(?=[^，。；\n]{0,8}經驗)|not familiar|no experience|never used|do(?:n't| not) know|cannot|can't/g;
+const POS_CUE = /熟悉|熟練|擅長|精通|會使用|能使用|使用|具備|會|能|可以|有(?:[^，。；\n]{0,4})經驗|familiar|proficient|experienced|skilled/g;
+const NEG_AFTER = /^\s*(?:[:：]\s*(?:無|沒有|不會)(?![a-z0-9])|(?:不熟|不會|沒用過|沒有用過|未使用|尚未接觸|較不熟|不太熟))/;
+const CLAUSE = /[，,。；;！!？?\n]/;
+
+/** text（已 norm）裡 [at, at+len) 這次出現是不是否定句裡的。 */
+function negatedAt(nt: string, at: number, len: number): boolean {
+  let st = at;
+  while (st > 0 && !CLAUSE.test(nt[st - 1])) st--;
+  let en = at + len;
+  while (en < nt.length && !CLAUSE.test(nt[en])) en++;
+  const before = nt.slice(st, at);
+  let lastNeg = -1;
+  // 在整個子句上找否定詞（「無 Docker 經驗」的「無」要看到後面的「經驗」才算），只採用出現在關鍵字前面的
+  for (const m of nt.slice(st, en).matchAll(NEG_BEFORE)) if ((m.index as number) < before.length) lastNeg = Math.min((m.index as number) + m[0].length, before.length);
+  if (lastNeg >= 0) {
+    // 否定詞本身含「會」「能」等字，先把否定詞抹掉再找正面詞
+    const rest = before.slice(lastNeg);
+    if (!rest.replace(NEG_BEFORE, '　').match(POS_CUE)) return true;
+  }
+  return NEG_AFTER.test(nt.slice(at + len, en));
+}
+
+/** 詞有沒有「正面地」出現（至少一次不在否定句裡）。 */
+export function hasPositive(text: string, kw: string): boolean {
+  const nt = norm(text);
+  for (const m of nt.matchAll(new RegExp(pattern(kw).source, 'g'))) if (!negatedAt(nt, m.index as number, m[0].length)) return true;
+  return false;
+}
+/** 詞是不是只出現在否定句裡（出現過、但每次都是否定）。 */
+export function onlyNegated(text: string, kw: string): boolean {
+  const nt = norm(text);
+  const ms = [...nt.matchAll(new RegExp(pattern(kw).source, 'g'))];
+  return ms.length > 0 && ms.every((m) => negatedAt(nt, m.index as number, m[0].length));
+}
+
+export type Hit = { kw: string[]; field: string; snippet: string };
+/**
+ * hits：正面命中；negated：只出現在否定句裡的命中（不算命中，另列供引用）。matched 只看正面命中。
+ * conflict：同一個條件同時有正面與否定的描述（例如「不會 SQL」又寫「熟悉 MySQL」）→ 判定應列為待確認。
+ */
+export interface CondResult { alts: string[]; hits: Hit[]; negated: Hit[]; matched: boolean; conflict: boolean }
 
 export function matchResume(v: MatchView, conditions: string[][], scopes: string[]): CondResult[] {
   const texts = fieldTexts(v, scopes);
   return conditions.map((alts) => {
-    const hits: CondResult['hits'] = [];
+    const hits: Hit[] = [];
+    const negated: Hit[] = [];
     for (const [, label, text] of texts) {
       const nt = norm(text);
       const found = alts.filter((a) => pattern(a).test(nt));
-      if (found.length) hits.push({ kw: found, field: label, snippet: snippet(text, found) });
+      if (!found.length) continue;
+      const pos = found.filter((a) => hasPositive(text, a));
+      const neg = found.filter((a) => onlyNegated(text, a));
+      // 同一欄位裡同一個詞若正反都有（「不會 SQL…會 SQL」），正面命中照算，另把否定的句子列出
+      const negAny = found.filter((a) => { const n = norm(text); return [...n.matchAll(new RegExp(pattern(a).source, 'g'))].some((m) => negatedAt(n, m.index as number, m[0].length)); });
+      if (pos.length) hits.push({ kw: pos, field: label, snippet: snippet(text, pos) });
+      if (neg.length || negAny.some((a) => !neg.includes(a))) negated.push({ kw: negAny, field: label, snippet: snippet(text, negAny) });
     }
-    return { alts, hits, matched: hits.length > 0 };
+    return { alts, hits, negated, matched: hits.length > 0, conflict: hits.length > 0 && negated.length > 0 };
   });
 }

@@ -25,8 +25,66 @@ export interface CandidateRow {
 }
 export interface PreviousReview { jobCode: string; jobTitle: string; decision: string | null; reason: string; note: string; updatedAt: string }
 
-/** 候選人鍵「職缺:識別碼(#後綴)」的識別碼部分（電話／Email／檔名）。 */
-const identOf = (key: string): string => key.slice(key.indexOf(':') + 1).replace(/#[0-9a-f]{8}$/, '');
+/** 候選人鍵「職缺:識別碼(#後綴)(~停放後綴)」的識別碼部分（電話／Email／檔名）。只用於沒有信件指紋的舊紀錄。 */
+const identOf = (key: string): string => key.slice(key.indexOf(':') + 1).replace(/~[0-9a-f]{8}$/, '').replace(/#[0-9a-f]{8}$/, '');
+const shasOf = (v: unknown): string[] | null => (typeof v === 'string' && v ? (JSON.parse(v) as string[]) : null);
+const meets = (a: string[] | null, b: Set<string> | undefined): boolean => !!a && !!b && a.some((x) => b.has(x));
+
+/** 每位候選人目前包含的信件內容 sha256（覆核紀錄靠它確認「是哪一個人」，不靠電話、姓名這些可能重複的欄位）。 */
+export function candidateShas(db: DatabaseSync): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const r of db.prepare('SELECT s.candidate_key k, e.sha256 sha FROM submissions s JOIN emails e ON e.file = s.file').all() as Row[]) {
+    const k = r.k as string;
+    out.set(k, (out.get(k) ?? new Set()).add(r.sha as string));
+  }
+  return out;
+}
+
+/**
+ * 匯入後把覆核紀錄對回正確的候選人（與機器表重建在同一個交易內）。候選人鍵由「職缺＋電話／Email」組成，會因
+ * 補上電話、改派職缺、共用電話的另一人離開而改變；覆核紀錄另存當時的信件指紋（shas），以指紋為準：
+ * 1. 鍵還在、指紋對得上 → 不動（指紋更新為目前的信件）。舊紀錄沒有指紋 → 以目前的候選人補上。
+ * 2. 鍵還在、但指紋對不上（鍵被另一個人接手，例如共用電話的兩人之一改派職缺後，另一人的鍵少了後綴）→ 移到停放鍵
+ *    「原鍵~指紋前 8 碼」，不讓接手的人看到。
+ * 3. 鍵不在了（或已停放）→ 同職缺有指紋相符、且自己還沒有覆核紀錄的候選人（例如補上電話後鍵改變）→ 搬到新鍵；
+ *    否則留著（不同職缺的指紋相符者會在履歷覆核列為「僅供查閱」）。
+ * 每次搬動都記入 review_log。紀錄內容（決定、理由、備註、已回覆）不改。
+ */
+export function reconcileReviews(db: DatabaseSync, now: Date = new Date()): void {
+  const stamp = dateToIsoTaipei(now);
+  const shas = candidateShas(db);
+  const jobOf = new Map((db.prepare('SELECT candidate_key k, job_code j FROM candidates').all() as Row[]).map((r) => [r.k as string, r.j as string]));
+  const rows = db.prepare('SELECT * FROM manual_review').all() as Row[];
+  const setShas = db.prepare('UPDATE manual_review SET shas = ? WHERE candidate_key = ?');
+  const rename = db.prepare('UPDATE manual_review SET candidate_key = ? WHERE candidate_key = ?');
+  const log = db.prepare('INSERT INTO review_log (candidate_key, decision, reason, note, replied_at, logged_at) VALUES (?,?,?,?,?,?)');
+  const owned = new Set<string>();
+  const loose: Row[] = [];
+  for (const r of rows) {
+    const k = r.candidate_key as string;
+    const mine = shasOf(r.shas);
+    const live = shas.get(k);
+    if (live && (!mine || meets(mine, live))) { owned.add(k); setShas.run(JSON.stringify([...live].sort()), k); continue; }
+    if (live) { // 鍵被別人接手：先停放
+      const parked = `${k}~${(mine as string[])[0].slice(0, 8)}`;
+      rename.run(parked, k);
+      log.run(parked, r.decision as string | null, (r.reason as string) ?? '', `識別資料變更：${k} 已屬於另一位候選人，原紀錄改存於 ${parked}`, r.replied_at as string | null, stamp);
+      r.candidate_key = parked;
+    }
+    if (mine) loose.push(r);
+  }
+  for (const r of loose) {
+    const k = r.candidate_key as string;
+    const job = k.slice(0, k.indexOf(':'));
+    const mine = shasOf(r.shas);
+    const target = [...shas.keys()].find((c) => jobOf.get(c) === job && !owned.has(c) && meets(mine, shas.get(c)));
+    if (!target) continue;
+    rename.run(target, k);
+    setShas.run(JSON.stringify([...(shas.get(target) as Set<string>)].sort()), target);
+    log.run(target, r.decision as string | null, (r.reason as string) ?? '', `識別資料變更：由 ${k} 帶入（同一份履歷，候選人鍵改變）`, r.replied_at as string | null, stamp);
+    owned.add(target);
+  }
+}
 
 export function listCandidates(db: DatabaseSync): CandidateRow[] {
   const rows = db.prepare(`
@@ -35,16 +93,29 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
     LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key
     ORDER BY c.job_code, c.first_received_at`).all() as Row[];
   // 改派職缺：候選人鍵含職缺代碼，職缺對應改變後鍵就變了，原職缺的覆核紀錄對不上任何候選人。
-  // 依識別碼（電話／Email）找回這些紀錄，掛在同一人的新候選人上供查閱；新職缺不沿用原決定，仍是待覆核。
+  // 以信件指紋（同一份履歷）找回這些紀錄，掛在同一人的新候選人上供查閱；新職缺不沿用原決定，仍是待覆核。
+  // 不用電話或 Email 比對：共用電話的兩個人會互相看到對方的紀錄。
   const live = new Set(rows.map((r) => r.candidate_key as string));
-  const orphans = new Map<string, PreviousReview[]>();
-  for (const m of db.prepare("SELECT * FROM manual_review WHERE decision IS NOT NULL OR reason != '' OR note != ''").all() as Row[]) {
+  const shas = candidateShas(db);
+  // 沒有指紋的舊紀錄才退回用識別碼，而且只在這個識別碼只對應到一個人時才採用
+  const identOwners = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const per = (r.person_key as string) || (r.candidate_key as string);
+    for (const id of [r.phone, r.email, identOf(r.candidate_key as string)].map((x) => String(x ?? '').toLowerCase()).filter(Boolean)) identOwners.set(id, (identOwners.get(id) ?? new Set()).add(per));
+  }
+  const orphans: Array<{ shas: string[] | null; ident: string; p: PreviousReview }> = [];
+  for (const m of db.prepare("SELECT * FROM manual_review WHERE decision IS NOT NULL OR reason != '' OR note != '' OR replied_at IS NOT NULL").all() as Row[]) {
     const k = m.candidate_key as string;
     if (live.has(k) || !k.includes(':')) continue;
     const job = k.slice(0, k.indexOf(':'));
-    const id = identOf(k);
-    orphans.set(id, [...(orphans.get(id) ?? []), { jobCode: job, jobTitle: jobTitle(job), decision: (m.decision as string) ?? null, reason: (m.reason as string) ?? '', note: (m.note as string) ?? '', updatedAt: (m.updated_at as string) ?? '' }]);
+    orphans.push({ shas: shasOf(m.shas), ident: identOf(k).toLowerCase(), p: { jobCode: job, jobTitle: jobTitle(job), decision: (m.decision as string) ?? null, reason: (m.reason as string) ?? '', note: (m.note as string) ?? '', updatedAt: (m.updated_at as string) ?? '' } });
   }
+  const previousOf = (r: Row): PreviousReview[] => orphans.filter((o) => {
+    if (o.p.jobCode === r.job_code) return false;
+    if (o.shas && [...shas.values()].some((s) => meets(o.shas, s))) return meets(o.shas, shas.get(r.candidate_key as string));
+    // 指紋對不到任何人（舊紀錄、或信件內容改過）→ 退回識別碼，且只在識別碼只屬於一個人時採用（共用電話不採用）
+    return o.ident === identOf(r.candidate_key as string).toLowerCase() && (identOwners.get(o.ident)?.size ?? 0) === 1;
+  }).map((o) => o.p);
   return rows.map((r) => {
     const days = dayDiff(REPORT_CONFIG.asOf, (r.first_received_at as string).slice(0, 10));
     return {
@@ -53,7 +124,7 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
       firstReceivedAt: r.first_received_at as string, daysElapsed: days, overdue: days > REPORT_CONFIG.overdue.days && !r.replied_at && !r.decision, // 已勾已回覆、或已標決定，就不算逾期
       warnings: arr(r.warnings), securityFlags: arr(r.security_flags),
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,
-      previousReviews: (orphans.get(identOf(r.candidate_key as string)) ?? []).filter((p) => p.jobCode !== r.job_code),
+      previousReviews: previousOf(r),
     };
   });
 }
@@ -73,11 +144,13 @@ export function saveReview(db: DatabaseSync, input: ReviewInput, now: Date = new
   if (decision !== null && !reason) return { ok: false, error: '請寫一句理由（勾選決定時理由必填）' };
   const stamp = dateToIsoTaipei(now);
   const replied = input.replied === undefined ? ((cur.replied_at as string) ?? null) : input.replied ? ((cur.replied_at as string) ?? stamp) : null;
+  // 同時記下這位候選人目前的信件指紋，之後候選人鍵改變（補電話、改派、共用電話）時靠它對回正確的人
+  const fp = JSON.stringify([...(candidateShas(db).get(input.key) ?? [])].sort());
   db.exec('BEGIN');
   try {
-    db.prepare(`INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at) VALUES (?,?,?,?,?,?)
-      ON CONFLICT(candidate_key) DO UPDATE SET decision=excluded.decision, reason=excluded.reason, note=excluded.note, replied_at=excluded.replied_at, updated_at=excluded.updated_at`)
-      .run(input.key, decision, reason, note, replied, stamp);
+    db.prepare(`INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at, shas) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(candidate_key) DO UPDATE SET decision=excluded.decision, reason=excluded.reason, note=excluded.note, replied_at=excluded.replied_at, updated_at=excluded.updated_at, shas=excluded.shas`)
+      .run(input.key, decision, reason, note, replied, stamp, fp);
     db.prepare('INSERT INTO review_log (candidate_key, decision, reason, note, replied_at, logged_at) VALUES (?,?,?,?,?,?)').run(input.key, decision, reason, note, replied, stamp);
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }

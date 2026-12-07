@@ -93,7 +93,16 @@
     if (kind === 'must') {
       if (r.type === 'years') return [row('至少幾年', numIn(r, 'minYears', { min: 0.5, step: 0.5 }), ' 年（只算正職；工作性質未註明的列為待確認）'), row('相關經驗的關鍵字', groupsIn(r, 'groups', 2, '例如：Java')), row('含這些字的經歷不列計', wordsIn(r, 'exclude', '例如：門市、個人保險（可留白）'))];
       if (r.type === 'keyword' || r.type === 'license') return [row('關鍵字', groupsIn(r, 'groups', 2, '每行一個條件；同義詞用 | 隔開，例如：SQL | MySQL'))];
-      if (r.type === 'schedule') return [row('時數', '每週至少 ', numIn(r, 'minWeeklyHours', { min: 1 }), ' 小時，每次至少 ', numIn(r, 'minSessionHours', { min: 1 }), ' 小時'), row('沒回答時要問的問題', textIn(r, 'question'))];
+      if (r.type === 'schedule') {
+        // 營業日：只算這幾天的時數；只能在其他日子排班者＝未達（例如公司週六日未營業）
+        const days = el('div', {}, ...'一二三四五六日'.split('').map((d, i) => el('label', { style: 'margin-right:10px' }, el('input', { type: 'checkbox', checked: !r.businessDays || r.businessDays.includes(i), onchange: (e) => {
+          const cur = r.businessDays || [0, 1, 2, 3, 4, 5, 6];
+          const next = [0, 1, 2, 3, 4, 5, 6].filter((x) => (x === i ? e.target.checked : cur.includes(x)));
+          if (next.length === 7) delete r.businessDays; else r.businessDays = next;
+          changed();
+        } }), ' 週' + d)));
+        return [row('時數', '每週至少 ', numIn(r, 'minWeeklyHours', { min: 1 }), ' 小時，每次至少 ', numIn(r, 'minSessionHours', { min: 1 }), ' 小時'), row('營業日（只算這幾天）', days), row('沒回答時要問的問題', textIn(r, 'question'))];
+      }
       if (r.type === 'manual') return [row('要問的問題', textIn(r, 'question')), row('履歷寫到這些字時引用（不改狀態）', groupsIn(r, 'hintGroups', 1, '可留白'))];
     } else {
       if (r.type === 'keyword') return [row('關鍵字', groupsIn(r, 'groups', 2, '每行一個條件；同義詞用 | 隔開'))];

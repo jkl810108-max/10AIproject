@@ -14,7 +14,11 @@ import { DEFAULT_SEARCH_SCOPES } from './lib/match.ts';
 import { JOBS } from './lib/jobs.ts';
 import { METRIC_LABEL, buildReport, renderMailDraft, renderManagerHtml } from './report.ts';
 import type { ChannelMetric } from './settings.ts';
-import { defaultCtx, getStatus, runClear, runImport, runImportInbox } from './actions.ts';
+import { REPORT_CONFIG, isDate, saveAsOf } from './settings.ts';
+import { dateToIsoTaipei } from './lib/text.ts';
+import { rescore } from './judge.ts';
+import { loadRules } from './rules.ts';
+import { defaultCtx, getStatus, listBackups, runClear, runImport, runImportInbox, runRestore } from './actions.ts';
 import { importInbox, inboxDirOf } from './pipeline.ts';
 import { candidateKeysOf, carryReview, correctionLog, listDecisions, listFixTargets, recordDecision, saveCorrection, suggestions, undoDecision } from './dupes.ts';
 import type { DecisionInput, FixInput } from './dupes.ts';
@@ -114,7 +118,27 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
 
       if (req.method === 'GET' && url.pathname === '/') return send(res, 200, PAGE, 'text/html; charset=utf-8');
-      if (req.method === 'GET' && url.pathname === '/api/system') return send(res, 200, { db: resolve(ctx.dbPath), inbox: resolve(inboxDir(ctx)), backup: resolve(dirname(ctx.dbPath)), rulesHistory: resolve(rulesHistoryDir(ctx)) });
+      if (req.method === 'GET' && url.pathname === '/api/system') return send(res, 200, { db: resolve(ctx.dbPath), inbox: resolve(inboxDir(ctx)), backup: resolve(dirname(ctx.dbPath)), rulesHistory: resolve(rulesHistoryDir(ctx)), asOf: REPORT_CONFIG.asOf, today: dateToIsoTaipei(new Date()).slice(0, 10), backups: listBackups(ctx) });
+      // 基準日（「今天」）：年資、逾期、可到職日旗標、週報預設截止日都以它計算。改了要用信件副本重新匯入（年資在匯入時計算）
+      if (req.method === 'POST' && url.pathname === '/api/as-of') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as { asOf?: unknown };
+        if (!isDate(body.asOf)) return send(res, 400, { ok: false, error: '日期格式不正確（YYYY-MM-DD）' });
+        const old = REPORT_CONFIG.asOf;
+        saveAsOf(body.asOf);
+        try {
+          if (existsSync(inboxDir(ctx)) && readdirSync(inboxDir(ctx)).length) importInbox(ctx.dbPath); else rescore(db, loadRules());
+        } catch (e) { saveAsOf(old); throw e; }
+        return send(res, 200, { ok: true, asOf: body.asOf, message: `基準日已改為 ${body.asOf}，年資、逾期與旗標已重新計算（您的覆核決定不受影響）。` });
+      }
+      // 從備份還原（需輸入 restore 確認；還原前自動再備份一次）
+      if (req.method === 'POST' && url.pathname === '/api/restore') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as { file?: unknown; confirm?: unknown };
+        if (body.confirm !== 'restore') return send(res, 400, { ok: false, message: '需輸入 restore 確認' });
+        const r = runRestore(ctx, db, String(body.file ?? ''));
+        return send(res, r.ok ? 200 : 400, r);
+      }
       if (req.method === 'GET' && url.pathname === '/api/mails') return send(res, 200, { ...listMails(db), converted: listManualResumes(db), jobs: JOBS.map((j) => ({ code: j.code, title: j.title })), channels: CHANNELS });
       if (req.method === 'POST' && url.pathname === '/api/mail-to-resume') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
@@ -216,7 +240,10 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       return send(res, 404, { error: 'not found' });
     } catch (err) {
-      return send(res, 500, { error: err instanceof Error ? err.message : '錯誤' });
+      // 不把內部錯誤（SQL 等）原文給畫面；細節只印在啟動系統的視窗裡
+      if (err instanceof SyntaxError) return send(res, 400, { error: '送出的資料格式不正確，請重新整理頁面再試' });
+      console.error(err);
+      return send(res, 500, { error: '系統發生錯誤，請重新整理頁面再試；若一直發生，請把啟動視窗裡的訊息提供給維護人員' });
     }
   });
   server.on('close', () => db.close());
@@ -343,14 +370,14 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <div id="p8" class="page" hidden></div>
 <div id="p10" class="page" hidden>
 <h1>儀表板</h1>
-<p class="msg">內容尚未規劃。</p>
+<p class="msg">內容尚未規劃。目前每週的數字請先看「週報」。</p><p><button type="button" onclick="showPage('p5')">前往週報</button></p>
 </div>
 <div id="p9" class="page" hidden>
 <h1>系統</h1>
 <p class="msg">資料存放位置與資料維護。所有資料都只存在這台電腦。</p>
 <div class="syscard"><h2>資料位置</h2><dl class="paths" id="syspaths"></dl></div>
 <div class="syscard"><h2 class="dz">刪除全部資料</h2>
-<p class="msg">刪除候選人、投遞、經歷、專員的勾選／理由／備註，以及專案內複製的信件副本（您電腦上的原始信件不受影響）。刪除前會自動備份資料庫到 data 資料夾；需輸入「del」確認。</p>
+<p class="msg">刪除候選人、投遞、經歷、專員的勾選／理由／備註、疑似重複的判定、欄位修正紀錄，以及專案內複製的信件副本（您電腦上的原始信件不受影響）。各職缺儲存的搜尋條件與評分條件設定不會刪除。刪除前會自動備份資料庫到 data 資料夾；需輸入「del」確認。</p>
 <button class="clr">刪除全部資料</button>
 <div id="syslog" class="log" style="margin-top:10px"></div></div>
 </div>
@@ -373,6 +400,7 @@ window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.clas
 <script src="/web/dupes.js"></script>
 <script src="/web/search.js"></script>
 <script src="/web/rules.js"></script>
+<script src="/web/system.js"></script>
 <script>
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};
@@ -464,7 +492,7 @@ busy(false);await status();await load();await loadResumes();await loadMails()}
 $('#doImport').onclick=()=>{const p=$('#pick');p.value='';p.webkitdirectory=$('#mode').value==='dir';p.click()};
 function showPage(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.textContent;history.replaceState(null,'','#'+id);if(window.pageHooks&&window.pageHooks[id])window.pageHooks[id]()}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
-async function loadSys(){const j=await (await fetch('/api/system')).json();$('#syspaths').replaceChildren(...[['資料庫',j.db],['信件副本',j.inbox],['刪除前備份',j.backup],['規則修改紀錄',j.rulesHistory]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v||'—'})]))}
+async function loadSys(){const j=await (await fetch('/api/system')).json();$('#syspaths').replaceChildren(...[['資料庫',j.db],['信件副本',j.inbox],['刪除前備份',j.backup],['規則修改紀錄',j.rulesHistory]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v||'—'})]));if(window.sysExtra)window.sysExtra(j)}
 window.pageHooks=window.pageHooks||{};window.pageHooks.p9=loadSys;
 showPage(/^#p([1-9]|10)$/.test(location.hash)?location.hash.slice(1):'p1');
 $('#pick').onchange=async()=>{const fs=[...$('#pick').files].filter(f=>f.name.toLowerCase().endsWith('.eml'));
@@ -475,7 +503,7 @@ try{for(const f of fs){const r=await fetch('/api/mail-upload?batch='+batch+'&nam
 catch(e){busy(false);logIt({ok:false,message:'複製失敗，未匯入：'+String(e)});return}
 busy(false);await runAct('import',batch)};
 document.querySelectorAll('.clr').forEach(b=>b.onclick=async()=>{
-const c=prompt('將刪除全部資料：候選人、投遞、經歷、專員的勾選／理由／備註，以及專案內複製的信件副本（你電腦上的原始信件不受影響）。\\n刪除前會自動備份資料庫。\\n確定請輸入：del');
+const c=prompt('將刪除全部資料：候選人、投遞、經歷、專員的勾選／理由／備註、重複判定、欄位修正紀錄，以及專案內複製的信件副本（你電腦上的原始信件不受影響；搜尋條件與評分條件設定保留）。\\n刪除前會自動備份資料庫。\\n確定請輸入：del');
 if(c!=='del'){logIt({ok:false,message:'已取消，沒有刪除任何資料。'},'#syslog');return}
 busy(true);try{const r=await fetch('/api/clear',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({confirm:c})});logIt(await r.json(),'#syslog')}catch(e){logIt({ok:false,message:String(e)},'#syslog')}
 busy(false);await status();await load();await loadResumes();await loadMails()});

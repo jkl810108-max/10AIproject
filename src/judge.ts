@@ -1,7 +1,8 @@
 // 必要條件判定：符合（必要條件都過）／待確認（需要再打電話問）／未達（必要條件有一條不符）。
 // 不淘汰：未達也保留紀錄。加分條件每條 1 分，只用來排序。受保護的個人資料與自傳不參與判定。
 import type { DatabaseSync } from 'node:sqlite';
-import { has, matchResume, norm, snippet, JUDGE_SCOPES } from './lib/match.ts';
+import { hasPositive, matchResume, norm, snippet, JUDGE_SCOPES } from './lib/match.ts';
+import type { CondResult } from './lib/match.ts';
 import type { MatchExp, MatchView } from './lib/match.ts';
 import { monthsUnion, tenure, tenureKind } from './lib/exp.ts';
 import type { TenureKind } from './lib/exp.ts';
@@ -24,6 +25,8 @@ export interface JudgeView extends MatchView {
   hasStructuredExp: boolean;
   /** 「人」的鍵（同一人投多個職缺時相同）；沒給就當作一人一個候選人。 */
   personKey?: string;
+  /** 同一候選人（同職缺重複投遞）的其他份履歷。判定以代表份為準（Q8d），這些只用來提醒「另一份有寫、未計入」的加分證據。 */
+  others?: JudgeView[];
 }
 
 export interface MustResult { id: string; label: string; status: Status; reason: string; evidence: string[] /* 已跳脫的 HTML */ }
@@ -34,6 +37,8 @@ export interface Judgement {
   relatedMonths: number | null; relatedConfirmedMonths: number | null;
   /** 全部正職年資（與履歷資料表同一個計算函式 tenure()）。 */
   allFulltimeMonths: number; allTentativeCount: number;
+  /** 提醒：重複投遞的其他份履歷有、但代表份沒有的加分證據（未計入）。 */
+  notes?: string[];
 }
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -49,7 +54,7 @@ export { monthsUnion }; // 年資計算統一放在 lib/exp.ts（履歷資料表
 const groupsMatch = (text: string, groups: string[][]): string[] | null => {
   const hits: string[] = [];
   for (const g of groups) {
-    const f = g.find((w) => has(text, w));
+    const f = g.find((w) => hasPositive(text, w)); // 否定句（「不會 Java」）不算
     if (!f) return null;
     hits.push(f);
   }
@@ -114,6 +119,7 @@ function evalYears(r: MustRule, v: JudgeView): MustResult {
   const confirmed = counted.filter((x) => x.kind === 'confirmed');
   const tentative = counted.filter((x) => x.kind === 'tentative');
   const unknown = items.filter((x) => !x.excluded.length && x.kind === 'unknownPeriod');
+  const invalid = items.filter((x) => !x.excluded.length && x.kind === 'invalidDate');
   const ev: string[] = [];
   for (const x of counted) {
     const tag = x.kind === 'confirmed' ? '計入' : '計入（正職待確認）';
@@ -122,6 +128,7 @@ function evalYears(r: MustRule, v: JudgeView): MustResult {
   for (const x of items) {
     if (x.excluded.length) ev.push(`不計入：${esc(x.label)}（含「${esc(x.excluded.join('、'))}」，依規則不列計）－${quote(x)}`);
     else if (x.kind === 'excluded') ev.push(`不計入：${esc(x.label)}（${esc(x.why)}）－${quote(x)}`);
+    else if (x.kind === 'invalidDate') ev.push(`待確認：${esc(x.label)}（${esc(x.why)}）－${quote(x)}`);
     else if (x.kind === 'unknownPeriod') ev.push(`待確認：${esc(x.label)}（${esc(x.why)}）－${quote(x)}`);
   }
   const gotC = monthsUnion(confirmed.map((x) => x.e));
@@ -132,18 +139,29 @@ function evalYears(r: MustRule, v: JudgeView): MustResult {
     const whys = [...new Set(tentative.map((x) => x.why.replace(/，正職待確認$/, '')))].join('、');
     return { ...base, status: 'pending', reason: `相關經驗 ${fmtMonths(gotAll)}，已達 ${r.minYears} 年；但其中 ${tentative.length} 段${whys}（正職待確認），需確認是否為正職${gotC ? `（明載正職的部分為 ${fmtMonths(gotC)}）` : ''}` };
   }
-  if (unknown.length) return { ...base, status: 'pending', reason: `可計算的相關經驗 ${fmtMonths(gotAll)}${tentative.length ? '（含正職待確認）' : ''}；另有 ${unknown.length} 段經歷只寫年份，月數待確認` };
+  if (unknown.length || invalid.length) return { ...base, status: 'pending', reason: `可計算的相關經驗 ${fmtMonths(gotAll)}${tentative.length ? '（含正職待確認）' : ''}；另有${[unknown.length && ` ${unknown.length} 段經歷只寫年份，月數待確認`, invalid.length && ` ${invalid.length} 段經歷日期異常（可能誤植），需確認`].filter(Boolean).join('；')}` };
   if (!v.hasStructuredExp) return { ...base, status: 'pending', reason: v.freeText ? '經歷為敘述文字，無法逐段計算，需人工確認' : '履歷沒有條列工作經歷，需詢問' };
   return { ...base, status: 'fail', reason: `相關經驗 ${fmtMonths(gotAll)}${tentative.length ? '（已含正職待確認的經歷）' : ''}，未達 ${r.minYears} 年` };
 }
 
+/** 否定句的引用（不採計）：讓專員看到系統讀到了「不會…」，而不是漏讀。 */
+const negEvidence = (c: CondResult, tag = '否定句，不採計'): string[] => c.negated.slice(0, 1).map((h) => `${tag}－${esc(h.field)}：${h.snippet}`);
+
 function evalKeyword(r: MustRule, v: JudgeView): MustResult {
   const groups = r.groups ?? [];
   const crs = matchResume(v, expandGroups(groups), JUDGE_SCOPES);
-  const missing = crs.map((c, i) => (c.matched ? '' : groups[i].join(' 或 ') + (c.alts.length > groups[i].length ? '（含同義詞）' : ''))).filter(Boolean);
-  const evidence = crs.flatMap((c, i) => c.hits.slice(0, 1).map((h) => `${esc(h.field)}：${h.snippet}${esc(synonymNote(h.kw[0], groups[i]))}`));
-  if (!missing.length) return { id: r.id, label: r.label, status: 'pass', reason: `履歷提到：${crs.map((c, i) => c.hits[0].kw[0] + synonymNote(c.hits[0].kw[0], groups[i])).join('、')}`, evidence };
-  return { id: r.id, label: r.label, status: 'pending', reason: `履歷沒有寫到：${missing.join('；')}（需詢問）`, evidence };
+  const label = (i: number, c: CondResult) => groups[i].join(' 或 ') + (c.alts.length > groups[i].length ? '（含同義詞）' : '');
+  const missing = crs.map((c, i) => (c.matched || c.negated.length ? '' : label(i, c))).filter(Boolean);
+  const denied = crs.map((c, i) => (!c.matched && c.negated.length ? `「${c.negated[0].kw.join('、')}」` : '')).filter(Boolean);
+  const conflicts = crs.map((c, i) => (c.conflict ? `寫了「${c.hits[0].kw[0]}${synonymNote(c.hits[0].kw[0], groups[i])}」，也寫了不會／沒用過「${c.negated[0].kw.join('、')}」` : '')).filter(Boolean);
+  const evidence = crs.flatMap((c, i) => [...c.hits.slice(0, 1).map((h) => `${esc(h.field)}：${h.snippet}${esc(synonymNote(h.kw[0], groups[i]))}`), ...negEvidence(c)]);
+  if (!missing.length && !denied.length && !conflicts.length) return { id: r.id, label: r.label, status: 'pass', reason: `履歷提到：${crs.map((c, i) => c.hits[0].kw[0] + synonymNote(c.hits[0].kw[0], groups[i])).join('、')}`, evidence };
+  const why = [
+    conflicts.length && `履歷描述互相矛盾：${conflicts.join('；')}，需確認`,
+    denied.length && `履歷寫明不會／沒有：${denied.join('、')}（否定句不算具備，需確認）`,
+    missing.length && `履歷沒有寫到：${missing.join('；')}（需詢問）`,
+  ].filter(Boolean);
+  return { id: r.id, label: r.label, status: 'pending', reason: why.join('；'), evidence };
 }
 
 function evalLicense(r: MustRule, v: JudgeView): MustResult {
@@ -162,6 +180,15 @@ function evalSchedule(r: MustRule, v: JudgeView, forceManual: boolean): MustResu
   if (!s) return { id: r.id, label: r.label, status: 'pending', reason: `無法從回答判斷排班時數，需詢問（回答：${ans}）`, evidence: [`${q}${esc(ans)}`] };
   const ev = [`${q}${esc(ans)}`, `系統計算：${scheduleCalc(s)}`];
   if (forceManual) return { id: r.id, label: r.label, status: 'pending', reason: `需電話確認（系統計算僅供參考：${scheduleCalc(s)}）`, evidence: ev };
+  // 營業日（暫定，逐字稿：公司週六日未營業，只能週六日排班者為未達）：只算營業日的時數
+  const bd = r.businessDays?.length ? r.businessDays : null;
+  if (bd) {
+    const usable = s.days.filter((d) => bd.includes(d));
+    const dayNames = (ds: number[]) => ds.map((d) => '週' + '一二三四五六日'[d]).join('、');
+    if (!usable.length) return { id: r.id, label: r.label, status: 'fail', reason: `可排班的日子（${dayNames(s.days)}）都不是營業日（營業日：${dayNames(bd)}）`, evidence: ev };
+    // 平日與週末都有：逐字稿只明訂「僅能週六日」為未達，週末時數要不要扣掉尚未確認 → 照原本算法，只在引用中提醒（待人資確認）
+    if (usable.length < s.days.length) ev.push(`提醒：含非營業日（${dayNames(s.days.filter((d) => !bd.includes(d)))}）；若只算營業日（${dayNames(usable)}）每週最多 ${Math.round(s.hours * usable.length * 10) / 10} 小時（週末時數是否扣除待人資確認）`);
+  }
   const wOk = s.weekly >= (r.minWeeklyHours ?? 24);
   const hOk = s.hours >= (r.minSessionHours ?? 4);
   if (wOk && hOk) return { id: r.id, label: r.label, status: 'pass', reason: scheduleCalc(s), evidence: ev };
@@ -175,11 +202,15 @@ function evalManual(r: MustRule, v: JudgeView): MustResult {
     return { ...x, reason: x.reason.startsWith('需電話') ? x.reason : `需電話確認：${r.question}。${x.reason}` };
   }
   const evidence: string[] = [];
+  let said = '';
   if (r.hintGroups?.length) {
     const crs = matchResume(v, expandGroups(r.hintGroups), JUDGE_SCOPES);
-    if (crs.every((c) => c.matched)) evidence.push(...crs.flatMap((c) => c.hits.slice(0, 1).map((h) => `履歷提到（仍需電話確認）－${esc(h.field)}：${h.snippet}`)));
+    if (crs.every((c) => c.matched)) { evidence.push(...crs.flatMap((c) => c.hits.slice(0, 1).map((h) => `履歷提到（仍需電話確認）－${esc(h.field)}：${h.snippet}`))); said = '履歷寫可以'; }
+    const neg = crs.flatMap((c) => negEvidence(c, '履歷寫明不行（否定句，仍需電話確認）'));
+    if (neg.length) { evidence.push(...neg); said = said ? '履歷正反都有寫' : '履歷寫明不行'; }
   }
-  return { id: r.id, label: r.label, status: 'pending', reason: `需電話確認：${r.question}`, evidence };
+  // 這種條件依人資規定一律電話確認（例如 J04 出差，readme.md 第二篇第三章 A1）：不論履歷怎麼寫都列待確認，理由寫明，避免誤以為系統沒讀到
+  return { id: r.id, label: r.label, status: 'pending', reason: `需電話確認：${r.question}（此條件依人資規定一律電話確認${said ? `；${said}，見下方引用` : ''}）`, evidence };
 }
 
 function evalMust(r: MustRule, v: JudgeView): MustResult {
@@ -195,7 +226,7 @@ function evalMust(r: MustRule, v: JudgeView): MustResult {
 function evalBonus(r: BonusRule, v: JudgeView): BonusHit | null {
   if (r.type === 'keyword') {
     const crs = matchResume(v, expandGroups(r.groups ?? []), JUDGE_SCOPES);
-    if (crs.length && crs.every((c) => c.matched)) return { id: r.id, label: r.label, evidence: `${esc(crs[0].hits[0].field)}：${crs[0].hits[0].snippet}${esc(synonymNote(crs[0].hits[0].kw[0], (r.groups ?? [])[0] ?? []))}` };
+    if (crs.length && crs.every((c) => c.matched && !c.conflict)) return { id: r.id, label: r.label, evidence: `${esc(crs[0].hits[0].field)}：${crs[0].hits[0].snippet}${esc(synonymNote(crs[0].hits[0].kw[0], (r.groups ?? [])[0] ?? []))}` };
   } else if (r.type === 'toeic') {
     const txt = `${v.languages} ${v.certs} ${v.selfIntro}`;
     const m = /(?:多益|toeic)\D{0,6}(\d{3})/i.exec(txt.normalize('NFKC'));
@@ -215,7 +246,14 @@ export function judge(v: JudgeView, job: string, rules: JobRules): Judgement {
   const yearsRule = rules.must.find((r) => r.type === 'years');
   const counted = yearsRule ? relatedItems(yearsRule, v).filter((x) => !x.excluded.length && (x.kind === 'confirmed' || x.kind === 'tentative')) : null;
   const all = tenure(v.experiences); // 與履歷資料表同一個計算函式
+  // 代表份沒有、但同一人另一份投遞有的加分證據：不計分（代表份規則 Q8d），但要讓專員知道
+  const notes: string[] = [];
+  for (const o of v.others ?? []) {
+    const extra = rules.bonus.filter((b) => !bonus.some((x) => x.id === b.id) && evalBonus(b, o)).map((b) => b.label);
+    if (extra.length) notes.push(`另一份投遞（${o.channels.join('、')}，${o.firstReceivedAt.slice(0, 10)}）寫了「${extra.join('、')}」，依代表份規則未計入加分`);
+  }
   return {
+    notes,
     candidateKey: v.key, jobCode: job, status, must, bonus, bonusTotal: rules.bonus.length,
     relatedMonths: counted ? monthsUnion(counted.map((x) => x.e)) : null,
     relatedConfirmedMonths: counted ? monthsUnion(counted.filter((x) => x.kind === 'confirmed').map((x) => x.e)) : null,
@@ -243,7 +281,7 @@ export function rankJob(rows: Array<{ j: Judgement; v: JudgeView }>): Ranked[] {
     const order = j.status === 'pass' ? '。排序：分數高者先，同分依投遞時間先到先排' : j.status === 'pending' ? `。待確認中排第 ${pend}（同樣依分數高者先、同分先到先排；確認後才會有正式名次）` : '';
     return {
       ...j, rank: j.status === 'pass' ? pos : null, pendingRank: j.status === 'pending' ? pend : null,
-      rankReason: `${STATUS_LABEL[j.status]}；加分 ${j.bonus.length}/${j.bonusTotal} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label).join('、')}）` : ''}；${tenureLine(j)}${order}`,
+      rankReason: `${STATUS_LABEL[j.status]}；加分 ${j.bonus.length}/${j.bonusTotal} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label).join('、')}）` : ''}${j.notes?.length ? `；提醒：${j.notes.join('；')}` : ''}；${tenureLine(j)}${order}`,
     };
   });
 }
@@ -294,15 +332,16 @@ export function loadJudgeViews(db: DatabaseSync): JudgeView[] {
   const cands = db.prepare('SELECT * FROM candidates').all() as Row[];
   const sub = db.prepare('SELECT * FROM submissions WHERE id = ?');
   const exps = db.prepare('SELECT * FROM experiences WHERE submission_id = ? ORDER BY id');
-  return cands.map((c) => {
-    const s = sub.get(c.primary_submission_id as number) as Row;
-    const xs = (exps.all(c.primary_submission_id as number) as Row[]).map((x): JudgeExp => ({
+  const othersOf = db.prepare('SELECT id, channel, received_at FROM submissions WHERE candidate_key = ? AND id != ? ORDER BY received_at');
+  const viewOf = (c: Row, sid: number, channels: string[], at: string): JudgeView => {
+    const s = sub.get(sid) as Row;
+    const xs = (exps.all(sid) as Row[]).map((x): JudgeExp => ({
       company: x.company as string, title: x.title as string, duties: (x.duties as string) ?? '', industry: (x.industry as string) ?? '',
       start: (x.start as string) ?? null, months: (x.months as number | null) ?? null, employmentType: x.employment_type as string,
       typeBasis: x.type_basis as string, precision: x.precision as string, notes: arr(x.notes),
     }));
     return {
-      key: c.candidate_key as string, jobCode: c.job_code as string, name: c.name as string, channels: arr(c.channels), firstReceivedAt: c.first_received_at as string,
+      key: c.candidate_key as string, jobCode: c.job_code as string, name: c.name as string, channels, firstReceivedAt: at,
       appliedJobs: [c.job_code as string, ...arr(c.other_jobs)], experiences: xs, hasStructuredExp: xs.length > 0, personKey: (c.person_key as string) || (c.candidate_key as string),
       skills: (s.skills as string) ?? '', certs: (s.certs as string) ?? '', languages: (s.languages as string) ?? '', education: arr(s.education),
       selfIntro: (s.self_intro as string) ?? '', screening: (s.screening_answer as string) ?? '', links: arr(s.portfolio_urls),
@@ -310,7 +349,11 @@ export function loadJudgeViews(db: DatabaseSync): JudgeView[] {
       desiredLocation: (s.desired_location as string) ?? '', driverLicense: (s.driver_license as string) ?? '', availableDate: (s.available_date as string) ?? '',
       desiredSalary: (s.desired_salary as string) ?? '',
     };
-  });
+  };
+  return cands.map((c) => ({
+    ...viewOf(c, c.primary_submission_id as number, arr(c.channels), c.first_received_at as string),
+    others: (othersOf.all(c.candidate_key as string, c.primary_submission_id as number) as Row[]).map((o) => viewOf(c, o.id as number, [o.channel as string], o.received_at as string)),
+  }));
 }
 
 /** 依目前資料與規則重算全部判定，寫入 evaluations（機器表，每次匯入重建）。 */
@@ -329,7 +372,7 @@ export function rescore(db: DatabaseSync, rules: RulesFile): JudgeOutput {
   try {
     db.exec('DELETE FROM evaluations'); // 刪除與寫入在同一個交易：失敗就整個還原，不會留下空的判定
     const tenureOf = (j: Judgement) => ({ relatedMonths: j.relatedMonths, relatedConfirmedMonths: j.relatedConfirmedMonths, allFulltimeMonths: j.allFulltimeMonths, allTentativeCount: j.allTentativeCount });
-    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.bonus.length, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, ...tenureOf(e), pendingRank: e.pendingRank, flags: flagsOf(e.candidateKey, e.jobCode) }), rules.version);
+    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.bonus.length, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, ...tenureOf(e), pendingRank: e.pendingRank, flags: flagsOf(e.candidateKey, e.jobCode), notes: e.notes ?? [] }), rules.version);
     for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.bonus.length, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, ...tenureOf(r.j), tier: r.tier, flags: flagsOf(r.candidateKey, r.jobCode) }), rules.version);
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }

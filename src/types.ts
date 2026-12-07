@@ -7,7 +7,8 @@ export interface Experience {
   start: string | null; // YYYY-MM；D 人才網僅有年份時為 YYYY
   end: string | null; // YYYY-MM；仍在職為 null
   ongoing: boolean;
-  precision: 'month' | 'year' | 'none';
+  /** invalid：有起訖月份但日期不合理（起始晚於基準日、結束早於起始），不計入年資、要人工確認。 */
+  precision: 'month' | 'year' | 'none' | 'invalid';
   declaredType: string | null; // 履歷上標示的工作性質（全職/兼職/實習）
   employmentType: EmploymentType;
   typeBasis: 'declared' | 'keyword' | 'assumed'; // 判定依據

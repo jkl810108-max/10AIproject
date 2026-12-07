@@ -23,13 +23,14 @@ const post = (body: unknown, headers: Record<string, string> = { 'X-Requested-By
 const list = async () => (await (await fetch(`${base}/api/candidates`)).json()) as typeof people;
 
 before(async () => {
+  if (SKIP) return; // 沒有範例信：整組略過（不要在 hook 裡崩潰）
   importDir(MAIL, dbPath);
   server = createReviewServer(dbPath);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   people = await list();
 });
-after(async () => { await new Promise((r) => server.close(r)); rmSync(tmp, { recursive: true, force: true }); });
+after(async () => { if (server) await new Promise((r) => server.close(r)); rmSync(tmp, { recursive: true, force: true }); });
 
 describe('覆核介面', { skip: SKIP }, () => {
   it('列出全部 100 位候選人', () => assert.equal(people.length, 100));

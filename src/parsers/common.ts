@@ -1,5 +1,5 @@
 import type { Channel, Experience, Submission } from '../types.ts';
-import { classifyEmployment, monthsBetween, parseStatedMonths, ym } from '../lib/exp.ts';
+import { asOfMonth, classifyEmployment, monthsBetween, parseStatedMonths, ym } from '../lib/exp.ts';
 
 export function blankSubmission(channel: Channel): Submission {
   return {
@@ -31,19 +31,23 @@ export interface ExpInput {
 export function makeExperience(i: ExpInput): Experience {
   const start = i.start ? ym(i.start) : null;
   const end = i.end ? ym(i.end) : null;
-  const precision: Experience['precision'] = start && /^\d{4}-\d{2}$/.test(start) ? 'month' : start ? 'year' : 'none';
+  let precision: Experience['precision'] = start && /^\d{4}-\d{2}$/.test(start) ? 'month' : start ? 'year' : 'none';
   const cls = classifyEmployment(i.declaredType ?? null, i.title, i.company);
-  const computed = precision === 'month' ? monthsBetween(start as string, i.ongoing ? null : end) : null;
+  let computed = precision === 'month' ? monthsBetween(start as string, i.ongoing ? null : end) : null;
+  // 日期異常：起始月晚於基準日所在月份，或結束早於起始（算不出正的月數）→ 不是「只寫年份」，要明確標出來請專員確認
+  const anomaly = precision === 'month' && ((start as string) > asOfMonth() || computed === null);
+  if (anomaly) { precision = 'invalid'; computed = null; }
   const stated = parseStatedMonths(i.statedDuration);
   const notes: string[] = [];
   if (cls.note) notes.push(cls.note);
+  if (anomaly) notes.push(`經歷日期異常（${start}～${i.ongoing ? '至今' : end ?? '?'}；${(start as string) > asOfMonth() ? `起始晚於基準日 ${asOfMonth()}` : '結束早於起始'}），可能誤植，請確認；這段不計入年資`);
   if (precision === 'year') notes.push('經歷僅標示年份，月數無法確定（規則待確認 Q11），年資不計入加總');
   if (precision === 'month' && stated !== null && computed !== null && Math.abs(stated - computed) > 1)
     notes.push(`履歷自標期間 ${stated} 個月，與起訖日計算的 ${computed} 個月不一致（差 ${Math.abs(stated - computed)} 個月），年資以起訖日為準`);
   return {
     company: i.company, title: i.title, start, end: i.ongoing ? null : end, ongoing: i.ongoing, precision,
     declaredType: i.declaredType ?? null, employmentType: cls.type, typeBasis: cls.basis,
-    monthsStated: stated, monthsComputed: computed, months: computed ?? stated,
+    monthsStated: stated, monthsComputed: computed, months: anomaly ? null : computed ?? stated,
     industry: i.industry ?? null, duties: (i.duties ?? '').trim(), evidence: i.evidence, notes,
   };
 }

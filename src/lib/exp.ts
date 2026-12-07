@@ -1,6 +1,11 @@
 import type { EmploymentType, Experience } from '../types.ts';
 
-export const AS_OF = '2026-10-05'; // 題目設定的「今天」
+import { REPORT_CONFIG } from '../settings.ts';
+
+/** 基準日（「今天」）：唯一來源是 config/report.json 的 asOf（題目設定 2026-10-05），年資、逾期、旗標、週報都用它。 */
+export const asOf = (): string => REPORT_CONFIG.asOf;
+/** 基準日所在月份（YYYY-MM）。 */
+export const asOfMonth = (): string => asOf().slice(0, 7);
 
 /** 月數計算：起訖月份皆含；仍在職計至「今天」所在月份。平台自標期間與此常差 1 個月，僅作對照。 */
 export function monthsBetween(start: string, end: string | null): number | null {
@@ -8,7 +13,7 @@ export function monthsBetween(start: string, end: string | null): number | null 
   if (!s) return null;
   let ey: number, em: number;
   if (end === null) {
-    [ey, em] = AS_OF.split('-').map(Number);
+    [ey, em] = asOf().split('-').map(Number);
   } else {
     const e = /^(\d{4})-(\d{2})$/.exec(end);
     if (!e) return null;
@@ -67,12 +72,14 @@ export interface TenureExp { start: string | null; months: number | null; employ
  * tentative：工作性質未註明／標示無法辨識／標示與職稱矛盾 → 仍照期間計入，但標「正職待確認」。
  * excluded：兼職、實習、接案（含工讀、打工字樣）→ 一律不計入。
  * unknownPeriod：只有年份或期間不完整 → 無法計算月數，不計入、列為月數不明。
+ * invalidDate：日期異常（起始晚於基準日、結束早於起始）→ 不計入，列為待確認（不是「只寫年份」）。
  */
-export type TenureKind = 'confirmed' | 'tentative' | 'excluded' | 'unknownPeriod';
+export type TenureKind = 'confirmed' | 'tentative' | 'excluded' | 'unknownPeriod' | 'invalidDate';
 const NON_FULLTIME = ['兼職', '實習', '接案/自由工作'];
 
 export function tenureKind(e: TenureExp): { kind: TenureKind; why: string } {
   if (NON_FULLTIME.includes(e.employmentType)) return { kind: 'excluded', why: `${e.employmentType}，不計入正職年資` };
+  if (e.precision === 'invalid') return { kind: 'invalidDate', why: '經歷日期異常（起始晚於基準日或結束早於起始），可能誤植，需確認' };
   if (e.precision !== 'month' || !e.start || !e.months) return { kind: 'unknownPeriod', why: '期間只有年份或不完整，無法計算月數' };
   if (e.employmentType !== '正職') return { kind: 'tentative', why: '工作性質標示無法辨識，正職待確認' };
   if (e.typeBasis === 'assumed') return { kind: 'tentative', why: '工作性質未註明，正職待確認' };
@@ -101,6 +108,8 @@ export interface Tenure {
   tentativeCount: number;
   /** 月數不明（只有年份）的段數。 */
   unknownCount: number;
+  /** 日期異常的段數。 */
+  invalidCount: number;
 }
 
 export function tenure(exps: TenureExp[]): Tenure {
@@ -108,7 +117,7 @@ export function tenure(exps: TenureExp[]): Tenure {
   const of = (...ks: TenureKind[]) => k.filter((x) => ks.includes(x.kind)).map((x) => x.e);
   return {
     months: monthsUnion(of('confirmed', 'tentative')), confirmedMonths: monthsUnion(of('confirmed')),
-    tentativeCount: of('tentative').length, unknownCount: of('unknownPeriod').length,
+    tentativeCount: of('tentative').length, unknownCount: of('unknownPeriod').length, invalidCount: of('invalidDate').length,
   };
 }
 

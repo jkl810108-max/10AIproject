@@ -8,16 +8,26 @@ export function decodeEntities(s: string): string {
 }
 
 /** HTML → 純文字列；表格儲存格以「 | 」分隔，列尾以「 |」結束，便於後續切成「記錄」。 */
-export function htmlToLines(html: string): string[] {
-  const t = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/tr>/gi, '\n')
+export function htmlToLines(html: string, blocks = false): string[] {
+  let h = html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/tr>/gi, '\n');
+  // blocks：段落、區塊結束也換行（A／B 人力銀行用）：轉寄信的前言（<p>寄件日期…</p>）才不會和下一段的履歷姓名黏在同一行。
+  // C／D 的版面靠同一行的文字解析，不能這樣切，所以預設不開。
+  if (blocks) h = h.replace(/<\/(p|div|table|h[1-6]|li)>|<hr\s*\/?>/gi, '\n');
+  const t = h
     .replace(/<\/td>/gi, ' | ')
     .replace(/<[^>]+>/g, '');
   return decodeEntities(t)
     .split(/\r?\n/)
     .map((l) => l.replace(/[ \t ]+/g, ' ').trimEnd())
     .filter((l) => l.trim() !== '');
+}
+
+/**
+ * 去掉轉寄信的前言（寄件者／寄件日期／收件者／主旨、「轉寄的郵件」分隔線）。這些行沒有表格分隔「|」，
+ * 留著會和履歷的下一列黏成同一筆記錄（例如黏在姓名列前面，姓名就讀不到）。只去掉不含「|」的行。
+ */
+export function dropForwardHeader(lines: string[]): string[] {
+  return lines.filter((l) => l.includes('|') || !(/^\s*(寄件者|寄件日期|收件者|副本|主旨|日期|From|Sent|Date|To|Cc|Subject)\s*[:：]/i.test(l) || /^\s*-{2,}.*(轉寄|Forwarded|原始郵件|Original Message)/i.test(l)));
 }
 
 /** 把多行儲存格合併成記錄：以「 |」結尾的行代表一筆記錄結束。 */

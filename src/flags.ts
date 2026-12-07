@@ -57,10 +57,22 @@ export function computeFlags(v: JudgeView, job: JobDef, asOfIso: string, cfg: Fl
     out.push({ kind: 'commute', level: 'warn', text: `居住地 ${loc}，離工作地點較遠${north ? '（履歷寫可北上／可搬遷）' : '，需詢問通勤'}${parttime ? '；兼職職缺請特別注意' : ''}` });
 
   const af = availabilityFlag(v.availableDate, new Date(`${asOfIso}T00:00:00Z`));
-  if (af) out.push(af);
+  // C 打工平台的履歷本來就沒有「可到職日」欄位：沒寫是正常的，不標「未提供」（避免每個人都掛同一個旗標）
+  const cOnly = v.channels.length > 0 && v.channels.every((c) => c.startsWith('C'));
+  if (af && !(cOnly && !v.availableDate.trim())) out.push(af);
 
   const exp = parseSalary(v.desiredSalary);
   const jobUnit = job.salary.unit === '時薪' ? '時薪' : '月薪'; // 底薪、月薪都以月計
+  const range = `${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}`;
+  // 年薪、日薪：不靜默略過。年薪以 12 個月概算月薪僅供參考（是否含年終等獎金月數未知），超過上限時提醒；日薪只提醒計薪方式不同
+  if (exp.amount !== null && exp.type === '年薪' && jobUnit === '月薪') {
+    const monthly = Math.round(exp.amount / 12);
+    out.push(monthly > job.salary.max
+      ? { kind: 'salary', level: 'warn', text: `期望年薪 ${v.desiredSalary}，以 12 個月概算約月薪 ${monthly.toLocaleString()} 元，超過職缺範圍（${range}）；年薪是否含年終等獎金待確認` }
+      : { kind: 'salary', level: 'info', text: `期望薪資以年薪表示（${v.desiredSalary}，以 12 個月概算約月薪 ${monthly.toLocaleString()} 元），與職缺計薪方式不同（${range}），需確認` });
+  } else if (exp.amount !== null && (exp.type === '年薪' || exp.type === '日薪')) {
+    out.push({ kind: 'salary', level: 'info', text: `期望薪資「${v.desiredSalary}」與職缺計薪方式不同（${range}），需確認` });
+  }
   if (exp.amount !== null && (exp.type === '月薪' || exp.type === '時薪')) {
     if (exp.type !== jobUnit) out.push({ kind: 'salary', level: 'info', text: `期望薪資「${v.desiredSalary}」與職缺計薪方式不同（${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}），需確認` });
     else if (exp.amount > job.salary.max) out.push({ kind: 'salary', level: 'warn', text: `期望薪資 ${v.desiredSalary}，超過職缺範圍（${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}）` });
