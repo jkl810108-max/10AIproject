@@ -6,6 +6,7 @@ import { JOBS } from './lib/jobs.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
 import { tenureText } from './lib/exp.ts';
 import { REPORT_CONFIG } from './settings.ts';
+import { rankWarnings } from './lib/warnings.ts';
 
 export const DECISIONS = ['進面試', '備取', '不適合'] as const;
 export type Decision = (typeof DECISIONS)[number];
@@ -18,7 +19,7 @@ const dayDiff = (a: string, b: string): number => Math.round((Date.parse(`${a}T0
 
 export interface CandidateRow {
   key: string; jobCode: string; jobTitle: string; name: string; phone: string; email: string; channels: string[]; submissions: number;
-  firstReceivedAt: string; overdue: boolean; daysElapsed: number; warnings: string[]; securityFlags: string[];
+  firstReceivedAt: string; overdue: boolean; daysElapsed: number; warnings: string[]; warnAction: number; securityFlags: string[];
   decision: Decision | null; reason: string; note: string; repliedAt: string | null;
   /** 改派職缺前、在原職缺的覆核紀錄（只供查閱，不沿用到新職缺）。 */
   previousReviews: PreviousReview[];
@@ -60,11 +61,17 @@ export function reconcileReviews(db: DatabaseSync, now: Date = new Date()): void
   const log = db.prepare('INSERT INTO review_log (candidate_key, decision, reason, note, replied_at, logged_at) VALUES (?,?,?,?,?,?)');
   const owned = new Set<string>();
   const loose: Row[] = [];
+  const kept: Array<{ key: string; before: string[] }> = []; // 鍵仍在、且原本含有更多份履歷的紀錄（供「取消合併」複製）
   for (const r of rows) {
     const k = r.candidate_key as string;
     const mine = shasOf(r.shas);
     const live = shas.get(k);
-    if (live && (!mine || meets(mine, live))) { owned.add(k); setShas.run(JSON.stringify([...live].sort()), k); continue; }
+    if (live && (!mine || meets(mine, live))) {
+      owned.add(k);
+      if (mine && mine.some((x) => !live.has(x))) kept.push({ key: k, before: mine });
+      setShas.run(JSON.stringify([...live].sort()), k);
+      continue;
+    }
     if (live) { // 鍵被別人接手：先停放
       const parked = `${k}~${(mine as string[])[0].slice(0, 8)}`;
       rename.run(parked, k);
@@ -78,12 +85,54 @@ export function reconcileReviews(db: DatabaseSync, now: Date = new Date()): void
     const job = k.slice(0, k.indexOf(':'));
     const mine = shasOf(r.shas);
     const target = [...shas.keys()].find((c) => jobOf.get(c) === job && !owned.has(c) && meets(mine, shas.get(c)));
-    if (!target) continue;
-    rename.run(target, k);
-    setShas.run(JSON.stringify([...(shas.get(target) as Set<string>)].sort()), target);
-    log.run(target, r.decision as string | null, (r.reason as string) ?? '', `識別資料變更：由 ${k} 帶入（同一份履歷，候選人鍵改變）`, r.replied_at as string | null, stamp);
-    owned.add(target);
+    if (target) {
+      rename.run(target, k);
+      setShas.run(JSON.stringify([...(shas.get(target) as Set<string>)].sort()), target);
+      log.run(target, r.decision as string | null, (r.reason as string) ?? '', `識別資料變更：由 ${k} 帶入（同一份履歷，候選人鍵改變）`, r.replied_at as string | null, stamp);
+      owned.add(target);
+      continue;
+    }
+    // 修正電話／Email 後和另一位已有覆核的候選人合併：不蓋掉對方的決定，只在備註註明（舊紀錄保留，取消後可回復）
+    const into = [...shas.keys()].find((c) => jobOf.get(c) === job && owned.has(c) && meets(mine, shas.get(c)));
+    if (into && hasContent(r)) noteMerge(db, r, into, stamp);
   }
+  // 取消合併／拆開：原本合在一起時做的覆核，複製給拆出來、還沒有覆核紀錄的那一份（判定「不是同一人」拆開的不複製）
+  const different = differentPairs(db);
+  for (const { key, before } of kept) {
+    const src = db.prepare('SELECT * FROM manual_review WHERE candidate_key = ?').get(key) as Row | undefined;
+    if (!src || !hasContent(src)) continue;
+    const ownerShas = shas.get(key) as Set<string>;
+    const left = before.filter((x) => !ownerShas.has(x));
+    for (const [c, cs] of shas) {
+      if (owned.has(c) || jobOf.get(c) !== jobOf.get(key) || !meets(left, cs)) continue;
+      if ([...cs].some((y) => [...ownerShas].some((x) => different.has(pairOf(x, y))))) continue;
+      const note = `${(src.note as string) ?? ''}（取消合併：複製自 ${key} 的覆核，請確認）`.trim();
+      db.prepare('INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at, shas) VALUES (?,?,?,?,?,?,?)')
+        .run(c, src.decision as string | null, (src.reason as string) ?? '', note, src.replied_at as string | null, stamp, JSON.stringify([...cs].sort()));
+      log.run(c, src.decision as string | null, (src.reason as string) ?? '', `取消合併：複製 ${key} 的覆核（合併期間標示的決定）`, src.replied_at as string | null, stamp);
+      owned.add(c);
+    }
+  }
+}
+
+const hasContent = (r: Row): boolean => !!(r.decision || r.reason || r.note || r.replied_at);
+const pairOf = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+function differentPairs(db: DatabaseSync): Set<string> {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'dup_decisions'").get()) return new Set();
+  return new Set((db.prepare("SELECT sha_a, sha_b FROM dup_decisions WHERE active = 1 AND decision = 'different'").all() as Row[]).map((r) => pairOf(r.sha_a as string, r.sha_b as string)));
+}
+
+/** 合併前另一份履歷的覆核標示（合併時寫進新候選人的備註；同一段文字只寫一次）。 */
+export function mergeTag(o: Row): string {
+  return `（合併前另一份履歷標示：${o.decision ?? '無決定'}${o.reason ? `，理由：${o.reason}` : ''}）`;
+}
+function noteMerge(db: DatabaseSync, o: Row, into: string, stamp: string): void {
+  const n = db.prepare('SELECT * FROM manual_review WHERE candidate_key = ?').get(into) as Row;
+  const tag = mergeTag(o);
+  if ((n.decision === o.decision && n.reason === o.reason) || String(n.note ?? '').includes(tag)) return;
+  db.prepare('UPDATE manual_review SET note = ?, updated_at = ? WHERE candidate_key = ?').run(`${n.note ?? ''}${tag}`.trim(), stamp, into);
+  db.prepare('INSERT INTO review_log (candidate_key, decision, reason, note, replied_at, logged_at) VALUES (?,?,?,?,?,?)')
+    .run(into, n.decision as string | null, (n.reason as string) ?? '', `合併：帶入 ${o.candidate_key as string} 的覆核`, n.replied_at as string | null, stamp);
 }
 
 export function listCandidates(db: DatabaseSync): CandidateRow[] {
@@ -122,7 +171,7 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
       key: r.candidate_key as string, jobCode: r.job_code as string, jobTitle: jobTitle(r.job_code as string), name: r.name as string,
       phone: r.phone as string, email: r.email as string, channels: arr(r.channels), submissions: r.submission_count as number,
       firstReceivedAt: r.first_received_at as string, daysElapsed: days, overdue: days > REPORT_CONFIG.overdue.days && !r.replied_at && !r.decision, // 已勾已回覆、或已標決定，就不算逾期
-      warnings: arr(r.warnings), securityFlags: arr(r.security_flags),
+      ...rankWarnings(arr(r.warnings)), securityFlags: arr(r.security_flags),
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,
       previousReviews: previousOf(r),
     };

@@ -19,7 +19,13 @@
     const r = await fetch(url, { method: 'POST', headers: H, body: JSON.stringify(body) });
     const j = await r.json();
     say(j.ok ? j.message : j.error, !!j.ok);
+    if (j.ok && j.rebuilt) refreshOthers();
     return j;
+  }
+  // 合併、取消、修正後候選人已重算：其他分頁跟著更新，不必重新整理瀏覽器（#40）
+  async function refreshOthers() {
+    try { if (window.refreshAfterRules) await window.refreshAfterRules(); } catch (e) { /* 其他分頁更新失敗不影響這裡 */ }
+    if (window.markSearchStale) window.markSearchStale();
   }
 
   function side(s) { return [s.name, s.jobCode, s.channel, s.receivedAt.slice(0, 16).replace('T', ' '), s.email || '—', s.phone || '—', s.residence || '—', s.education || '—', s.latestExp || '—']; }

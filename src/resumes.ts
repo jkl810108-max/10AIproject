@@ -6,6 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
 import { personGroupsOf } from './dupes.ts';
 import { monthsText, tenureText } from './lib/exp.ts';
+import { rankWarnings } from './lib/warnings.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -32,7 +33,8 @@ export interface ResumeRow {
   /** C 打工平台的篩選題答案（可排班時段）原文。 */
   screeningAnswer: string;
   otherExperienceNotes: string[]; experiences: ExperienceRow[]; freeTextExperience: string;
-  warnings: string[]; securityFlags: string[];
+  /** 提醒：「需要處理」排前面；warnAction＝需要處理的項數，其餘是「僅供參考」。 */
+  warnings: string[]; warnAction: number; securityFlags: string[];
 }
 
 const salaryFields = (raw: string): { salaryType: string; salaryAmount: number | null } => {
@@ -133,7 +135,7 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
         duties: (x.duties as string) ?? '',
       })),
       freeTextExperience: (show.free_text_experience as string) ?? '',
-      warnings: uniq(keys.flatMap((k) => arr((candByKey.get(k) as Row).warnings))),
+      ...rankWarnings(uniq(keys.flatMap((k) => arr((candByKey.get(k) as Row).warnings)))),
       securityFlags: uniq(keys.flatMap((k) => arr((candByKey.get(k) as Row).security_flags))),
     };
   });

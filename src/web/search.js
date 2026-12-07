@@ -118,6 +118,9 @@
   }
 
   window.openAdvancedSearch = openAdvancedSearch;
+  // 資料在別的分頁改過（合併、修正、轉成履歷、改評分條件）：切回這頁時用同樣的條件重搜一次（#40）
+  let stale = false;
+  window.markSearchStale = () => { stale = true; };
   window.pageHooks = window.pageHooks || {};
-  window.pageHooks.p7 = init;
+  window.pageHooks.p7 = async () => { await init(); if (stale) { stale = false; if (last) await run(); } };
 })();

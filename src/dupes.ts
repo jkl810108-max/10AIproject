@@ -7,6 +7,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { IngestResult } from './ingest.ts';
 import { dateToIsoTaipei, normEmail, normPhone } from './lib/text.ts';
+import { mergeTag } from './review.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -262,10 +263,10 @@ export function carryReview(db: DatabaseSync, oldKeys: string[], newKey: string,
     const o = get.get(ok) as Row | undefined;
     if (!o || (!o.decision && !o.reason && !o.note && !o.replied_at)) continue;
     const n = get.get(newKey) as Row | undefined;
-    const tag = `（合併前另一份履歷標示：${o.decision ?? '無決定'}${o.reason ? `，理由：${o.reason}` : ''}）`;
+    const tag = mergeTag(o);
     if (!n) {
       db.prepare('INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at) VALUES (?,?,?,?,?,?)').run(newKey, o.decision as string | null, o.reason as string, `${o.note ?? ''}${tag}`.trim(), o.replied_at as string | null, at);
-    } else if (n.decision !== o.decision || n.reason !== o.reason) {
+    } else if ((n.decision !== o.decision || n.reason !== o.reason) && !String(n.note ?? '').includes(tag)) {
       db.prepare('UPDATE manual_review SET note = ?, updated_at = ? WHERE candidate_key = ?').run(`${n.note ?? ''}${tag}`.trim(), at, newKey);
     }
     const cur = get.get(newKey) as Row;

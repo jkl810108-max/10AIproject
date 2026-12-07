@@ -1,0 +1,30 @@
+// #41 提醒分兩級：需要處理（紅 ⚠）／僅供參考（灰 ⓘ）。只影響顯示，不刪任何提醒。
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { rankWarnings, warnLevel } from '../src/lib/warnings.ts';
+import { readFileSync } from 'node:fs';
+
+const PAGE = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+
+describe('#41 提醒分級', () => {
+  it('說明性質的提醒＝僅供參考', () => {
+    for (const w of ['平台自填總年資「3年」僅供對照，未用於計算', 'D 人才網：同時有中文姓名與英文姓名，已以中文姓名為準', '內文未寫 Email，以寄件地址代替', '有 2 個欄位經招募人員人工修正'])
+      assert.equal(warnLevel(w), 'info', w);
+  });
+  it('缺資料、要人工確認的提醒＝需要處理；沒列到的一律需要處理', () => {
+    for (const w of ['缺少電話', '無法對應職缺：「行銷」', '未解析到工作經歷', '有 1 段經歷未註明工作性質，年資已照期間計入，但標示「正職待確認」', 'C 打工平台無工作經歷資料，需電話確認', '有 1 段經歷月數不明（僅年份），未計入年資加總', '全新的提醒文字'])
+      assert.equal(warnLevel(w), 'action', w);
+  });
+  it('需要處理的排前面，項數正確，一則都不少', () => {
+    const ws = ['平台自填總年資「3年」僅供對照，未用於計算', '缺少電話', '內文未寫 Email，以寄件地址代替', '未解析到工作經歷'];
+    const r = rankWarnings(ws);
+    assert.equal(r.warnAction, 2);
+    assert.deepEqual(r.warnings.slice(0, 2), ['缺少電話', '未解析到工作經歷']);
+    assert.deepEqual([...r.warnings].sort(), [...ws].sort());
+  });
+  it('畫面用 warnBtn 顯示兩級', () => {
+    assert.match(PAGE, /function warnBtn\(d,short\)/);
+    assert.match(PAGE, /【需要處理】/);
+    assert.match(PAGE, /\.winfo\{/);
+  });
+});
