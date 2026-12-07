@@ -18,7 +18,10 @@ export const METRIC_LABEL: Record<ChannelMetric, string> = {
   pass_rate: '符合率（符合封數 ÷ 履歷封數）', pass_pending_rate: '符合＋待確認率', pass_count: '符合封數',
 };
 
-export interface ReportOptions { metric?: ChannelMetric; minSample?: number; overdueDays?: number; asOf?: string; /** 製表時間（預設現在）。 */ now?: Date }
+export interface ReportOptions {
+  metric?: ChannelMetric; minSample?: number; overdueDays?: number; asOf?: string; /** 製表時間（預設現在）。 */ now?: Date;
+  /** 自訂統計期間（YYYY-MM-DD，含首尾）；不給＝統計截止日前 7 天。儀表板「全部」用整段期間。 */ from?: string; to?: string;
+}
 
 export interface ChannelStat {
   name: string; mails: number; resumes: number; pass: number; pending: number; fail: number; unscored: number;
@@ -51,6 +54,8 @@ export interface Report {
   channels: ChannelStat[]; channelGroups: ChannelGroup[]; jobs: JobStat[]; scarcest: JobStat | null;
   overdue: OverdueItem[]; notices: NoticeItem[]; provisional: string[];
   email: string[];
+  /** 職缺代碼說明（J01、J02…各是哪個職缺）；來自 config/jobs.json，新增職缺會自動出現。 */
+  jobLegend: Array<{ code: string; title: string; type: string; closed: boolean }>;
 }
 
 const day = (iso: string): string => iso.slice(0, 10);
@@ -65,8 +70,8 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   const metric = o.metric ?? REPORT_CONFIG.report.metric;
   const minSample = o.minSample ?? REPORT_CONFIG.report.minSample;
   const overdueDays = o.overdueDays ?? REPORT_CONFIG.overdue.days;
-  const weekStart = addDays(asOf, -7);
-  const weekEnd = addDays(asOf, -1);
+  const weekStart = o.from ?? addDays(asOf, -7);
+  const weekEnd = o.to ?? addDays(asOf, -1);
   const inWeek = (iso: string | null): boolean => !!iso && day(iso) >= weekStart && day(iso) <= weekEnd;
   const all = (sql: string): Row[] => db.prepare(sql).all() as Row[];
 
@@ -185,6 +190,7 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
       `統計期間：統計截止日 ${asOf} 的前 7 天（${weekStart}～${weekEnd}）；製表日 ${generatedAt}；預設截止日＝設定的基準日（暫定，可在週報頁改）`,
     ],
     email: [],
+    jobLegend: JOBS.map((j) => ({ code: j.code, title: j.title, type: j.type || '未設定', closed: !!rules.jobs[j.code]?.closed })),
   };
   r.email = mailLines(r);
   return r;
@@ -233,6 +239,7 @@ export function renderManagerHtml(r: Report): string {
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
 <h1>招募週報</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}（統計截止日 ${r.asOf} 前 7 天）　製表日：${r.generatedAt}</p>
 <div class="note">本週報只含彙總數字，不含任何應徵者姓名、聯絡資料，也不含任何受保護的個人屬性（系統依規定不保存）。標示「暫定」的定義尚待招募專員與用人主管確認。</div>
+<h2>職缺代碼說明</h2><p>本報告中的 J01、J02… 是系統給各職缺的代碼：</p><table>${th('代碼', '職缺名稱', '類型')}${r.jobLegend.map((j) => td(j.code, j.title + (j.closed ? '（不再招募）' : ''), j.type)).join('')}</table>
 <h2>重點摘要</h2><ol>${r.email.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>
 <h2>一、收信量與人數</h2><table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
 ${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}${td('逾期未處理（本週收件）', r.overview.overdueWeek, `本週收件、超過 ${r.overdueDays} 天未處理`)}${td('逾期積件（上週以前收件）', r.overview.overdueBacklog, `截至 ${r.asOf} 仍未處理`)}</table>

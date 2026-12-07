@@ -42,6 +42,10 @@
 
     // 管道品質依職缺類型（全職／兼職）分開比較：條件不同的職缺不放在一起排名
     body.append(el('h2', { textContent: '二、各管道（收信封數照實計算，不去重；依職缺類型分開比較）' }));
+    // 職缺代碼說明：下方表格的 J01、J02… 各是哪個職缺（來自職缺設定，新增職缺會自動出現）
+    body.append(el('details', { className: 'filters', open: true, style: 'margin:6px 0 10px' }, el('summary', {}, el('b', { textContent: '職缺代碼說明' })),
+      el('p', { className: 'msg', textContent: '系統用代碼代表各職缺，週報各表格的「職缺」欄、管道的「主要職缺」（例如 J01×8＝J01 職缺 8 封）都用這些代碼。代碼與名稱在「評分條件設定」維護。' }),
+      table(['代碼', '職缺名稱', '類型'], [12, 60, 28], (r.jobLegend || []).map((j) => [j.code, j.title + (j.closed ? '（不再招募）' : ''), j.type]))));
     for (const g of r.channelGroups || []) {
       body.append(el('h3', { textContent: g.type + '職缺（' + g.jobs.join('、') + '）' }), el('p', { className: 'msg', textContent: g.note }),
         table(['管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '主要職缺', '備註'], [12, 10, 7, 8, 7, 24, 18, 14],

@@ -28,3 +28,11 @@ describe('#41 提醒分級', () => {
     assert.match(PAGE, /\.winfo\{/);
   });
 });
+
+describe('履歷資料表可篩選紅色提醒', () => {
+  it('篩選列有「提醒」選單，依 warnAction 篩選，重設條件會清掉', () => {
+    assert.match(PAGE, /<select id="rwarn">.*有紅色 ⚠（需要處理）.*只有灰色 ⓘ.*沒有提醒/);
+    assert.match(PAGE, /if\(wf==='act'&&!d\.warnAction\)continue;/);
+    assert.match(PAGE, /'rsmin','rsmax','rwarn'\]/);
+  });
+});

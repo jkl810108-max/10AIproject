@@ -186,3 +186,15 @@ describe('網頁 API', () => {
   });
   it('分頁程式可取得', async () => assert.equal((await fetch(`${base}/web/report.js`)).status, 200));
 });
+
+describe('職缺代碼說明', () => {
+  it('週報列出每個職缺代碼與名稱（來自職缺設定），主管版 HTML 也有', async () => {
+    const { JOBS } = await import('../src/lib/jobs.ts');
+    const r = report();
+    assert.deepEqual(r.jobLegend.map((j) => j.code), JOBS.map((j) => j.code));
+    assert.ok(r.jobLegend.every((j) => j.title && j.type));
+    const html = renderManagerHtml(r);
+    assert.match(html, /職缺代碼說明/);
+    for (const j of JOBS) assert.ok(html.includes(`<td>${j.code}</td><td>${j.title}`), j.code);
+  });
+});
