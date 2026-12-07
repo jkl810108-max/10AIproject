@@ -151,7 +151,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         const root = inboxDirOf(ctx.dbPath);
         if (!existsSync(root) || !readdirSync(root).length) return send(res, 200, { ok: true, rebuilt: false, message: '已記錄；因為資料不是從網頁匯入的，下次匯入時才會套用。' });
         importInbox(ctx.dbPath);
-        return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已改回無法判斷郵件，履歷資料已重新計算。' : '已轉成履歷，可到「履歷資料表」「履歷覆核」「判定結果」查看。' });
+        return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已改回無法判斷郵件，履歷資料已重新計算。' : '已轉成履歷，可到「履歷資料表」「履歷覆核」查看。' });
       }
       if (req.method === 'GET' && url.pathname === '/api/mail-content') {
         const r = mailContent(db, url.searchParams.get('sha') ?? '', inboxDir(ctx));
@@ -354,7 +354,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <div id="log" class="log"></div>
 </fieldset>
 <h2>無法判斷郵件（職缺到期提醒、應徵者詢問、無法判斷類型的信）</h2>
-<p class="msg">系統沒有當成履歷的信都在這裡；按「看原信」可在該列下方看信件內容（性別、年齡等敏感欄位已遮蔽）。移到「垃圾桶」不會刪檔，可隨時還原；判斷是履歷的按「轉成履歷」。</p>
+<p class="msg">系統沒有當成履歷的信都在這裡；按「看原信」會跳出視窗顯示信件內容（性別、年齡等敏感欄位已遮蔽）。移到「垃圾桶」不會刪檔，可隨時還原；判斷是履歷的按「轉成履歷」。</p>
 <span class="msg mmsg" id="mmsg"></span>
 <div class="wrap"><table class="fx"><colgroup><col style="width:9%"><col style="width:18%"><col style="width:20%"><col style="width:11%"><col style="width:27%"><col style="width:15%"></colgroup><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>摘要</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div>
 <div id="p6" class="subsec"></div>
@@ -372,10 +372,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <span class="msg mmsg"></span>
 </div>
 <div id="p4" class="page" hidden><div id="p4main"></div>
-<h2>婉拒信草稿清單（已標「不適合」的人）</h2>
-<p class="msg">系統不會寄出任何信件。請逐封確認內容後，複製到您的信箱自行寄出；寄出後可在上方表格勾「已回覆」。草稿不含內部判斷理由。</p>
-<div class="bar"><button id="rdreload">重新整理清單</button><button id="rdcopyall" title="預設只複製尚未勾「已回覆」的人，避免重複寄信">複製全部草稿（尚未回覆）</button><label><input type="checkbox" id="rdinclrep"> 含已回覆</label><span class="msg" id="rdmsg"></span></div>
-<div id="rdlist"></div>
+
 </div>
 <div id="p5" class="page" hidden></div>
 <div id="p8" class="page" hidden></div>
@@ -424,16 +421,7 @@ function tipBtn(txt,cls,head,lines){return popOn(el('span',{className:cls+' tipb
 document.addEventListener('click',closePop);window.addEventListener('scroll',(e)=>{if(e.target instanceof Node&&popEl.contains(e.target))return;closePop()},true);document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closePop()});
 // 履歷覆核已整合進 judge.js（p4）；其他地方呼叫 load() 時重載該頁
 async function load(){if(window.reloadJudge)await window.reloadJudge()}
-let rdData=[];const draftText=(x)=>'收件人：'+x.to+'\\n主旨：'+x.subject+'\\n\\n'+x.body;
 async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch{return false}}
-async function loadDrafts(){const j=await (await fetch('/api/rejection-drafts')).json();rdData=Array.isArray(j)?j:[];
-$('#rdmsg').className='msg';$('#rdmsg').textContent='共 '+rdData.length+' 封草稿';
-$('#rdlist').replaceChildren(...(rdData.length?rdData.map(x=>{const pre=el('div',{className:'draft',textContent:draftText(x)});
-const cp=el('button',{textContent:'複製這封',onclick:async()=>{const ok=await copyText(draftText(x));$('#rdmsg').className='msg '+(ok?'ok':'err');$('#rdmsg').textContent=ok?'已複製：'+x.name+'（請到信箱貼上並自行寄出）':'無法自動複製，請手動選取文字複製'}});
-return el('details',{className:'filters',style:'margin-bottom:6px'},el('summary',{textContent:x.job+'｜'+x.name+'｜'+x.to+(x.repliedAt?'｜已回覆':'｜尚未回覆')}),cp,pre)}):[el('p',{className:'dim',textContent:'目前沒有標示「不適合」的人。'})]))}
-$('#rdreload').onclick=loadDrafts;
-$('#rdcopyall').onclick=async()=>{const all=$('#rdinclrep').checked;const list=all?rdData:rdData.filter(x=>!x.repliedAt);const skip=rdData.length-list.length;if(!list.length){$('#rdmsg').className='msg err';$('#rdmsg').textContent=rdData.length?'全部 '+rdData.length+' 位都已勾「已回覆」，沒有要複製的草稿（要重寄請勾「含已回覆」）':'沒有草稿';return}const ok=await copyText(list.map(draftText).join('\\n\\n==========\\n\\n'));$('#rdmsg').className='msg '+(ok?'ok':'err');$('#rdmsg').textContent=ok?'已複製 '+list.length+' 封草稿'+(skip?'（略過已回覆 '+skip+' 封）':'')+'（系統不會寄信，請自行寄出）':'無法自動複製，請逐封展開後手動複製'};
-loadDrafts();
 function more(preview,lines){return cellPop(preview,preview,lines)}
 // 表格儲存格：顯示摘要，點一下跳出視窗看完整內容，再點一下關閉（與「提醒」相同）
 function splitList(s){const a=String(s).split(/[、，,；;\\n]+/).map(x=>x.trim()).filter(Boolean);return a.length?a:[String(s)]}

@@ -40,7 +40,7 @@
     body,
     el('h2', { textContent: '全部職缺共用的評分設定' }), shared,
     el('fieldset', { className: 'ops' }, el('legend', { textContent: '儲存' }),
-      el('div', { className: 'msg', textContent: '儲存後會一起更新：判定結果（狀態、分數、名次、跨職缺推薦、人才庫回撈）、週報、進階搜尋（職缺選單、判定欄、帶入的判定條件）、履歷資料表與履歷覆核（職缺名稱、篩選選單）、婉拒信草稿（職缺名稱）、旗標。新增職缺或改了「對應關鍵字／全職兼職」時，會從專案內的信件副本重新匯入，讓履歷重新對應職缺。人工覆核的決定、理由、備註都不受影響；四個設定檔的舊版會一起備份，可在下方「修改紀錄」還原。' }),
+      el('div', { className: 'msg', textContent: '儲存後會一起更新：履歷覆核的判定（狀態、分數、名次、跨職缺推薦、人才庫回撈）、週報、進階搜尋（職缺選單、判定欄、帶入的判定條件）、履歷資料表與履歷覆核（職缺名稱、篩選選單）、婉拒信草稿（職缺名稱）、旗標。新增職缺或改了「對應關鍵字／全職兼職」時，會從專案內的信件副本重新匯入，讓履歷重新對應職缺。人工覆核的決定、理由、備註都不受影響；四個設定檔的舊版會一起備份，可在下方「修改紀錄」還原。' }),
       el('label', {}, '修改原因（必填，會留在修改紀錄）', reason),
       el('div', { className: 'bar' }, el('button', { textContent: '試算（不儲存）', onclick: preview }), el('button', { className: 'primary', textContent: '儲存並重新判定', onclick: save }), el('button', { textContent: '放棄所有修改', onclick: discard })),
       msg, result),
@@ -211,7 +211,7 @@
         el('label', {}, el('input', { type: 'radio', name: 'jstate', checked: !!d.closed, onchange: () => { S.rules[job] = { closed: true, must: d.must, bonus: d.bonus }; changed(); renderJob(); } }), ' 已關閉（招滿或下架）'),
         el('div', { className: 'msg', textContent: d.closed
           ? '已關閉：不再把投其他職缺的人推薦到這個職缺。原本投這個職缺的人仍照常判定、保留紀錄。'
-          : '開放中：投其他職缺的人，若符合這個職缺的必要條件，會列在「判定結果」最下方的跨職缺推薦。' })),
+          : '開放中：投其他職缺的人，若符合這個職缺的必要條件，會列在「履歷覆核」下方的跨職缺推薦。' })),
       banner,
       el('h3', { textContent: '必要條件（' + d.must.length + ' 條）：全部符合＝符合；有沒寫到的＝待確認；寫了但不符＝未達' }),
       el('div', { className: 'k-must' }, ...d.must.map((_, i) => card(d.must, i, 'must'))),
@@ -263,7 +263,7 @@
         el('label', {}, el('input', { type: 'checkbox', checked: p.enabled !== false, onchange: (e) => { p.enabled = e.target.checked; changed(); } }), ' 列出「可能適合」，條件是至少已符合 '),
         numIn(p, 'minPassMust', { min: 1, step: 1, style: 'width:60px' }), ' 條必要條件'),
       el('fieldset', { style: BOX }, el('legend', { textContent: '人才庫回撈' }),
-        el('div', { className: 'msg', textContent: '曾被標下列決定的人，若目前符合其他開放中職缺的全部必要條件，列在「判定結果」最下方；改條件時若有人因此變成符合，試算與儲存會主動提醒。只提醒，不改人工決定。' }),
+        el('div', { className: 'msg', textContent: '曾被標下列決定的人，若目前符合其他開放中職缺的全部必要條件，列在「履歷覆核」最下方；改條件時若有人因此變成符合，試算與儲存會主動提醒。只提醒，不改人工決定。' }),
         ...decs.map((x) => el('label', { style: 'margin-right:14px' }, el('input', { type: 'checkbox', checked: tp.decisions.includes(x), onchange: (e) => { tp.decisions = decs.filter((y) => (y === x ? e.target.checked : tp.decisions.includes(y))); changed(); } }), ' 曾標「' + x + '」'))),
       el('fieldset', { style: BOX }, el('legend', { textContent: '旗標（只標示，不影響判定、不扣分）' }),
         row('全職：通勤範圍內的縣市', wordsIn(S.flags, 'commuteOk', '例如：臺北市、新北市')),
@@ -324,7 +324,7 @@
   }
   function doneMsg(j, what) {
     msg.className = 'msg ok';
-    msg.textContent = what + '第 ' + j.version + ' 版，' + (j.reimported ? '已重新匯入信件、重新對應職缺並重新判定' : '判定已重新計算') + '；判定結果、週報、進階搜尋、履歷資料表都已更新。舊版已備份，可在下方還原。';
+    msg.textContent = what + '第 ' + j.version + ' 版，' + (j.reimported ? '已重新匯入信件、重新對應職缺並重新判定' : '判定已重新計算') + '；履歷覆核、週報、進階搜尋、履歷資料表都已更新。舊版已備份，可在下方還原。';
     if (j.note) msg.append(el('div', { className: 'err', textContent: j.note }));
     result.append(el('b', { textContent: '修改內容' }), changesList(j.changes), countsTable(j.before, j.after), talentBox(j.talent), movesBox(j.moves));
   }

@@ -59,9 +59,10 @@ describe('無法判斷郵件頁', () => {
     assert.match(html, /<div id="p3" class="page" hidden>\s*<h1>郵件匣<\/h1>[\s\S]*id="doImport"[\s\S]*<h2>無法判斷郵件[\s\S]*id="mrows"[\s\S]*<div id="p6" class="subsec"><\/div>\s*<\/div>/);
     assert.match(html, /<div id="p11" class="page" hidden>\s*<h1>已人工轉成履歷的信<\/h1>[\s\S]*id="crows"/);
     assert.match(html, /<div id="p12" class="page" hidden>\s*<h1>垃圾桶<\/h1>[\s\S]*id="trows"/);
-    // 進階搜尋在履歷資料表頁下方；履歷覆核（p4）含婉拒信草稿清單；舊的 p2 覆核表已整合掉
+    // 進階搜尋在履歷資料表頁下方；履歷覆核（p4）由 judge.js 畫（婉拒草稿在「不適合」表）；舊的 p2 覆核表已整合掉
     assert.match(html, /<div id="p1" class="page">[\s\S]*<div id="p7" class="advsec"><\/div>/);
-    assert.match(html, /<div id="p4" class="page" hidden><div id="p4main"><\/div>[\s\S]*id="rdlist"/);
+    assert.match(html, /<div id="p4" class="page" hidden><div id="p4main"><\/div>/);
+    assert.doesNotMatch(html, /id="rdlist"|開啟給主管的面試名單/);
     assert.doesNotMatch(html, /id="p2"|id="rows"/);
   });
   it('非履歷信列在郵件匣（相同內容只列一次），垃圾桶是空的', async () => {

@@ -1,4 +1,4 @@
-// 「進階搜尋」：放在「履歷資料表」頁下方（2026-12-07 依使用者要求合併；容器仍是 #p7）。自訂關鍵字條件、命中依據（欄位＋原文片段）。不計分、不淘汰。（並排比較已移到「判定結果」）
+// 「進階搜尋」：放在「履歷資料表」頁下方（2026-12-07 依使用者要求合併；容器仍是 #p7）。自訂關鍵字條件、命中依據（欄位＋原文片段）。不計分、不淘汰。（並排比較已移到「履歷覆核」）
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -104,7 +104,7 @@
     cond.value = (o.q || '').trim();
     ch.value = o.ch || ''; yrs.value = o.yr || ''; unk.checked = !!o.yu;
     scopeBox.querySelectorAll('input').forEach((i) => { i.checked = meta.defaultScopes.includes(i.value); });
-    msg.textContent = o.from === 'rules' ? '已帶入「評分條件設定」這條的關鍵字（顯示全部履歷，看每個人命中哪些）。注意：進階搜尋不套用同義詞表、範圍可自選，結果可能與判定不同；判定結果以「評分條件設定」的試算為準。' : '已帶入「履歷資料表」的搜尋條件；可再加條件（每行一個），改完按「搜尋」。'; msg.className = 'msg ok';
+    msg.textContent = o.from === 'rules' ? '已帶入「評分條件設定」這條的關鍵字（顯示全部履歷，看每個人命中哪些）。注意：進階搜尋不套用同義詞表、範圍可自選，結果可能與判定不同；判定以「評分條件設定」的試算為準。' : '已帶入「履歷資料表」的搜尋條件；可再加條件（每行一個），改完按「搜尋」。'; msg.className = 'msg ok';
     await run();
   }
 
