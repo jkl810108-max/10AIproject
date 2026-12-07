@@ -3,7 +3,7 @@
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
   const H = { 'X-Requested-By': 'recruit-ui', 'Content-Type': 'application/json' };
-  const ST = { pass: '符合', pending: '待確認', fail: '未達' };
+  const ST = { pass: '符合', pending: '條件待確認', fail: '未達' };
   const page = $('#p7');
   let meta = null, last = null;
 

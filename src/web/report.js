@@ -10,7 +10,7 @@
 
   const page = $('#p5');
   const body = el('div', { id: 'p5body' });
-  const metric = el('select', { id: 'rpm', onchange: load }, new Option('符合率（符合封數 ÷ 履歷封數）', 'pass_rate'), new Option('符合＋待確認率', 'pass_pending_rate'), new Option('符合封數', 'pass_count'));
+  const metric = el('select', { id: 'rpm', onchange: load }, new Option('符合率（符合封數 ÷ 履歷封數）', 'pass_rate'), new Option('符合＋條件待確認率', 'pass_pending_rate'), new Option('符合封數', 'pass_count'));
   const sample = el('input', { id: 'rps', type: 'number', min: 0, max: 1000, value: 5, style: 'width:60px', onchange: load });
   const od = el('input', { id: 'rpo', type: 'number', min: 0, max: 60, value: 3, style: 'width:60px', onchange: load });
   const asOf = el('input', { id: 'rpa', type: 'date', style: 'width:150px', onchange: load });
@@ -45,12 +45,12 @@
     body.append(el('h2', { textContent: '二、各管道（收信封數照實計算，不去重；依職缺類型分開比較）' }));
     for (const g of r.channelGroups || []) {
       body.append(el('h3', { textContent: g.type + '職缺（' + g.jobs.join('、') + '）' }), el('p', { className: 'msg', textContent: g.note }),
-        table(['管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '主要職缺', '備註'], [12, 10, 7, 8, 7, 24, 18, 14],
+        table(['管道', '履歷封數', '符合', '條件待確認', '未達', r.metricLabel, '主要職缺', '備註'], [12, 9, 7, 10, 7, 23, 18, 14],
           g.channels.map((c) => [c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? c.pass + ' 封' : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate),
             c.jobs.slice(0, 2).map(([j, n]) => j + '×' + n).join('、'), (g.best && g.best.name === c.name ? '★ 同類型中品質最好　' : '') + (c.small ? '樣本少（<' + r.minSample + ' 封）' : '')])));
     }
 
-    body.append(el('h2', { textContent: '三、各職缺（人數去重；跨職缺推薦另列，不計入該職缺符合人數）' }), table(['職缺', '應徵', '符合（可約）', '待確認', '未達', '推薦自其他職缺', '進面試', '備取', '不適合', '逾期未處理'], [25.5, 6, 11, 7.5, 6, 13, 7.5, 6, 7.5, 10],
+    body.append(el('h2', { textContent: '三、各職缺（人數去重；跨職缺推薦另列，不計入該職缺符合人數）' }), table(['職缺', '應徵', '符合（可約）', '條件待確認', '未達', '推薦自其他職缺', '進面試', '備取', '不適合', '逾期未處理'], [23.5, 6, 11, 9.5, 6, 13, 7.5, 6, 7.5, 10],
       r.jobs.map((j) => [(r.scarcest && r.scarcest.code === j.code ? '⚠ 最缺人　' : '') + j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.unsuitable, j.overdue])));
     body.append(el('h3', { textContent: '可約名單與推薦名單（含姓名，只給您看）' }));
     for (const j of r.jobs) {
@@ -61,7 +61,7 @@
     }
 
     body.append(el('h2', { textContent: `四、時效：截至 ${r.asOf} 收到超過 ${r.overdueDays} 天尚未處理（${r.overdue.length} 筆：本週收件 ${o.overdueWeek}、上週以前的積件 ${o.overdueBacklog}；含姓名，只給您看）` }),
-      table(['姓名', '職缺', '判定', '投遞時間', '收件週', '已過天數'], [18, 12, 12, 26, 16, 16], r.overdue.map((x) => [x.name, jn(x.jobCode), x.status === 'pass' ? '符合' : x.status === 'pending' ? '待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.week === 'week' ? '本週' : '上週以前（積件）', x.days])));
+      table(['姓名', '職缺', '判定', '投遞時間', '收件週', '已過天數'], [18, 12, 12, 26, 16, 16], r.overdue.map((x) => [x.name, jn(x.jobCode), x.status === 'pass' ? '符合' : x.status === 'pending' ? '條件待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.week === 'week' ? '本週' : '上週以前（積件）', x.days])));
 
     body.append(el('h2', { textContent: '五、非履歷信件（不計入統計，但要讓您知道）' }), table(['類型', '說明', '寄件者', '日期'], [14, 54, 20, 12], r.notices.map((n) => [n.type === 'job_expiry_reminder' ? '職缺到期提醒' : n.type === 'candidate_inquiry' ? '應徵者詢問' : '無法判斷', n.summary, n.sender, n.date])));
   }

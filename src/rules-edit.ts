@@ -232,9 +232,9 @@ export function countsOf(out: JudgeOutput, codes: string[] = JOBS.map((j) => j.c
 
 /** 每位應徵者在原應徵職缺的狀態或名次有變動的，列出來（加分條件只影響名次，人數看不出差別）。 */
 export function rankChanges(db: DatabaseSync, a: JudgeOutput, b: JudgeOutput): string[] {
-  const LABEL: Record<string, string> = { pass: '符合', pending: '待確認', fail: '未達' };
+  const LABEL: Record<string, string> = { pass: '符合', pending: '條件待確認', fail: '未達' };
   const names = new Map((db.prepare('SELECT candidate_key k, name FROM candidates').all() as Array<{ k: string; name: string }>).map((r) => [r.k, r.name]));
-  const pos = (r: { status: string; rank: number | null; pendingRank: number | null }) => r.status === 'pass' ? `符合第 ${r.rank} 名` : r.status === 'pending' ? `待確認（待${r.pendingRank}）` : LABEL[r.status];
+  const pos = (r: { status: string; rank: number | null; pendingRank: number | null }) => r.status === 'pass' ? `符合第 ${r.rank} 名` : r.status === 'pending' ? `條件待確認（待${r.pendingRank}）` : LABEL[r.status];
   const old = new Map(a.applied.map((r) => [r.jobCode + '|' + r.candidateKey, r]));
   const out: Array<[string, number, string]> = [];
   for (const r of b.applied) {

@@ -14,7 +14,7 @@ import { JOBS } from './lib/jobs.ts';
 import { REPORT_CONFIG } from './settings.ts';
 
 export type Status = 'pass' | 'pending' | 'fail';
-export const STATUS_LABEL: Record<Status, string> = { pass: '符合', pending: '待確認', fail: '未達' };
+export const STATUS_LABEL: Record<Status, string> = { pass: '符合', pending: '條件待確認', fail: '未達' };
 const STATUS_ORDER: Record<Status, number> = { pass: 0, pending: 1, fail: 2 };
 
 export interface JudgeExp extends MatchExp {
@@ -278,7 +278,7 @@ export function rankJob(rows: Array<{ j: Judgement; v: JudgeView }>): Ranked[] {
   return sorted.map(({ j }) => {
     if (j.status === 'pass') pos++;
     if (j.status === 'pending') pend++;
-    const order = j.status === 'pass' ? '。排序：分數高者先，同分依投遞時間先到先排' : j.status === 'pending' ? `。待確認中排第 ${pend}（同樣依分數高者先、同分先到先排；確認後才會有正式名次）` : '';
+    const order = j.status === 'pass' ? '。排序：分數高者先，同分依投遞時間先到先排' : j.status === 'pending' ? `。條件待確認中排第 ${pend}（同樣依分數高者先、同分先到先排；確認後才會有正式名次）` : '';
     return {
       ...j, rank: j.status === 'pass' ? pos : null, pendingRank: j.status === 'pending' ? pend : null,
       rankReason: `${STATUS_LABEL[j.status]}；加分 ${j.bonus.length}/${j.bonusTotal} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label).join('、')}）` : ''}${j.notes?.length ? `；提醒：${j.notes.join('；')}` : ''}；${tenureLine(j)}${order}`,

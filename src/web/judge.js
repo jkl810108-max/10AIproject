@@ -188,7 +188,7 @@
       for (const r of rows) {
         const c = cand.get(r.key);
         const rk = r.rank ?? (r.pendingRank ? '待' + r.pendingRank : '');
-        tb.append(el('tr', {}, el('td', { textContent: rk, title: r.rank ? '名次（只給符合者）' : r.pendingRank ? '待確認中的順序（不是名次）：確認後才會有正式名次' : '' }), nameCell(r, c),
+        tb.append(el('tr', {}, el('td', { textContent: rk, title: r.rank ? '名次（只給符合者）' : r.pendingRank ? '條件待確認中的順序（不是名次）：確認後才會有正式名次' : '' }), nameCell(r, c),
           el('td', { textContent: r.channels.join('、') + ' · ' + r.firstReceivedAt.slice(5, 10) }), statusCell(r), el('td', { textContent: r.bonusCount + '/' + r.bonusTotal }),
           el('td', {}, window.popOn(el('span', { className: 'poplink', textContent: '▸ ' + r.must.map((m) => ICON[m.status]).join(' ') + '　看逐條理由' }), () => [el('b', { textContent: r.name + '｜' + j.title + '｜逐條理由' }), detail(r)], true)),
           warnCell(c, r.flags), reviewCell(c, 8)));
@@ -217,7 +217,7 @@
       el('span', { textContent: ICON[m.status] + ' ', style: `color:${COLOR[m.status]};font-weight:bold` }), el('b', { textContent: m.label }), el('span', { textContent: '　' + m.reason }),
       ...m.evidence.slice(0, 1).map(htmlLine))),
       window.popOn(el('span', { className: 'poplink', textContent: '▸ 看全部依據與加分' }), () => [el('b', { textContent: r.name + '｜全部依據與加分' }), detail({ rankReason: '', must: r.must, bonus: r.bonus, bonusCount: r.bonusCount, bonusTotal: r.bonusTotal })], true));
-    for (const [tier, label, empty] of [['recommend', '建議推薦（必要條件全符合）', '目前沒有建議推薦'], ['possible', '可能適合（有待確認、無未達）', '目前沒有可能適合的人']]) {
+    for (const [tier, label, empty] of [['recommend', '建議推薦（必要條件全符合）', '目前沒有建議推薦'], ['possible', '可能適合（有條件待確認、無未達）', '目前沒有可能適合的人']]) {
       const list = recs.filter((r) => r.tier === tier);
       root.append(el('h3', { textContent: `${label}：${list.length} 筆` }));
       const tb2 = el('tbody');

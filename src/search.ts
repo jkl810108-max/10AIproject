@@ -120,7 +120,7 @@ export const COMPARE_ROWS: Array<[keyof Omit<CompareCol, 'key' | 'name' | 'hits'
   ['jobs', '應徵職缺'], ['channels', '管道'], ['firstReceivedAt', '首次投遞'], ['judge', '判定'], ['education', '學歷'], ['fulltime', '正職年資'], ['experiences', '工作經歷'],
   ['skills', '技能'], ['certs', '證照'], ['languages', '語文能力'], ['driverLicense', '駕照'], ['residence', '居住地'], ['availableDate', '可到職日'], ['desiredSalary', '期望待遇'],
 ];
-const STATUS_ZH: Record<string, string> = { pass: '符合', pending: '待確認', fail: '未達' };
+const STATUS_ZH: Record<string, string> = { pass: '符合', pending: '條件待確認', fail: '未達' };
 const jt = (code: string): string => jobName(code);
 
 export function comparePeople(db: DatabaseSync, keys: string[], conditions = ''): { ok: true; cols: CompareCol[]; rows: typeof COMPARE_ROWS; differs: Record<string, boolean> } | { ok: false; error: string } {

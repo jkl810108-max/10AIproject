@@ -6,7 +6,7 @@
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
   const H = { 'X-Requested-By': 'recruit-ui', 'Content-Type': 'application/json' };
-  const MUST_LABEL = { years: '相關正職年資至少幾年', keyword: '履歷有寫到關鍵字', license: '證照／駕照', schedule: '可排班時數（C 打工平台篩選題）', manual: '一律待確認，需電話詢問' };
+  const MUST_LABEL = { years: '相關正職年資至少幾年', keyword: '履歷有寫到關鍵字', license: '證照／駕照', schedule: '可排班時數（C 打工平台篩選題）', manual: '一律條件待確認，需電話詢問' };
   const BONUS_LABEL = { keyword: '履歷有寫到關鍵字', toeic: '多益分數', weekday_daytime: '平日白天可排班（篩選題）' };
   const BOX = 'border:1px solid #d6e0ee;border-radius:6px;margin:8px 0;padding:6px 10px';
   const page = $('#p8');
@@ -91,7 +91,7 @@
 
   function fields(r, kind) {
     if (kind === 'must') {
-      if (r.type === 'years') return [row('至少幾年', numIn(r, 'minYears', { min: 0.5, step: 0.5 }), ' 年（只算正職；工作性質未註明的列為待確認）'), row('相關經驗的關鍵字', groupsIn(r, 'groups', 2, '例如：Java')), row('含這些字的經歷不列計', wordsIn(r, 'exclude', '例如：門市、個人保險（可留白）'))];
+      if (r.type === 'years') return [row('至少幾年', numIn(r, 'minYears', { min: 0.5, step: 0.5 }), ' 年（只算正職；工作性質未註明的列為條件待確認）'), row('相關經驗的關鍵字', groupsIn(r, 'groups', 2, '例如：Java')), row('含這些字的經歷不列計', wordsIn(r, 'exclude', '例如：門市、個人保險（可留白）'))];
       if (r.type === 'keyword' || r.type === 'license') return [row('關鍵字', groupsIn(r, 'groups', 2, '每行一個條件；同義詞用 | 隔開，例如：SQL | MySQL'))];
       if (r.type === 'schedule') {
         // 營業日：只算這幾天的時數；只能在其他日子排班者＝未達（例如公司週六日未營業）
@@ -135,7 +135,7 @@
     const canMove = kind === 'must' ? ['years', 'keyword', 'license'].includes(r.type) : r.type === 'keyword';
     const moveTo = () => {
       if (kind === 'must' && d.must.length <= 1) { alert('每個職缺至少要有一條必要條件'); return; }
-      const note = kind === 'must' ? (r.type === 'years' ? '改成加分後只看履歷有沒有寫到關鍵字，不再要求年資。' : '') + '這條不再影響符合／待確認／未達，只影響排序。' : '這條會變成必要條件：履歷沒寫到的人會變成「待確認」。';
+      const note = kind === 'must' ? (r.type === 'years' ? '改成加分後只看履歷有沒有寫到關鍵字，不再要求年資。' : '') + '這條不再影響符合／條件待確認／未達，只影響排序。' : '這條會變成必要條件：履歷沒寫到的人會變成「條件待確認」。';
       if (!confirm('把「' + r.label + '」' + (kind === 'must' ? '改成加分條件' : '改成必要條件') + '？\n' + note)) return;
       list.splice(i, 1);
       other.push({ id: r.id, label: r.label, type: 'keyword', groups: r.groups || [] });
@@ -200,7 +200,7 @@
       isNewJob(job) ? el('div', { style: BOX + ';background:#e8f4ea;border-color:#8cc79a' }, el('b', { textContent: '這是新增的職缺，尚未儲存。' }), ' 請填好職缺資料與至少一條必要條件，試算後填原因儲存。 ', el('button', { textContent: '移除這個新職缺', onclick: removeNewJob })) : '',
       el('div', { style: BOX + ';background:#f7f9fc' }, el('b', { textContent: '這個職缺怎麼評分：' }),
         el('ul', { style: 'margin:4px 0' },
-          el('li', { textContent: '符合＝下面 ' + d.must.length + ' 條必要條件全部符合；有一條履歷沒寫到＝待確認（需詢問）；有一條寫了但不符＝未達。不淘汰，都保留紀錄。' }),
+          el('li', { textContent: '符合＝下面 ' + d.must.length + ' 條必要條件全部符合；有一條履歷沒寫到＝條件待確認（需詢問）；有一條寫了但不符＝未達。不淘汰，都保留紀錄。' }),
           el('li', { textContent: '加分：下面 ' + maxBonus + ' 條加分條件每命中一條 +1 分（最高 ' + maxBonus + ' 分），只用來排序；分數高者先，同分依投遞時間先到先排。' }),
           el('li', { textContent: '關鍵字比對：英文要完整單字相符，全形半形、大小寫視為相同，套用下方的同義詞表；比對技能、證照、工作經歷、學歷、語文、自我推薦、篩選題、作品集連結、自薦內文，不看自傳。' }),
           el('li', { textContent: '投其他職缺的人，若符合這個職缺的必要條件，會列為跨職缺推薦（職缺已關閉就不推薦）。' }))),
@@ -213,7 +213,7 @@
           ? '已關閉：不再把投其他職缺的人推薦到這個職缺。原本投這個職缺的人仍照常判定、保留紀錄。'
           : '開放中：投其他職缺的人，若符合這個職缺的必要條件，會列在「履歷覆核」下方的跨職缺推薦。' })),
       banner,
-      el('h3', { textContent: '必要條件（' + d.must.length + ' 條）：全部符合＝符合；有沒寫到的＝待確認；寫了但不符＝未達' }),
+      el('h3', { textContent: '必要條件（' + d.must.length + ' 條）：全部符合＝符合；有沒寫到的＝條件待確認；寫了但不符＝未達' }),
       el('div', { className: 'k-must' }, ...d.must.map((_, i) => card(d.must, i, 'must'))),
       el('button', { textContent: '＋ 新增必要條件', onclick: () => add('must') }),
       el('h3', { textContent: '加分條件（' + d.bonus.length + ' 條）：每條 1 分，只用來排序' }),
@@ -259,7 +259,7 @@
         el('div', { className: 'msg', textContent: '同一組的詞視為相同：條件寫了其中任何一個詞，履歷寫了同組的任何一個詞都算命中，判定理由會註明「依同義詞表視同」。只用於判定，不用於進階搜尋（搜尋請自己用 | 列同義詞）。' }),
         syn, el('button', { textContent: '＋ 新增一組同義詞', onclick: () => { S.synonyms.push({ name: '', words: [] }); changed(); drawSyn(); const ins = syn.querySelectorAll('input'); if (ins.length) ins[ins.length - 2].focus(); } })),
       el('fieldset', { style: BOX }, el('legend', { textContent: '跨職缺推薦' }),
-        el('div', { className: 'msg', textContent: '投其他職缺的人：必要條件全部符合＝「建議推薦」（一定列出）。沒有未達、但還有待確認的＝「可能適合」。兩者都另列，不計入該職缺的符合人數；週報只算建議推薦。' }),
+        el('div', { className: 'msg', textContent: '投其他職缺的人：必要條件全部符合＝「建議推薦」（一定列出）。沒有未達、但還有條件待確認的＝「可能適合」。兩者都另列，不計入該職缺的符合人數；週報只算建議推薦。' }),
         el('label', {}, el('input', { type: 'checkbox', checked: p.enabled !== false, onchange: (e) => { p.enabled = e.target.checked; changed(); } }), ' 列出「可能適合」，條件是至少已符合 '),
         numIn(p, 'minPassMust', { min: 1, step: 1, style: 'width:60px' }), ' 條必要條件'),
       el('fieldset', { style: BOX }, el('legend', { textContent: '人才庫回撈' }),
@@ -278,7 +278,7 @@
     if (j.errors) msg.append(el('ul', {}, ...j.errors.map((e) => el('li', { textContent: e }))));
   }
   function countsTable(before, after) {
-    const keys = [['pass', '符合'], ['pending', '待確認'], ['fail', '未達'], ['recommend', '建議推薦（他職缺）'], ['possible', '可能適合（他職缺）']];
+    const keys = [['pass', '符合'], ['pending', '條件待確認'], ['fail', '未達'], ['recommend', '建議推薦（他職缺）'], ['possible', '可能適合（他職缺）']];
     const tb = el('tbody');
     Object.keys(after).forEach((code) => {
       const b = before[code], a = after[code];
