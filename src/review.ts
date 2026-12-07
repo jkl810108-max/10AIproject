@@ -20,6 +20,8 @@ const dayDiff = (a: string, b: string): number => Math.round((Date.parse(`${a}T0
 export interface CandidateRow {
   key: string; jobCode: string; jobTitle: string; name: string; phone: string; email: string; channels: string[]; submissions: number;
   firstReceivedAt: string; overdue: boolean; daysElapsed: number; warnings: string[]; warnAction: number; securityFlags: string[];
+  /** 逾期且是上週以前收件的積件（收件日早於統計期間＝基準日前 7 天；與週報的「逾期積件」同一算法）。 */
+  overdueBacklog: boolean;
   decision: Decision | null; reason: string; note: string; repliedAt: string | null;
   /** 改派職缺前、在原職缺的覆核紀錄（只供查閱，不沿用到新職缺）。 */
   previousReviews: PreviousReview[];
@@ -172,6 +174,7 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
       key: r.candidate_key as string, jobCode: r.job_code as string, jobTitle: jobTitle(r.job_code as string), name: r.name as string,
       phone: r.phone as string, email: r.email as string, channels: arr(r.channels), submissions: r.submission_count as number,
       firstReceivedAt: r.first_received_at as string, daysElapsed: days, overdue: days > REPORT_CONFIG.overdue.days && !r.replied_at && !r.decision, // 已勾已回覆、或已標決定，就不算逾期
+      overdueBacklog: days > 7 && days > REPORT_CONFIG.overdue.days && !r.replied_at && !r.decision,
       ...rankWarnings(arr(r.warnings)), securityFlags: arr(r.security_flags),
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,
       previousReviews: previousOf(r),

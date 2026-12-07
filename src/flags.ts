@@ -2,8 +2,8 @@
 //   1. 住很遠（正職與兼職的範圍不同；履歷有寫可以北上會一併註明）
 //   2. 可到職日超過一個月（以「今天」為基準）
 //   3. 期望薪資超過職缺範圍
+import { configFile } from './lib/config-dir.ts';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import type { JobDef } from './lib/jobs.ts';
 import type { JudgeView } from './judge.ts';
 import { parseSalary } from './resumes.ts';
@@ -11,7 +11,7 @@ import { parseSalary } from './resumes.ts';
 export interface Flag { kind: 'commute' | 'available' | 'salary'; level: 'info' | 'warn'; text: string }
 export interface FlagConfig { provisional?: boolean; note?: string; commuteOk: string[]; commuteOkParttime: string[]; northPhrases: string[] }
 
-const DEFAULT_FLAGS_PATH = fileURLToPath(new URL('../config/flags.json', import.meta.url));
+const DEFAULT_FLAGS_PATH = configFile('flags.json');
 let flagsPath = DEFAULT_FLAGS_PATH;
 export const getFlagsPath = (): string => flagsPath;
 export function loadFlags(path = flagsPath): FlagConfig { return JSON.parse(readFileSync(path, 'utf8')) as FlagConfig; }

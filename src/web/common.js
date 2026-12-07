@@ -1,0 +1,47 @@
+// 網頁共用框架（2026-12-07 從 server.ts 的 PAGE 拆出）：分頁切換、彈出視窗、表格與篩選共用工具、職缺名稱、系統更新提示、跨分頁更新。
+// 一般 <script>（非模組）：這裡的頂層函式（showPage、popOn、tipBtn、warnBtn、cellPop、copyText…）其他分頁程式直接用 window.xxx 呼叫。
+// 各分頁程式（resumes.js、mails.js、judge.js…）載入完之後，頁面最後呼叫 startApp() 開啟第一個分頁。
+window.matchResume=(d,f)=>{if(f.ch&&!d.channels.includes(f.ch))return false;
+const yr=parseFloat(f.yr);if(yr>0){const ok=d.fulltimeMonths>=yr*12||(f.yu&&d.fulltimeUnknown>0&&d.fulltimeMonths<yr*12);if(!ok)return false}
+if(f.cs==='has'&&!d.certs.trim())return false;if(f.cs==='none'&&d.certs.trim())return false;
+const ck=(f.ck||'').trim().toLowerCase();if(ck&&!d.certs.toLowerCase().includes(ck))return false;
+const lk=(f.lk||'').trim().toLowerCase();if(lk&&!d.languages.toLowerCase().includes(lk))return false;
+if(f.st&&d.salaryType!==f.st)return false;
+if(f.st==='月薪'||f.st==='時薪'){const lo=parseFloat(f.lo),hi=parseFloat(f.hi);if(lo>=0&&!(d.salaryAmount>=lo))return false;if(hi>=0&&!(d.salaryAmount<=hi))return false}
+const q=(f.q||'').trim();if(q){if(!f.qKeys||!d.jobs.some(j=>f.qKeys.has(j.candidateKey)))return false}
+return true};
+window.quickKeys=async(q)=>{q=(q||'').trim();if(!q)return null;const j=await (await fetch('/api/quick-search?q='+encodeURIComponent(q))).json();return new Set(j.keys||[])};
+window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.className='fx';const g=document.createElement('colgroup');for(const w of widths){const c=document.createElement('col');c.style.width=w+'%';g.append(c)}t.append(g,...kids);return t};
+const $=(s)=>document.querySelector(s);let data=[];
+const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};
+// 提醒彈出視窗：點 ⚠／🛡 顯示內容，再點一次（或點別處、捲動、按 Esc）關閉
+let popAt=null;const popEl=el('div',{className:'pop',hidden:true,onclick:(e)=>e.stopPropagation()});document.body.append(popEl);
+function closePop(){popEl.hidden=true;if(popAt)popAt.classList.remove('on');popAt=null}
+function warnBtn(d,short){const n=d.warnings.length,a=d.warnAction||0,i=n-a;if(!n)return '';const lines=d.warnings.map((w,k)=>(k<a?'【需要處理】':'【僅供參考】')+w);const head='提醒：需要處理 '+a+' 項、僅供參考 '+i+' 項';return a?tipBtn(short?'⚠':'⚠ '+a+' 項','wact',head,lines):tipBtn(short?'ⓘ':'ⓘ '+i+' 項','winfo',head,lines)}
+// 詳細資料一律用彈出視窗顯示（不在表格裡展開，表格不會變形）；wide＝較寬的視窗（逐條理由、原信、草稿）
+function popOpen(b,nodes,wide){closePop();popAt=b;b.classList.add('on');popEl.classList.toggle('wide',!!wide);popEl.scrollTop=0;popEl.replaceChildren(...nodes);popEl.hidden=false;const r=b.getBoundingClientRect(),w=popEl.offsetWidth,h=popEl.offsetHeight;let x=Math.max(8,Math.min(r.right-w,window.innerWidth-w-8));let y=r.bottom+6;if(y+h>window.innerHeight-8)y=Math.max(8,r.top-h-6);popEl.style.left=x+'px';popEl.style.top=y+'px'}
+function popOn(b,build,wide){if(!b.title)b.title='點一下看內容，再點一下關閉';if(b.tagName!=='BUTTON')b.tabIndex=0;b.onclick=async(e)=>{e.stopPropagation();if(popAt===b){closePop();return}const n=await build();if(n)popOpen(b,n,wide)};b.onkeydown=(e)=>{if(b.tagName!=='BUTTON'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();b.click()}};return b}
+function tipBtn(txt,cls,head,lines){return popOn(el('span',{className:cls+' tipbtn',textContent:txt}),()=>[el('b',{textContent:head}),el('ul',{},...lines.map(x=>el('li',{textContent:x})))])}
+document.addEventListener('click',closePop);window.addEventListener('scroll',(e)=>{if(e.target instanceof Node&&popEl.contains(e.target))return;closePop()},true);document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closePop()});
+// 履歷覆核已整合進 judge.js（p4）；其他地方呼叫 load() 時重載該頁
+async function load(){if(window.reloadJudge)await window.reloadJudge()}
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch{return false}}
+function more(preview,lines){return cellPop(preview,preview,lines)}
+// 表格儲存格：顯示摘要，點一下跳出視窗看完整內容，再點一下關閉（與「提醒」相同）
+function splitList(s){const a=String(s).split(/[、，,；;\n]+/).map(x=>x.trim()).filter(Boolean);return a.length?a:[String(s)]}
+function cellPop(preview,head,lines,wrap){const b=tipBtn('','cellpop',head,lines);b.title='點一下看完整內容，再點一下關閉';b.replaceChildren(wrap?el('span',{className:'pvw',textContent:preview}):el('span',{className:'pv',textContent:'▸ '+preview}));return b}
+const none=()=>el('span',{className:'dim',textContent:'—'});
+window.jobNames={};window.jobName=(c)=>c?(window.jobNames[c]||c):'未對應職缺';window.loadJobNames=async()=>{try{const m=await (await fetch('/api/search-presets')).json();window.jobNames={};(m.jobs||[]).forEach(j=>{window.jobNames[j.code]=j.title})}catch(e){}};window.loadJobNames();
+// 系統重開提示：每 5 秒比對啟動代號，不同時在右下角顯示「重新整理」提示（不自動重載，避免打斷操作）
+let bootId=null;const bootTip=el('div',{className:'boottip',hidden:true},el('span',{textContent:'系統已更新。'}),el('button',{className:'primary',textContent:'重新整理',onclick:()=>location.reload()}),el('button',{textContent:'稍後',onclick:()=>{bootTip.hidden=true}}));document.body.append(bootTip);
+setInterval(async()=>{try{const j=await (await fetch('/api/boot',{cache:'no-store'})).json();if(bootId===null)bootId=j.boot;else if(j.boot!==bootId){bootId=j.boot;bootTip.hidden=false}}catch(e){}},5000);fetch('/api/boot').then(r=>r.json()).then(j=>{if(bootId===null)bootId=j.boot}).catch(()=>{});
+// 跨分頁更新：改評分條件、重複與修正、轉成履歷、刪除或還原資料後呼叫
+window.refreshAfterRules=async()=>{await window.loadJobNames();if(window.refreshStatus)await window.refreshStatus();await load();if(window.loadResumes)await window.loadResumes();if(window.loadMails)await window.loadMails();if(window.markSearchStale)window.markSearchStale();if(window.refreshBadges)window.refreshBadges()};
+const H={'X-Requested-By':'recruit-ui'};
+function logIt(r,sel){const l=$(sel||'#log');l.className='log '+(r.ok?'ok':'err');l.textContent=(r.ok?'成功：':'未完成：')+r.message+(r.errors&&r.errors.length?'\n- '+r.errors.join('\n- '):'')}
+async function busy(on){document.querySelectorAll('button').forEach(b=>b.disabled=on)}
+const ALIAS={p7:'p1',p6:'p3',p2:'p4'},SUBS={p1:['p7'],p3:['p6']};
+function showPage(id){const sec=(id==='p7'||id==='p6')?id:null;if(ALIAS[id])id=ALIAS[id];document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.firstChild.textContent;history.replaceState(null,'','#'+id);const H2=window.pageHooks||{};const ps=[id,...(SUBS[id]||[])].map(x=>H2[x]?Promise.resolve(H2[x]()).catch(()=>{}):null);if(sec)Promise.all(ps).then(()=>document.getElementById(sec).scrollIntoView({block:'start'}))}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
+// 開啟網址指定的分頁（#p1～#p12），並載入郵件匣與匯入狀態（左側選單的郵件匣徽章也靠這個）
+function startApp(){showPage(/^#p([1-9]|1[0-2])$/.test(location.hash)?location.hash.slice(1):'p1');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}

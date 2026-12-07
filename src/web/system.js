@@ -60,3 +60,14 @@
     list.replaceChildren(el('div', { className: 'wrap' }, el('table', {}, head, el('tbody', {}, ...bs.map(row)))));
   };
 })();
+
+// 資料位置與「刪除全部資料」（2026-12-07 從 server.ts 的 PAGE 移過來）
+(function () {
+async function loadSys(){const j=await (await fetch('/api/system')).json();$('#syspaths').replaceChildren(...[['資料庫',j.db],['信件副本',j.inbox],['刪除前備份',j.backup],['規則修改紀錄',j.rulesHistory]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v||'—'})]));if(window.sysExtra)window.sysExtra(j)}
+window.pageHooks=window.pageHooks||{};window.pageHooks.p9=loadSys;
+document.querySelectorAll('.clr').forEach(b=>b.onclick=async()=>{
+const c=prompt('將刪除全部資料：候選人、投遞、經歷、專員的勾選／理由／備註、重複判定、欄位修正紀錄，以及專案內複製的信件副本（你電腦上的原始信件不受影響；搜尋條件與評分條件設定保留）。\n刪除前會自動備份資料庫。\n確定請輸入：del');
+if(c!=='del'){logIt({ok:false,message:'已取消，沒有刪除任何資料。'},'#syslog');return}
+busy(true);try{const r=await fetch('/api/clear',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({confirm:c})});logIt(await r.json(),'#syslog')}catch(e){logIt({ok:false,message:String(e)},'#syslog')}
+busy(false);await window.refreshAfterRules()});
+})();

@@ -8,7 +8,8 @@ import { openDb } from '../src/db.ts';
 import { judge, judgeAll, loadJudgeViews, monthsUnion, parseSchedule } from '../src/judge.ts';
 import type { JudgeExp, JudgeView } from '../src/judge.ts';
 import { ROOT, importInbox, inboxDirOf } from '../src/pipeline.ts';
-import { loadRules, validateRules } from '../src/rules.ts';
+import { getRulesPath, loadRules, validateRules } from '../src/rules.ts';
+import { OFFICIAL_CONFIG_DIR } from '../src/lib/config-dir.ts';
 import { listJudgements } from '../src/judgements.ts';
 import { createReviewServer } from '../src/server.ts';
 
@@ -30,9 +31,14 @@ const view = (o: Partial<JudgeView> = {}): JudgeView => ({
 const mustOf = (j: ReturnType<typeof judge>, id: string) => j.must.find((m) => m.id === id)!;
 
 describe('規則檔', () => {
-  it('config/rules.json 通過驗證，七個職缺都有必要條件', () => {
+  it('測試用固定規則（test/fixtures/config/rules.json）通過驗證，七個職缺都有必要條件', () => {
+    assert.ok(getRulesPath().includes('fixtures'), '測試應使用固定設定，不讀正式的 config/');
     assert.deepEqual(validateRules(rules), []);
     for (const k of ['J01', 'J02', 'J03', 'J04', 'J05', 'J06', 'J07']) assert.ok(rules.jobs[k].must.length > 0);
+  });
+  it('正式的 config/rules.json 也通過驗證（人資改過條件也要是合法格式）', () => {
+    const official = loadRules(join(OFFICIAL_CONFIG_DIR, 'rules.json'));
+    assert.deepEqual(validateRules(official), []);
   });
 });
 

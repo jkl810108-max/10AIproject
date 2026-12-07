@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "provisional": true,
+  "note": "依readme.md 第二篇第三章 A1–A3、B4–B6、C8、D12 的已確認回覆整理，並參考 resume-hub 的做法。必要條件決定符合／待確認／未達；加分條件每條 1 分，只用來排序（分數高者先，同分依投遞時間先到先排）。履歷沒寫＝待確認，寫了但不符＝未達。學歷與科系不是條件。每組 groups 的意思：每一組至少命中一個詞，全部組都命中才算。J04 出差依 A1 一律『待確認，需電話』。J05 排班【暫定，2026-12-02 依需求改】改用 C 打工平台篩選題答案自動判定（type: schedule）：可排班時段每週合計 ≥ 24 小時且每次 ≥ 4 小時＝符合，寫了但不足＝未達，沒有回答或看不懂＝待確認；要改回 A1 的一律待確認，把 schedule 改回 manual 即可。J05 的 businessDays【暫定，2026-12-07 依人資模擬測試 HR-03 與訪談逐字稿「公司週六日未營業、僅能週六日排班者為未達」】可排班的日子全都不是營業日（只能週六日）＝未達；平日與週末都有者照原算法計算、只在引用中提醒（週末時數是否扣除待人資確認）；J07 Excel【暫定，2026-12-07 依人資模擬測試 HR-09 與職缺說明「熟悉 Excel 函數與樞紐分析」】改為 Excel＋（函數或樞紐分析）兩組，只寫 Excel＝待確認；若週末開始營業，在「評分條件設定」勾選週六日即可。比對時會套用 config/synonyms.json 的同義詞表（暫定）。",
+  "recommend": {
+    "note": "【暫定】跨職缺推薦分兩層，都另列、不計入該職缺的符合人數：建議推薦＝必要條件全符合；可能適合＝沒有未達、有待確認，且至少 minPassMust 條必要條件已符合（避免只因『需電話確認』的條件就把所有人列入）。",
+    "possible": { "enabled": true, "minPassMust": 1 }
+  },
+  "talentPool": {
+    "note": "【暫定，2026-12-03 新增】人才庫回撈：曾在任一職缺被標 decisions 所列決定的人，若目前符合其他開放中職缺的全部必要條件，列在「判定結果」最下方；在「評分條件設定」重新開放職缺或修改條件時，若有人因此變成符合，會主動提醒。只提醒，不改人工決定。",
+    "decisions": ["備取", "不適合"]
+  },
+  "jobs": {
+    "J01": {
+      "must": [
+        { "id": "java-years", "label": "2 年以上 Java 開發正職經驗", "type": "years", "groups": [["Java"]], "exclude": [], "minYears": 2 },
+        { "id": "sql", "label": "會 SQL／關聯式資料庫", "type": "keyword", "groups": [["SQL", "MySQL", "Oracle", "PostgreSQL", "MS SQL", "關聯式資料庫"]] }
+      ],
+      "bonus": [
+        { "id": "springboot", "label": "Spring Boot", "type": "keyword", "groups": [["Spring Boot", "SpringBoot"]] },
+        { "id": "docker-k8s", "label": "Docker／Kubernetes", "type": "keyword", "groups": [["Docker", "Kubernetes", "K8s"]] },
+        { "id": "cloud", "label": "Azure 或 AWS 雲端經驗", "type": "keyword", "groups": [["Azure", "AWS"]] },
+        { "id": "finance", "label": "金融保險專案經驗", "type": "keyword", "groups": [["金融", "保險", "銀行", "理賠", "壽險"]] }
+      ]
+    },
+    "J02": {
+      "must": [
+        { "id": "vue-react-years", "label": "1 年以上 Vue 或 React 正職經驗", "type": "years", "groups": [["Vue", "React", "Vue.js", "Vue 3"]], "exclude": [], "minYears": 1 },
+        { "id": "html-css-js", "label": "HTML／CSS／JavaScript", "type": "keyword", "groups": [["HTML", "HTML/CSS", "HTML5"], ["CSS", "HTML/CSS", "CSS3", "SCSS"], ["JavaScript", "JS"]] }
+      ],
+      "bonus": [
+        { "id": "typescript", "label": "TypeScript", "type": "keyword", "groups": [["TypeScript"]] },
+        { "id": "vue", "label": "Vue（團隊使用 Vue 3）", "type": "keyword", "groups": [["Vue", "Vue.js", "Vue 3"]] },
+        { "id": "portfolio", "label": "作品集或 GitHub", "type": "keyword", "groups": [["作品集", "GitHub", "portfolio"]] }
+      ]
+    },
+    "J03": {
+      "must": [
+        { "id": "sa-years", "label": "2 年以上系統分析或需求訪談經驗", "type": "years", "groups": [["系統分析", "需求訪談", "需求分析", "SA", "SRS"]], "exclude": [], "minYears": 2 },
+        { "id": "srs-flow", "label": "能撰寫 SRS 與流程圖", "type": "keyword", "groups": [["SRS", "需求規格書", "規格書"], ["流程圖", "BPMN", "Visio", "Draw.io", "UML"]] }
+      ],
+      "bonus": [
+        { "id": "domain", "label": "CRM、客服系統或金融保險專案", "type": "keyword", "groups": [["CRM", "客服系統", "金融", "保險", "理賠"]] },
+        { "id": "pmp", "label": "PMP 證照", "type": "keyword", "groups": [["PMP"]] },
+        { "id": "sql", "label": "能寫 SQL", "type": "keyword", "groups": [["SQL"]] }
+      ]
+    },
+    "J04": {
+      "must": [
+        { "id": "cs-years", "label": "1 年以上客服中心實務或客服／CRM 系統導入經驗", "type": "years", "groups": [["客服", "CRM", "客服中心", "客服系統", "客服平台", "系統導入"]], "exclude": [], "minYears": 1 },
+        { "id": "travel", "label": "可配合全臺出差", "type": "manual", "question": "是否可配合全臺出差（每月約 4–6 天）", "hintGroups": [["可配合出差", "可出差", "配合出差", "接受出差", "能出差", "可配合全臺出差"]] }
+      ],
+      "bonus": [
+        { "id": "japanese", "label": "日文 N2 以上", "type": "keyword", "groups": [["N1", "N2"]] },
+        { "id": "training", "label": "教育訓練或簡報經驗", "type": "keyword", "groups": [["教育訓練", "簡報", "訓練"]] },
+        { "id": "implementation", "label": "系統導入經驗", "type": "keyword", "groups": [["導入"]] }
+      ]
+    },
+    "J05": {
+      "must": [
+        { "id": "schedule", "label": "每週可排班 24 小時以上、每次 4 小時起", "type": "schedule", "minWeeklyHours": 24, "minSessionHours": 4, "businessDays": [0, 1, 2, 3, 4], "question": "每週可排班是否達 24 小時、每次是否 4 小時起", "showSchedule": true }
+      ],
+      "bonus": [
+        { "id": "cs-exp", "label": "客服或電話服務經驗", "type": "keyword", "groups": [["客服", "電話"]] },
+        { "id": "taiwanese", "label": "會台語", "type": "keyword", "groups": [["台語", "臺語"]] },
+        { "id": "weekday-day", "label": "平日白天可排班", "type": "weekday_daytime" }
+      ]
+    },
+    "J06": {
+      "must": [
+        { "id": "b2b-years", "label": "1 年以上 B2B 業務經驗（門市、個人保險業務不列計）", "type": "years", "groups": [["業務", "銷售", "客戶經理", "BD"], ["企業客戶", "B2B", "企業", "法人", "公司客戶"]], "exclude": ["門市", "個人保險", "壽險業務員", "保險業務"], "minYears": 1 },
+        { "id": "license", "label": "普通小型車駕照", "type": "license", "groups": [["普通小型車", "小型車", "職業小型車", "汽車駕照"]] }
+      ],
+      "bonus": [
+        { "id": "saas", "label": "軟體或 SaaS 銷售經驗", "type": "keyword", "groups": [["軟體", "SaaS", "系統"]] },
+        { "id": "performance", "label": "能具體說明過往業績", "type": "keyword", "groups": [["業績", "新簽", "前三名", "達成率"]] },
+        { "id": "finance-client", "label": "金融保險業客戶", "type": "keyword", "groups": [["金融", "保險", "銀行"]] }
+      ]
+    },
+    "J07": {
+      "must": [
+        { "id": "admin-years", "label": "1 年以上行政或總務經驗", "type": "years", "groups": [["行政", "總務", "庶務", "採購", "文件收發"]], "exclude": [], "minYears": 1 },
+        { "id": "excel", "label": "熟悉 Excel 函數與樞紐分析", "type": "keyword", "groups": [["Excel"], ["函數", "樞紐", "樞紐分析", "VLOOKUP", "XLOOKUP", "Pivot"]] }
+      ],
+      "bonus": [
+        { "id": "procurement", "label": "採購或活動籌辦經驗", "type": "keyword", "groups": [["採購", "活動", "尾牙", "籌辦"]] },
+        { "id": "toeic", "label": "多益 650 以上", "type": "toeic", "min": 650 }
+      ]
+    }
+  }
+}

@@ -14,10 +14,10 @@ export interface DashJob {
 }
 export interface Dashboard {
   scope: DashScope; asOf: string; from: string | null; to: string | null;
-  kpi: { people: number; resumes: number; pass: number; undecided: number; overdue: number };
+  kpi: { people: number; resumes: number; pass: number; undecided: number; overdue: number; overdueWeek: number; overdueBacklog: number };
   jobs: DashJob[];
   /** 目前狀態（全部資料），不受期間切換影響。 */
-  todo: { overdue: number; undecided: number; dupPending: number; unknownMails: number };
+  todo: { overdue: number; overdueWeek: number; overdueBacklog: number; undecided: number; dupPending: number; unknownMails: number };
   channelGroups: ChannelGroup[]; minSample: number; metricLabel: string; overdueDays: number;
 }
 
@@ -26,6 +26,9 @@ const ALL = { from: '0000-01-01', to: '9999-12-31' };
 export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all'): Dashboard {
   const all = buildReport(db, ALL);
   const rep = scope === 'week' ? buildReport(db) : all;
+  // 逾期分「本週收件」與「上週以前的積件」：用週報預設期間（基準日前 7 天）分，與週報一致
+  const wk = scope === 'week' ? rep : buildReport(db);
+  const od = { overdueWeek: wk.overview.overdueWeek, overdueBacklog: wk.overview.overdueBacklog };
   const rules = loadRules();
   const jobs = rep.jobs.map((j): DashJob => ({
     code: j.code, title: j.title, closed: !!rules.jobs[j.code]?.closed, people: j.people,
@@ -39,10 +42,10 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all'): Dash
     kpi: {
       people: rep.overview.people, resumes: rep.overview.resumes,
       pass: jobs.reduce((n, j) => n + j.pass, 0), // 各職缺合計：同一人投兩個職缺都符合，各算 1
-      undecided: undecidedOf(jobs), overdue: rep.overdue.length,
+      undecided: undecidedOf(jobs), overdue: rep.overdue.length, ...od,
     },
     jobs,
-    todo: { overdue: all.overdue.length, undecided: undecidedOf(all.jobs), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length },
+    todo: { overdue: all.overdue.length, ...od, undecided: undecidedOf(all.jobs), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length },
     channelGroups: rep.channelGroups, minSample: rep.minSample, metricLabel: rep.metricLabel, overdueDays: rep.overdueDays,
   };
 }

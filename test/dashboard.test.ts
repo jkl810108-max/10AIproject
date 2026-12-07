@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { buildDashboard } from '../src/dashboard.ts';
 import { openDb } from '../src/db.ts';
 import { ROOT, importInbox, inboxDirOf } from '../src/pipeline.ts';
-import { saveReview } from '../src/review.ts';
+import { listCandidates, saveReview } from '../src/review.ts';
 import { buildReport } from '../src/report.ts';
 import { createReviewServer } from '../src/server.ts';
 
@@ -55,6 +55,20 @@ describe('儀表板', () => {
     assert.equal(d.kpi.undecided, d.jobs.reduce((n, j) => n + j.people, 0) - 1);
     assert.equal(d.todo.undecided, d.kpi.undecided);
   });
+  it('逾期分「本週收件」與「上週以前的積件」，與週報一致；履歷覆核的每一列也標得出積件', () => {
+    const p2 = join(tmp, 'od.db');
+    const d2 = join(inboxDirOf(p2), '20261001000000');
+    mkdirSync(d2, { recursive: true });
+    writeFileSync(join(d2, 'a.eml'), mail('丙三', 'Java 後端工程師', '0922222001', 'Thu, 01 Oct 2026 10:00:00 +0800')); // 本週、4 天 → 逾期（本週）
+    writeFileSync(join(d2, 'b.eml'), mail('丁四', 'Java 後端工程師', '0922222002', 'Mon, 14 Sep 2026 10:00:00 +0800')); // 上週以前 → 逾期積件
+    importInbox(p2);
+    const [d, rep, cs] = withDb(p2, (db) => [buildDashboard(db, 'all'), buildReport(db), listCandidates(db)] as const);
+    assert.deepEqual([d.kpi.overdueWeek, d.kpi.overdueBacklog, d.kpi.overdue], [1, 1, 2]);
+    assert.deepEqual([d.todo.overdueWeek, d.todo.overdueBacklog], [rep.overview.overdueWeek, rep.overview.overdueBacklog]);
+    const by = (n: string) => cs.find((c) => c.name === n)!;
+    assert.deepEqual([by('丙三').overdue, by('丙三').overdueBacklog], [true, false]);
+    assert.deepEqual([by('丁四').overdue, by('丁四').overdueBacklog], [true, true]);
+  });
   it('本週：與週報同一套算法（同樣的期間、人數、管道分組）；待辦仍是全部資料', () => {
     const [d, rep, all] = withDb(dbPath, (db) => [buildDashboard(db, 'week'), buildReport(db), buildDashboard(db, 'all')] as const);
     assert.deepEqual([d.from, d.to], [rep.weekStart, rep.weekEnd]);
@@ -76,7 +90,8 @@ describe('儀表板', () => {
     const html = await (await fetch(base + '/')).text();
     assert.ok(html.includes('/web/dashboard.js'));
     assert.ok(html.includes('data-p="p4">履歷覆核<span class="nbadge'));
-    assert.ok(html.includes('ct.firstChild.textContent'));
+    assert.ok(html.includes('/web/common.js'));
+    assert.ok((await (await fetch(base + '/web/common.js')).text()).includes('ct.firstChild.textContent'), '麵包屑在 common.js 的 showPage');
     assert.equal((await fetch(base + '/web/dashboard.js')).status, 200);
   });
   // 放最後：建立新資料庫在平行測試時可能要好幾秒，放中間會讓伺服器的閒置連線逾時

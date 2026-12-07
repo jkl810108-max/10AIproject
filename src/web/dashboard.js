@@ -6,6 +6,8 @@
   const page = document.querySelector('#p10');
   if (!page) return;
   const go = (id) => { if (window.showPage) window.showPage(id); };
+  // 前往履歷覆核並套用「覆核」篩選（todo＝尚未覆核、od＝逾期全部、odw＝逾期本週收件、odb＝逾期積件）
+  const goReview = (rv) => { if (window.openReview) window.openReview(rv); else go('p4'); };
   const pct = (x) => (x === null || x === undefined ? '—' : Math.round(x * 100) + '%');
   const C = { pass: '#2e9d5b', pending: '#e6a23c', fail: '#d9534f', unscored: '#cbd5e1', bar: '#2f4fb0' };
 
@@ -58,21 +60,21 @@
   const body = el('div', {}, el('p', { className: 'dim', textContent: '載入中…' }));
   page.append(el('div', { className: 'dhead' }, el('div', {}, el('h1', { textContent: '儀表板', style: { margin: '0' } }), sub), el('div', { className: 'seg' }, segAll, segWeek)), body);
 
-  const kpi = (k, v, d, to, red) => el('div', { className: 'kpi', title: '點一下前往', onclick: () => go(to) }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v' + (red ? ' red' : ''), textContent: String(v) }), el('div', { className: 'd', textContent: d }));
+  const kpi = (k, v, d, to, red) => el('div', { className: 'kpi', title: '點一下前往', onclick: () => (typeof to === 'function' ? to() : go(to)) }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v' + (red ? ' red' : ''), textContent: String(v) }), el('div', { className: 'd', textContent: d }));
   const card = (title, hint, ...k) => el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: title }), hint), ...k);
 
   function funnel(d) {
     const max = Math.max(1, ...d.jobs.map((j) => j.people));
-    const legend = el('span', { className: 'lg' }, ...[['符合', C.pass], ['待確認', C.pending], ['未達', C.fail], ['未評分', C.unscored]].flatMap(([t, c]) => [el('i', { style: { background: c } }), t]));
+    const legend = el('span', { className: 'lg' }, ...[['符合', C.pass], ['條件待確認', C.pending], ['未達', C.fail], ['未評分', C.unscored]].flatMap(([t, c]) => [el('i', { style: { background: c } }), t]));
     const rows = d.jobs.map((j) => {
       const seg = (n, c, t) => (n ? el('span', { style: { width: (n / max) * 100 + '%', background: c }, title: t + ' ' + n + ' 人' }) : '');
       return el('div', { className: 'frow' },
         el('div', { className: 'nm', title: j.title, textContent: j.title + (j.closed ? '（不再招募）' : '') }),
-        el('div', { className: 'track', title: '符合 ' + j.pass + '、待確認 ' + j.pending + '、未達 ' + j.fail + (j.unscored ? '、未評分 ' + j.unscored : '') }, seg(j.pass, C.pass, '符合'), seg(j.pending, C.pending, '待確認'), seg(j.fail, C.fail, '未達'), seg(j.unscored, C.unscored, '未評分')),
+        el('div', { className: 'track', title: '符合 ' + j.pass + '、條件待確認 ' + j.pending + '、未達 ' + j.fail + (j.unscored ? '、未評分 ' + j.unscored : '') }, seg(j.pass, C.pass, '符合'), seg(j.pending, C.pending, '條件待確認'), seg(j.fail, C.fail, '未達'), seg(j.unscored, C.unscored, '未評分')),
         el('div', { className: 'num', textContent: String(j.people) }),
         el('div', { className: 'dec' }, '進面試 ', el('b', { textContent: String(j.interview) }), '　備取 ', el('b', { textContent: String(j.backup) }), '　不適合 ', el('b', { textContent: String(j.unsuitable) })));
     });
-    const head = el('div', { className: 'frow h' }, el('div', { textContent: '職缺' }), el('div', { textContent: '必要條件判定（人數去重）' }), el('div', { className: 'num', textContent: '人數' }), el('div', { className: 'dec', textContent: '覆核決定' }));
+    const head = el('div', { className: 'frow h' }, el('div', { textContent: '職缺' }), el('div', { textContent: '必要條件判定（系統，人數去重）' }), el('div', { className: 'num', textContent: '人數' }), el('div', { className: 'dec', textContent: '覆核決定（人資）' }));
     const c = card('各職缺招募漏斗', legend, head, ...rows, el('div', { className: 'hint', style: { marginTop: '6px' }, textContent: '跨職缺推薦另列，不計入符合人數；點此看各職缺的判定與理由 →' }));
     c.lastChild.style.cursor = 'pointer'; c.lastChild.onclick = () => go('p4');
     return c;
@@ -80,11 +82,12 @@
 
   function todo(d) {
     const t = d.todo;
-    const row = (label, n, to, hot) => el('div', { className: 'todo', onclick: () => go(to), title: '點一下前往' }, el('span', { textContent: label }),
+    const row = (label, n, to, hot) => el('div', { className: 'todo', onclick: () => (typeof to === 'function' ? to() : go(to)), title: '點一下前往' }, el('span', { textContent: label }),
       n ? el('span', { className: 'pill' + (hot ? ' red' : ''), textContent: String(n) }) : el('span', { className: 'pill ok', textContent: '✓', title: '沒有待處理' }));
     return card('待辦', el('span', { className: 'hint', textContent: '目前狀態，不受期間切換影響' }),
-      row('逾期未回覆（超過 ' + d.overdueDays + ' 天、未決定且未勾已回覆）', t.overdue, 'p4', true),
-      row('尚未決定的覆核', t.undecided, 'p4'),
+      row('逾期：本週收件（超過 ' + d.overdueDays + ' 天、未決定且未勾已回覆）', t.overdueWeek, () => goReview('odw'), true),
+      row('逾期積件：上週以前收件、仍未處理', t.overdueBacklog, () => goReview('odb'), true),
+      row('尚未覆核（人資還沒標決定）', t.undecided, () => goReview('todo')),
       row('待確認的疑似重複', t.dupPending, 'p6'),
       row('無法判斷郵件（郵件匣）', t.unknownMails, 'p3'));
   }
@@ -113,8 +116,9 @@
       el('div', { className: 'kpis' },
         kpi('投遞人數', k.people, '履歷 ' + k.resumes + ' 封（同一人算 1 位）', 'p1'),
         kpi('符合人數', k.pass, '各職缺合計；同一人投兩職缺各計 1', 'p4'),
-        kpi('待覆核', k.undecided, '尚未標示決定', 'p4'),
-        kpi('逾期未回覆', k.overdue, '超過 ' + d.overdueDays + ' 天仍未處理', 'p4', k.overdue > 0)),
+        kpi('尚未覆核（人資）', k.undecided, '人資還沒標決定', () => goReview('todo')),
+        kpi('逾期未回覆', k.overdue, '本週收件 ' + k.overdueWeek + '、積件 ' + k.overdueBacklog + '（超過 ' + d.overdueDays + ' 天仍未處理）', () => goReview('od'), k.overdue > 0)),
+      el('p', { className: 'hint', style: { margin: '0 0 12px' }, textContent: '「條件待確認」是系統的判定：履歷缺少某條必要條件的證據（例如出差、駕照要電話確認）；「尚未覆核」是人資還沒標決定（進面試／備取／不適合）。兩者不同：條件待確認的人也要人資覆核。' }),
       funnel(d), todo(d), channels(d),
       el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: '每週招募週報' }),
         el('button', { type: 'button', textContent: '前往週報 →', onclick: () => go('p5') })),

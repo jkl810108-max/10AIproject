@@ -1,5 +1,5 @@
+import { configFile } from './config-dir.ts';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 export interface JobDef {
   code: string;
@@ -14,7 +14,7 @@ export interface JobDef {
 
 export interface JobsFile { _說明?: string; jobs: JobDef[] }
 
-const DEFAULT_JOBS_PATH = fileURLToPath(new URL('../../config/jobs.json', import.meta.url));
+const DEFAULT_JOBS_PATH = configFile('jobs.json');
 let jobsPath = DEFAULT_JOBS_PATH;
 export const getJobsPath = (): string => jobsPath;
 export function loadJobsFile(path = jobsPath): JobsFile { return JSON.parse(readFileSync(path, 'utf8')) as JobsFile; }

@@ -1,6 +1,6 @@
 // 基準日（「今天」）與週報／逾期的設定，來自 config/report.json。全系統的「今天」只從這裡來（年資、逾期、旗標、週報）。
+import { configFile } from './lib/config-dir.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 export type ChannelMetric = 'pass_rate' | 'pass_pending_rate' | 'pass_count';
 export interface ReportConfig {
@@ -9,7 +9,7 @@ export interface ReportConfig {
   report: { metric: ChannelMetric; minSample: number };
 }
 
-const DEFAULT_PATH = fileURLToPath(new URL('../config/report.json', import.meta.url));
+const DEFAULT_PATH = configFile('report.json');
 let path = DEFAULT_PATH;
 const load = (): ReportConfig => JSON.parse(readFileSync(path, 'utf8')) as ReportConfig;
 

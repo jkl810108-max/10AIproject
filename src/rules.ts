@@ -1,6 +1,6 @@
 // 職缺條件規則（config/rules.json）。必要條件決定「符合／待確認／未達」；加分條件每條 1 分，只用來排序。
+import { configFile } from './lib/config-dir.ts';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 export type MustType = 'years' | 'keyword' | 'license' | 'schedule' | 'manual';
 export type BonusType = 'keyword' | 'toeic' | 'weekday_daytime';
@@ -70,7 +70,7 @@ export function validateRules(r: RulesFile): string[] {
   return errs;
 }
 
-const DEFAULT_RULES_PATH = fileURLToPath(new URL('../config/rules.json', import.meta.url));
+const DEFAULT_RULES_PATH = configFile('rules.json');
 let rulesPath = DEFAULT_RULES_PATH;
 /** 目前使用的規則檔路徑（測試可改成暫存檔，不動正式的 config/rules.json）。 */
 export const getRulesPath = (): string => rulesPath;

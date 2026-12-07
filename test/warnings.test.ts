@@ -4,7 +4,8 @@ import { describe, it } from 'node:test';
 import { rankWarnings, warnLevel } from '../src/lib/warnings.ts';
 import { readFileSync } from 'node:fs';
 
-const PAGE = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+// 頁面 HTML 在 server.ts，畫面程式在 src/web/（2026-12-07 從 PAGE 拆出）
+const PAGE = ['../src/server.ts', '../src/web/common.js', '../src/web/resumes.js'].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 
 describe('#41 提醒分級', () => {
   it('說明性質的提醒＝僅供參考', () => {
@@ -33,7 +34,9 @@ describe('履歷資料表可篩選紅色提醒', () => {
   it('篩選列有「提醒」選單，依 warnAction 篩選，重設條件會清掉', () => {
     assert.match(PAGE, /<select id="rwarn">.*有紅色 ⚠（需要處理）.*只有灰色 ⓘ.*沒有提醒/);
     assert.match(PAGE, /if\(wf==='act'&&!d\.warnAction\)continue;/);
-    assert.match(PAGE, /'rsmin','rsmax','rwarn'\]/);
+    assert.match(PAGE, /'rsmin','rsmax','rwarn','rexp'\]/);
+    assert.match(PAGE, /<select id="rexp">.*沒有逐段經歷/, '工作經歷篩選（沒有逐段經歷＝解析不完整）');
+    assert.match(PAGE, /if\(xf==='none'&&d\.experiences\.length\)continue;/);
     assert.match(PAGE, /<option value="any">有提醒（紅色或灰色）<\/option>/);
     assert.match(PAGE, /if\(wf==='any'&&!d\.warnings\.length\)continue;/);
   });

@@ -254,6 +254,10 @@ export function createReviewServer(opts: string | Ctx): Server {
     }
   });
   server.on('close', () => db.close());
+  // 匯入、重算等同步工作會卡住事件迴圈；伺服器端的閒置連線逾時若比瀏覽器／fetch 短，
+  // 對方剛好重用那條連線時會收到 ECONNRESET（測試偶發）。伺服器端放長，讓用戶端先收掉閒置連線。
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 
   function renderManagerList(): string {
     const rows = managerList(db);
@@ -282,7 +286,7 @@ const PAGE = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><m
 body{font-family:"Microsoft JhengHei",sans-serif;margin:16px;color:#222}h1{font-size:20px;margin:0 0 8px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0 12px}select,input,button,textarea{font:inherit;padding:4px 6px}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 8px;font-size:13px;vertical-align:top;text-align:left}th{background:#2f5d8a;color:#fff;position:sticky;top:0}
-.od{color:#b00020;font-weight:bold}.warn{color:#a15c00;cursor:pointer}.nbadge{margin-left:6px;padding:0 7px;border-radius:9px;background:#475569;color:#fff;font-size:11px;font-weight:bold;line-height:18px;display:inline-block}.nbadge.hot{background:#dc2626}.wact{color:#b00020;font-weight:bold;cursor:pointer}.winfo{color:#8a94a3;cursor:pointer}.tipbtn{border-radius:4px;padding:0 2px}.tipbtn:hover,.tipbtn.on{background:#fff1d6}.pop{position:fixed;z-index:50;max-width:480px;max-height:60vh;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 14px;font-size:14.5px;line-height:1.65}.pop b{font-size:15px}.pop.wide{max-width:min(760px,calc(100vw - 32px));max-height:70vh}.pop .mailtext,.pop .draft{max-height:none}.poplink{color:#2f5d8a;cursor:pointer;border-radius:4px;padding:0 2px}.poplink:hover,.poplink.on{background:#fff1d6}.pop ul{margin:6px 0 0;padding-left:20px}.pop li{margin-bottom:4px;white-space:pre-wrap;overflow-wrap:anywhere}.cellpop{display:block;cursor:pointer}.cellpop .pv{max-width:100%}.pvw{text-decoration:underline dotted #94a3b8;text-underline-offset:3px}.sec{color:#b00020;cursor:pointer}.msg{min-height:1.2em;font-size:13px}.ok{color:#1b7a2b}.err{color:#b00020}
+.od{color:#b00020;font-weight:bold}.pendc{font-size:11px;color:#a15c00;margin-top:3px;line-height:1.35}.warn{color:#a15c00;cursor:pointer}.nbadge{margin-left:6px;padding:0 7px;border-radius:9px;background:#475569;color:#fff;font-size:11px;font-weight:bold;line-height:18px;display:inline-block}.nbadge.hot{background:#dc2626}.wact{color:#b00020;font-weight:bold;cursor:pointer}.winfo{color:#8a94a3;cursor:pointer}.tipbtn{border-radius:4px;padding:0 2px}.tipbtn:hover,.tipbtn.on{background:#fff1d6}.pop{position:fixed;z-index:50;max-width:480px;max-height:60vh;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 14px;font-size:14.5px;line-height:1.65}.pop b{font-size:15px}.pop.wide{max-width:min(760px,calc(100vw - 32px));max-height:70vh}.pop .mailtext,.pop .draft{max-height:none}.poplink{color:#2f5d8a;cursor:pointer;border-radius:4px;padding:0 2px}.poplink:hover,.poplink.on{background:#fff1d6}.pop ul{margin:6px 0 0;padding-left:20px}.pop li{margin-bottom:4px;white-space:pre-wrap;overflow-wrap:anywhere}.cellpop{display:block;cursor:pointer}.cellpop .pv{max-width:100%}.pvw{text-decoration:underline dotted #94a3b8;text-underline-offset:3px}.sec{color:#b00020;cursor:pointer}.msg{min-height:1.2em;font-size:13px}.ok{color:#1b7a2b}.err{color:#b00020}
 .danger{border-top:1px dashed #b00020;padding-top:8px;color:#b00020}.clr{border:1px solid #b00020;color:#b00020;background:#fff}.syscard{border:1px solid #e2e8f0;border-radius:12px;padding:16px 20px;margin:14px 0}.syscard h2{margin:0 0 10px;font-size:17px}.syscard h2.dz{color:#b00020}.paths{display:grid;grid-template-columns:140px 1fr;gap:10px 16px;margin:0}.paths dt{color:#64748b}.paths dd{margin:0;font-family:Consolas,monospace;overflow-wrap:anywhere}#syslog:empty{display:none}.ops{border:1px solid #2f5d8a;border-radius:6px;margin-bottom:16px}.ops legend{font-weight:bold;color:#2f5d8a}.primary{background:#2f5d8a;color:#fff}.log{white-space:pre-wrap;font-size:13px;background:#f7f7f7;border:1px solid #ddd;padding:8px;min-height:1.5em}.log:empty{display:none}button:disabled{opacity:.5}
 .filters{background:#f4f7fb;border:1px solid #d6e0ee;border-radius:6px;padding:8px}.tabs{display:flex;gap:8px;margin-bottom:14px}.tab{padding:8px 14px;border:1px solid #2f5d8a;background:#fff;color:#2f5d8a;cursor:pointer}.tab.on{background:#2f5d8a;color:#fff}.page[hidden]{display:none}
 h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}
@@ -337,6 +341,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <label>語言 <input id="rlang" placeholder="如 英文、日文" style="width:110px"></label>
 <label>期望薪資 <select id="rsal"><option value="">全部</option><option value="月薪">月薪</option><option value="時薪">時薪</option><option value="面議">面議</option><option value="未填">未填</option></select>
 <input id="rsmin" type="number" min="0" placeholder="最低" style="width:80px" disabled> ～ <input id="rsmax" type="number" min="0" placeholder="最高" style="width:80px" disabled></label>
+<label title="沒有逐段工作經歷：解析不出公司／職稱／期間（例如 C 打工平台沒有經歷欄位、自薦信是敘述文字），年資需人工確認">工作經歷 <select id="rexp"><option value="">全部</option><option value="none">沒有逐段經歷（需人工確認）</option><option value="has">有逐段經歷</option></select></label>
 <label>提醒 <select id="rwarn"><option value="">全部</option><option value="any">有提醒（紅色或灰色）</option><option value="act">有紅色 ⚠（需要處理）</option><option value="info">只有灰色 ⓘ（僅供參考）</option><option value="none">沒有提醒</option></select></label>
 <button id="rreset">重設條件</button>
 </div>
@@ -387,19 +392,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <div id="syslog" class="log" style="margin-top:10px"></div></div>
 </div>
 </div></main>
-<script>
-window.matchResume=(d,f)=>{if(f.ch&&!d.channels.includes(f.ch))return false;
-const yr=parseFloat(f.yr);if(yr>0){const ok=d.fulltimeMonths>=yr*12||(f.yu&&d.fulltimeUnknown>0&&d.fulltimeMonths<yr*12);if(!ok)return false}
-if(f.cs==='has'&&!d.certs.trim())return false;if(f.cs==='none'&&d.certs.trim())return false;
-const ck=(f.ck||'').trim().toLowerCase();if(ck&&!d.certs.toLowerCase().includes(ck))return false;
-const lk=(f.lk||'').trim().toLowerCase();if(lk&&!d.languages.toLowerCase().includes(lk))return false;
-if(f.st&&d.salaryType!==f.st)return false;
-if(f.st==='月薪'||f.st==='時薪'){const lo=parseFloat(f.lo),hi=parseFloat(f.hi);if(lo>=0&&!(d.salaryAmount>=lo))return false;if(hi>=0&&!(d.salaryAmount<=hi))return false}
-const q=(f.q||'').trim();if(q){if(!f.qKeys||!d.jobs.some(j=>f.qKeys.has(j.candidateKey)))return false}
-return true};
-window.quickKeys=async(q)=>{q=(q||'').trim();if(!q)return null;const j=await (await fetch('/api/quick-search?q='+encodeURIComponent(q))).json();return new Set(j.keys||[])};
-window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.className='fx';const g=document.createElement('colgroup');for(const w of widths){const c=document.createElement('col');c.style.width=w+'%';g.append(c)}t.append(g,...kids);return t};
-</script>
+<script src="/web/common.js"></script>
 <script src="/web/judge.js"></script>
 <script src="/web/report.js"></script>
 <script src="/web/dupes.js"></script>
@@ -407,103 +400,6 @@ window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.clas
 <script src="/web/rules.js"></script>
 <script src="/web/system.js"></script>
 <script src="/web/dashboard.js"></script>
-<script>
-const $=(s)=>document.querySelector(s);let data=[];
-const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};
-// 提醒彈出視窗：點 ⚠／🛡 顯示內容，再點一次（或點別處、捲動、按 Esc）關閉
-let popAt=null;const popEl=el('div',{className:'pop',hidden:true,onclick:(e)=>e.stopPropagation()});document.body.append(popEl);
-function closePop(){popEl.hidden=true;if(popAt)popAt.classList.remove('on');popAt=null}
-function warnBtn(d,short){const n=d.warnings.length,a=d.warnAction||0,i=n-a;if(!n)return '';const lines=d.warnings.map((w,k)=>(k<a?'【需要處理】':'【僅供參考】')+w);const head='提醒：需要處理 '+a+' 項、僅供參考 '+i+' 項';return a?tipBtn(short?'⚠':'⚠ '+a+' 項','wact',head,lines):tipBtn(short?'ⓘ':'ⓘ '+i+' 項','winfo',head,lines)}
-// 詳細資料一律用彈出視窗顯示（不在表格裡展開，表格不會變形）；wide＝較寬的視窗（逐條理由、原信、草稿）
-function popOpen(b,nodes,wide){closePop();popAt=b;b.classList.add('on');popEl.classList.toggle('wide',!!wide);popEl.scrollTop=0;popEl.replaceChildren(...nodes);popEl.hidden=false;const r=b.getBoundingClientRect(),w=popEl.offsetWidth,h=popEl.offsetHeight;let x=Math.max(8,Math.min(r.right-w,window.innerWidth-w-8));let y=r.bottom+6;if(y+h>window.innerHeight-8)y=Math.max(8,r.top-h-6);popEl.style.left=x+'px';popEl.style.top=y+'px'}
-function popOn(b,build,wide){if(!b.title)b.title='點一下看內容，再點一下關閉';if(b.tagName!=='BUTTON')b.tabIndex=0;b.onclick=async(e)=>{e.stopPropagation();if(popAt===b){closePop();return}const n=await build();if(n)popOpen(b,n,wide)};b.onkeydown=(e)=>{if(b.tagName!=='BUTTON'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();b.click()}};return b}
-function tipBtn(txt,cls,head,lines){return popOn(el('span',{className:cls+' tipbtn',textContent:txt}),()=>[el('b',{textContent:head}),el('ul',{},...lines.map(x=>el('li',{textContent:x})))])}
-document.addEventListener('click',closePop);window.addEventListener('scroll',(e)=>{if(e.target instanceof Node&&popEl.contains(e.target))return;closePop()},true);document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closePop()});
-// 履歷覆核已整合進 judge.js（p4）；其他地方呼叫 load() 時重載該頁
-async function load(){if(window.reloadJudge)await window.reloadJudge()}
-async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch{return false}}
-function more(preview,lines){return cellPop(preview,preview,lines)}
-// 表格儲存格：顯示摘要，點一下跳出視窗看完整內容，再點一下關閉（與「提醒」相同）
-function splitList(s){const a=String(s).split(/[、，,；;\\n]+/).map(x=>x.trim()).filter(Boolean);return a.length?a:[String(s)]}
-function cellPop(preview,head,lines,wrap){const b=tipBtn('','cellpop',head,lines);b.title='點一下看完整內容，再點一下關閉';b.replaceChildren(wrap?el('span',{className:'pvw',textContent:preview}):el('span',{className:'pv',textContent:'▸ '+preview}));return b}
-const none=()=>el('span',{className:'dim',textContent:'—'});
-let rdata=[],rtok=0;
-async function loadResumes(){const j=await (await fetch('/api/resumes')).json();rdata=Array.isArray(j)?j:[];const sel=$('#rjob');const cur=sel.value;sel.replaceChildren(new Option('全部',''));[...new Map(rdata.flatMap(d=>d.jobs.map(j=>[j.code,j.title])))].sort((a,b)=>a[0]<b[0]?-1:1).forEach(([c,t])=>sel.add(new Option(t,c)));sel.value=cur;const cc=$('#rch'),cv=cc.value;cc.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.channels))].sort().forEach(x=>cc.add(new Option(x,x)));cc.value=cv;renderResumes()}
-async function renderResumes(){const tok=++rtok;const qk=await window.quickKeys($('#rq').value);if(tok!==rtok)return;const job=$('#rjob').value;const tb=$('#rrows');tb.replaceChildren();let n=0;
-const f={qKeys:qk,q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked,cs:$('#rcs').value,ck:$('#rcert').value,lk:$('#rlang').value,st:$('#rsal').value,lo:$('#rsmin').value,hi:$('#rsmax').value};
-const wf=$('#rwarn').value;
-for(const d of rdata){if(job&&!d.jobs.some(j=>j.code===job))continue;
-if(wf==='any'&&!d.warnings.length)continue;if(wf==='act'&&!d.warnAction)continue;if(wf==='info'&&(d.warnAction||!d.warnings.length))continue;if(wf==='none'&&d.warnings.length)continue;
-if(!window.matchResume(d,f))continue;n++;
-const expLines=d.experiences.map(x=>x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'+(x.duties?'：'+x.duties:''));
-const scrLines=d.screeningAnswer?['排班（篩選題「固定可排班的星期與時段區間？」）：'+d.screeningAnswer]:[];
-const noteLines=d.otherExperienceNotes.length?['非正職備註：'+d.otherExperienceNotes.join('；')]:[];
-const exPrev=d.experiences.length?d.experiences.length+' 段：'+d.experiences[0].company:(d.freeTextExperience?'敘述文字':(d.screeningAnswer?'排班：'+d.screeningAnswer:''));
-const exBody=[...(d.experiences.length?expLines:(d.freeTextExperience?[d.freeTextExperience]:[])),...scrLines,...noteLines];
-const ex=exPrev?cellPop(exPrev,'工作經歷'+(d.experiences.length?'（'+d.experiences.length+' 段）':''),exBody):none();
-if(d.otherExperienceNotes.length)ex.append(el('div',{className:'n',textContent:'有非正職備註'}));
-const ftLines=[...d.experiences.map(x=>(x.type==='正職'?'計入':(/待確認/.test(x.type)?'暫計入（正職待確認）':'不計'))+'｜'+x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'),...(d.experiences.length?[]:[d.freeTextExperience?'經歷為敘述文字，無法逐段計算，年資需人工確認':'沒有工作經歷資料']),...noteLines,'規則：只計正職；重疊月份只算一次；在職至今算到基準日。'];
-const nameCell=el('td',{},d.name);if(d.sameNameHints.length)nameCell.append(el('div',{className:'warn'},more('👥 同名不同人',d.sameNameHints)));
-const ship=cellPop(d.firstReceivedAt.slice(5,10)+' · '+d.channels.join('、')+(d.submissions>1?' · '+d.submissions+'次':''),'投遞紀錄（'+d.submissions+' 次）',d.submissionDetails.map(x=>x.receivedAt.slice(0,16).replace('T',' ')+'｜'+x.channel+'｜'+x.jobTitle+(x.forwardedBy?'｜'+x.forwardedBy:'')+(x.receivedAtSource&&x.receivedAtSource!=='mail'?'｜時間來源：'+x.receivedAtSource:'')));
-tb.append(el('tr',{},el('td',{className:'jobs',textContent:d.jobs.map(j=>j.title).join('\\n')}),nameCell,el('td',{},el('div',{textContent:d.phone+(d.residence?' · '+d.residence:'')}),el('div',{className:'sub',textContent:d.email})),el('td',{},ship),
-el('td',{},d.education.length?cellPop(d.education[0]+(d.education.length>1?' 等'+d.education.length+'項':''),'學歷',d.education):none()),el('td',{},cellPop(d.fulltime||'—','正職年資：'+(d.fulltime||'—'),ftLines,true)),
-el('td',{},d.skills?cellPop(d.skills,'技能',splitList(d.skills)):none()),el('td',{},d.certs?cellPop(d.certs,'證照',splitList(d.certs)):none()),el('td',{},d.languages?cellPop(d.languages,'語言',splitList(d.languages)):none()),
-el('td',{textContent:d.desiredSalary}),el('td',{textContent:d.availableDate}),el('td',{},d.portfolioUrls.length?more(d.portfolioUrls[0],d.portfolioUrls):none()),el('td',{},ex),
-el('td',{},warnBtn(d,false),d.securityFlags.length?tipBtn(' 🛡夾帶指令','sec','夾帶指令（已忽略、未採用，請人工留意）',d.securityFlags):'')))}
-$('#rcount').textContent='符合 '+n+' / 共 '+rdata.length+' 位（同一人投多個職缺或多個管道已合併為一列；點紅色 ⚠（需要處理）或灰色 ⓘ（僅供參考）可看提醒內容，再點一次關閉）';fitRows()}
-// 履歷資料表一次顯示約 8 筆，其餘用表格內的捲軸（2026-12-07 依使用者要求）；列高不一，依實際前 8 列的高度計算
-const SHOW_ROWS=8;function fitRows(){const w=$('#rwrap');if(!w||w.offsetParent===null)return;const rows=[...w.querySelectorAll('tbody tr')];let h=w.querySelector('thead').offsetHeight;rows.slice(0,SHOW_ROWS).forEach(r=>{h+=r.offsetHeight});w.style.maxHeight=(h+2)+'px'}
-window.addEventListener('resize',fitRows);window.pageHooks=window.pageHooks||{};window.pageHooks.p1=fitRows;
-const below=(row,c)=>{let n=row.nextElementSibling;while(n&&(n.classList.contains('mailrow')||n.classList.contains('convrow'))){if(n.classList.contains(c))return n;n=n.nextElementSibling}return null};
-function mmsg(x){document.querySelectorAll('.mmsg').forEach(m=>{m.className='msg mmsg '+(x.ok?'ok':'err');m.textContent=x.ok?x.message:x.error})}
-async function loadMails(){const j=await (await fetch('/api/mails')).json();if(window.refreshBadges)window.refreshBadges();const MJ=Array.isArray(j.jobs)?j.jobs:[],MC=Array.isArray(j.channels)?j.channels:[],cv=Array.isArray(j.converted)?j.converted:[];const say3=(x)=>{mmsg(x)};const box=Array.isArray(j.inbox)?j.inbox:[],tr=Array.isArray(j.trash)?j.trash:[];
-const act=(m,a,t)=>el('button',{textContent:t,onclick:async()=>{if(a==='delete'&&!confirm('永久刪除這封信？專案內的信件副本也會刪除，無法復原。'))return;const r=await fetch('/api/mail-move',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({sha256:m.sha256,action:a})});const x=await r.json();mmsg(x);await loadMails();await status()}});
-const NL=String.fromCharCode(10);const view=(m)=>{const b=el('button',{textContent:'看原信',title:'點一下在彈出視窗看信件內容，再點一下關閉'});return popOn(b,async()=>{const j=await (await fetch('/api/mail-content?sha='+m.sha256)).json();const pre=(ls)=>el('pre',{className:'mailtext',textContent:ls.join(NL)});const box=!j.ok?el('div',{className:'msg err',textContent:j.error}):el('div',{},el('div',{className:'mailhead'},...[['寄件者',j.from],['收件者',j.to],['日期',(j.date||'').slice(0,16).replace('T',' ')],['主旨',j.subject],['檔案',j.file]].map(([k,v])=>el('div',{},el('b',{textContent:k+'：'}),v||'（無）'))),pre(j.body.length?j.body:['（信件沒有內文）']),...j.attachments.map(a=>el('details',{},el('summary',{textContent:'附件：'+a.name+'（'+a.kind+'，'+Math.max(1,Math.round(a.size/1024))+' KB）'+(a.status==='ok'?'':'— '+a.message)}),a.text.length?pre(a.text):el('div',{className:'dim',textContent:'沒有可顯示的文字'}))),el('div',{className:'dim',textContent:'只顯示文字內容，不載入圖片與外部連結；性別、年齡等敏感欄位已遮蔽。'}));return [box]},true)};
-const conv=(m)=>{if(m.kind==='job_expiry_reminder')return '';const b=el('button',{textContent:'轉成履歷',title:'人工判斷這封是履歷：確認欄位後轉入履歷資料表'});b.onclick=async()=>{const row=b.closest('tr');const nx=below(row,'convrow');if(nx){nx.remove();b.textContent='轉成履歷';return}const j=await (await fetch('/api/mail-content?sha='+m.sha256)).json();const g=j.ok?j.guess:{name:'',phone:'',email:'',jobCode:'',channel:'自薦'};const inp=(v,ph)=>el('input',{value:v||'',placeholder:ph||''});const nm=inp(g.name),ph=inp(g.phone,'沒有可留空'),em=inp(g.email,'沒有可留空');const jb=el('select',{},new Option('（請選擇）',''),...MJ.map(x=>new Option(x.title,x.code)));jb.value=g.jobCode||'';const ch=el('select',{},...MC.map(x=>new Option(x,x)));ch.value=g.channel||'自薦';const rs=el('input',{placeholder:'例：A人力銀行新版面，內容是完整履歷',style:'min-width:320px'});const msg=el('span',{className:'msg'});const ok=el('button',{className:'primary',textContent:'確認轉成履歷',onclick:async()=>{ok.disabled=true;const r=await fetch('/api/mail-to-resume',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({sha256:m.sha256,name:nm.value,phone:ph.value,email:em.value,jobCode:jb.value,channel:ch.value,reason:rs.value})});const x=await r.json();ok.disabled=false;if(!x.ok){msg.className='msg err';msg.textContent=x.error;return}say3(x);if(window.refreshAfterRules)await window.refreshAfterRules();else await loadMails()}});const lab=(t,e)=>el('label',{},t,e);row.after(el('tr',{className:'convrow'},el('td',{colSpan:6},el('div',{},el('b',{textContent:'轉成履歷｜欄位已依信件內容預填，請確認'}),el('div',{className:'convform'},lab('姓名 *',nm),lab('電話',ph),lab('Email',em),lab('應徵職缺 *',jb),lab('管道 *',ch),lab('理由 *（為什麼判斷是履歷）',rs),ok,el('button',{textContent:'取消',onclick:()=>b.click()}),msg),el('div',{className:'dim',textContent:'電話與 Email 至少填一個。版面無法自動辨識，工作經歷不會逐段整理，年資需人工確認（工作經歷只取信中「工作經歷」段落；技能、學歷等放各自欄位；應徵者自述不會／沒用過的句子不納入比對）。轉入後可在下方「已人工轉成履歷的信」改回。'})))));b.textContent='收起表單'};return b};
-const base=(m)=>[el('td',{textContent:m.kindLabel}),el('td',{textContent:m.from}),el('td',{textContent:m.subject}),el('td',{textContent:m.date.slice(0,16).replace('T',' ')})];
-const undoTag=(m)=>m.undoNote?el('div',{className:'undonote',textContent:'↩ '+m.undoNote}):'';
-$('#mrows').replaceChildren(...(box.length?box.map(m=>el('tr',{},...base(m),el('td',{},m.summary,undoTag(m)),el('td',{},view(m),conv(m),act(m,'trash','移到垃圾桶')))):[el('tr',{},el('td',{colSpan:6,textContent:'目前沒有無法判斷郵件'}))]));
-$('#trows').replaceChildren(...(tr.length?tr.map(m=>el('tr',{},...base(m),el('td',{},m.trashedAt.slice(0,16).replace('T',' '),undoTag(m)),el('td',{},view(m),conv(m),act(m,'restore','還原'),act(m,'delete','永久刪除')))):[el('tr',{},el('td',{colSpan:6,textContent:'垃圾桶是空的'}))]));
-const undo=(c)=>el('button',{textContent:'改回',title:'改回無法判斷郵件（需填理由）',onclick:async()=>{const why=prompt('改回「無法判斷郵件」的理由（必填）：');if(why===null)return;const r=await fetch('/api/mail-to-resume',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({action:'undo',sha256:c.sha256,reason:why})});const x=await r.json();say3(x);if(x.ok){if(window.refreshAfterRules)await window.refreshAfterRules();else await loadMails()}}});$('#crows').replaceChildren(...(cv.length?cv.map(c=>el('tr',{},el('td',{textContent:c.name}),el('td',{textContent:c.jobTitle}),el('td',{textContent:c.channel}),el('td',{textContent:c.subject||'（信件副本不在專案內）'}),el('td',{textContent:c.reason}),el('td',{textContent:c.decidedAt.slice(0,16).replace('T',' ')}),el('td',{},c.file?view(c):'',undo(c)))):[el('tr',{},el('td',{colSpan:7,textContent:'目前沒有'}))]))}
-function salaryUi(){const on=['月薪','時薪'].includes($('#rsal').value);$('#rsmin').disabled=!on;$('#rsmax').disabled=!on;if(!on){$('#rsmin').value='';$('#rsmax').value=''}}
-for(const id of ['rjob','rch','rcs','rsal','ryu','rwarn'])$('#'+id).onchange=()=>{salaryUi();renderResumes()};
-for(const id of ['ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).oninput=renderResumes;
-let rqT;$('#rq').oninput=()=>{clearTimeout(rqT);rqT=setTimeout(renderResumes,250)};
-$('#radv').onclick=(e)=>{e.preventDefault();showPage('p7');window.openAdvancedSearch({q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked})};
-$('#rreset').onclick=()=>{for(const id of ['rjob','rch','rcs','rsal','rq','ryr','rcert','rlang','rsmin','rsmax','rwarn'])$('#'+id).value='';$('#ryu').checked=false;salaryUi();renderResumes()};
-loadResumes();
-window.jobNames={};window.jobName=(c)=>c?(window.jobNames[c]||c):'未對應職缺';window.loadJobNames=async()=>{try{const m=await (await fetch('/api/search-presets')).json();window.jobNames={};(m.jobs||[]).forEach(j=>{window.jobNames[j.code]=j.title})}catch(e){}};window.loadJobNames();
-// 系統重開提示：每 5 秒比對啟動代號，不同時在右下角顯示「重新整理」提示（不自動重載，避免打斷操作）
-let bootId=null;const bootTip=el('div',{className:'boottip',hidden:true},el('span',{textContent:'系統已更新。'}),el('button',{className:'primary',textContent:'重新整理',onclick:()=>location.reload()}),el('button',{textContent:'稍後',onclick:()=>{bootTip.hidden=true}}));document.body.append(bootTip);
-setInterval(async()=>{try{const j=await (await fetch('/api/boot',{cache:'no-store'})).json();if(bootId===null)bootId=j.boot;else if(j.boot!==bootId){bootId=j.boot;bootTip.hidden=false}}catch(e){}},5000);fetch('/api/boot').then(r=>r.json()).then(j=>{if(bootId===null)bootId=j.boot}).catch(()=>{});
-window.refreshAfterRules=async()=>{await window.loadJobNames();await status();await load();await loadResumes();await loadMails();if(window.markSearchStale)window.markSearchStale();if(window.refreshBadges)window.refreshBadges()};
-const H={'X-Requested-By':'recruit-ui'};
-function logIt(r,sel){const l=$(sel||'#log');l.className='log '+(r.ok?'ok':'err');l.textContent=(r.ok?'成功：':'未完成：')+r.message+(r.errors&&r.errors.length?'\\n- '+r.errors.join('\\n- '):'')}
-async function status(){const s=await (await fetch('/api/status')).json();
-$('#status').textContent='候選人 '+s.candidates+' 位｜投遞 '+s.submissions+' 筆';
-}
-async function busy(on){document.querySelectorAll('button').forEach(b=>b.disabled=on)}
-async function runAct(action,batch){busy(true);$('#log').className='log';$('#log').textContent='執行中…';
-try{const r=await fetch('/api/run',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({action:action,batch:batch})});logIt(await r.json())}catch(e){logIt({ok:false,message:String(e)})}
-busy(false);await status();await load();await loadResumes();await loadMails()}
-$('#doImport').onclick=()=>{const p=$('#pick');p.value='';p.webkitdirectory=$('#mode').value==='dir';p.click()};
-const ALIAS={p7:'p1',p6:'p3',p2:'p4'},SUBS={p1:['p7'],p3:['p6']};
-function showPage(id){const sec=(id==='p7'||id==='p6')?id:null;if(ALIAS[id])id=ALIAS[id];document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.firstChild.textContent;history.replaceState(null,'','#'+id);const H2=window.pageHooks||{};const ps=[id,...(SUBS[id]||[])].map(x=>H2[x]?Promise.resolve(H2[x]()).catch(()=>{}):null);if(sec)Promise.all(ps).then(()=>document.getElementById(sec).scrollIntoView({block:'start'}))}
-document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
-async function loadSys(){const j=await (await fetch('/api/system')).json();$('#syspaths').replaceChildren(...[['資料庫',j.db],['信件副本',j.inbox],['刪除前備份',j.backup],['規則修改紀錄',j.rulesHistory]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v||'—'})]));if(window.sysExtra)window.sysExtra(j)}
-window.pageHooks=window.pageHooks||{};window.pageHooks.p9=loadSys;window.pageHooks.p11=loadMails;window.pageHooks.p12=loadMails;
-showPage(/^#p([1-9]|1[0-2])$/.test(location.hash)?location.hash.slice(1):'p1');
-$('#pick').onchange=async()=>{const fs=[...$('#pick').files].filter(f=>f.name.toLowerCase().endsWith('.eml'));
-if(!fs.length){logIt({ok:false,message:'選的內容裡沒有 .eml 信件，沒有匯入。'});return}
-const d=new Date(),p=(n)=>String(n).padStart(2,'0');const batch=''+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());
-busy(true);let n=0;
-try{for(const f of fs){const r=await fetch('/api/mail-upload?batch='+batch+'&name='+encodeURIComponent(f.name),{method:'POST',headers:H,body:f});const j=await r.json();if(!j.ok)throw new Error(f.name+'：'+j.message);n++;$('#log').className='log';$('#log').textContent='複製進專案中… '+n+'/'+fs.length}}
-catch(e){busy(false);logIt({ok:false,message:'複製失敗，未匯入：'+String(e)});return}
-busy(false);await runAct('import',batch)};
-document.querySelectorAll('.clr').forEach(b=>b.onclick=async()=>{
-const c=prompt('將刪除全部資料：候選人、投遞、經歷、專員的勾選／理由／備註、重複判定、欄位修正紀錄，以及專案內複製的信件副本（你電腦上的原始信件不受影響；搜尋條件與評分條件設定保留）。\\n刪除前會自動備份資料庫。\\n確定請輸入：del');
-if(c!=='del'){logIt({ok:false,message:'已取消，沒有刪除任何資料。'},'#syslog');return}
-busy(true);try{const r=await fetch('/api/clear',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({confirm:c})});logIt(await r.json(),'#syslog')}catch(e){logIt({ok:false,message:String(e)},'#syslog')}
-busy(false);await status();await load();await loadResumes();await loadMails()});
-loadMails();status();
-</script></body></html>`;
+<script src="/web/resumes.js"></script>
+<script src="/web/mails.js"></script>
+<script>startApp()</script></body></html>`;

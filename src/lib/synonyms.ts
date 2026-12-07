@@ -1,12 +1,12 @@
 // 判定用的同義詞表（config/synonyms.json，暫定）。同一組的詞視為相同；只用於判定，不用於關鍵字搜尋分頁。
+import { configFile } from './config-dir.ts';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { norm } from './match.ts';
 
 export interface SynonymSet { name: string; words: string[] }
 export interface SynonymFile { provisional: boolean; note: string; sets: SynonymSet[] }
 
-const DEFAULT_PATH = fileURLToPath(new URL('../../config/synonyms.json', import.meta.url));
+const DEFAULT_PATH = configFile('synonyms.json');
 let synPath = DEFAULT_PATH;
 export const getSynonymsPath = (): string => synPath;
 

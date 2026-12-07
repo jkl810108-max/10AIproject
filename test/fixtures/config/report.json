@@ -1,0 +1,15 @@
+{
+  "asOf": "2026-10-05",
+  "overdue": {
+    "provisional": true,
+    "days": 3,
+    "unit": "日曆天",
+    "rule": "以今天日期減去『最早一次投遞日期』，天數大於 days 即為逾期；已勾「已回覆」或已標進面試／備取／不適合者不算（暫定，readme.md 第二篇第三章 G24、G25）。"
+  },
+  "report": {
+    "provisional": true,
+    "metric": "pass_rate",
+    "minSample": 5,
+    "note": "管道品質預設用符合率（符合封數 ÷ 履歷封數）；履歷少於 minSample 封的管道不參與「最好」的比較。最缺人職缺＝符合人數最少者（職缺說明沒有名額，待 H26 確認）。"
+  }
+}
