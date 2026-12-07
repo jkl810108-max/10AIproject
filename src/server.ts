@@ -342,7 +342,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <label>語言 <input id="rlang" placeholder="如 英文、日文" style="width:110px"></label>
 <label>期望薪資 <select id="rsal"><option value="">全部</option><option value="月薪">月薪</option><option value="時薪">時薪</option><option value="面議">面議</option><option value="未填">未填</option></select>
 <input id="rsmin" type="number" min="0" placeholder="最低" style="width:80px" disabled> ～ <input id="rsmax" type="number" min="0" placeholder="最高" style="width:80px" disabled></label>
-<label>提醒 <select id="rwarn"><option value="">全部</option><option value="act">有紅色 ⚠（需要處理）</option><option value="info">只有灰色 ⓘ（僅供參考）</option><option value="none">沒有提醒</option></select></label>
+<label>提醒 <select id="rwarn"><option value="">全部</option><option value="any">有提醒（紅色或灰色）</option><option value="act">有紅色 ⚠（需要處理）</option><option value="info">只有灰色 ⓘ（僅供參考）</option><option value="none">沒有提醒</option></select></label>
 <button id="rreset">重設條件</button>
 </div>
 <div class="wrap"><table id="rtable" class="fx"><colgroup><col style="width:8%"><col style="width:5.5%"><col style="width:11%"><col style="width:10.5%"><col style="width:6.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:5%"><col style="width:5%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:7.5%"><col style="width:6%"></colgroup><thead><tr><th>職缺</th><th>姓名</th><th>聯絡資料</th><th>投遞</th><th>學歷</th><th>正職年資</th><th>技能</th><th>證照</th><th>語言</th><th>期望薪資</th><th>可到職日</th><th>作品集</th><th>工作經歷</th><th>提醒</th></tr></thead><tbody id="rrows"></tbody></table></div>
@@ -452,7 +452,7 @@ async function renderResumes(){const tok=++rtok;const qk=await window.quickKeys(
 const f={qKeys:qk,q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked,cs:$('#rcs').value,ck:$('#rcert').value,lk:$('#rlang').value,st:$('#rsal').value,lo:$('#rsmin').value,hi:$('#rsmax').value};
 const wf=$('#rwarn').value;
 for(const d of rdata){if(job&&!d.jobs.some(j=>j.code===job))continue;
-if(wf==='act'&&!d.warnAction)continue;if(wf==='info'&&(d.warnAction||!d.warnings.length))continue;if(wf==='none'&&d.warnings.length)continue;
+if(wf==='any'&&!d.warnings.length)continue;if(wf==='act'&&!d.warnAction)continue;if(wf==='info'&&(d.warnAction||!d.warnings.length))continue;if(wf==='none'&&d.warnings.length)continue;
 if(!window.matchResume(d,f))continue;n++;
 const expLines=d.experiences.map(x=>x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'+(x.duties?'：'+x.duties:''));
 const scrLines=d.screeningAnswer?['排班（篩選題「固定可排班的星期與時段區間？」）：'+d.screeningAnswer]:[];

@@ -34,5 +34,7 @@ describe('履歷資料表可篩選紅色提醒', () => {
     assert.match(PAGE, /<select id="rwarn">.*有紅色 ⚠（需要處理）.*只有灰色 ⓘ.*沒有提醒/);
     assert.match(PAGE, /if\(wf==='act'&&!d\.warnAction\)continue;/);
     assert.match(PAGE, /'rsmin','rsmax','rwarn'\]/);
+    assert.match(PAGE, /<option value="any">有提醒（紅色或灰色）<\/option>/);
+    assert.match(PAGE, /if\(wf==='any'&&!d\.warnings\.length\)continue;/);
   });
 });

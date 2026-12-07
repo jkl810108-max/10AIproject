@@ -369,22 +369,6 @@
     hist.append(window.fxTable([14, 11, 25, 36, 14], el('thead', {}, el('tr', {}, ...['時間', '版本', '原因', '修改內容', '還原'].map((t) => el('th', { textContent: t })))), tb));
   }
 
-  // 從「進階搜尋」帶入：每一行新增為一條加分條件（尚未儲存），由使用者自行調整後試算、儲存
-  window.addRulesFromSearch = async function (code, groups) {
-    await load(false);
-    if (!S.rules[code]) return;
-    job = code;
-    const list = S.rules[job].bonus;
-    groups.forEach((g) => list.push({ id: '', label: g.join(' 或 '), type: 'keyword', groups: [g] }));
-    changed(); renderJob();
-    banner.textContent = '';
-    banner.append(el('div', { style: 'background:#e8f4ea;border:1px solid #8cc79a;border-radius:6px;padding:6px 10px;margin:8px 0' },
-      el('b', { textContent: '已從「進階搜尋」帶入 ' + groups.length + ' 條加分條件（列在加分條件最下方，尚未儲存）。' }),
-      el('div', { className: 'msg', textContent: '每一行新增為一條；可改名稱、改成必要條件或刪除。進階搜尋不套用同義詞表、範圍也可能不同，請按「試算」確認人數變化後，再填原因儲存。' }),
-      el('button', { textContent: '知道了', onclick: () => { banner.textContent = ''; } })));
-    const last = body.querySelectorAll('.k-bonus fieldset'); if (last.length) last[last.length - 1].scrollIntoView({ block: 'center' });
-  };
-
   window.pageHooks = window.pageHooks || {};
   window.pageHooks.p8 = () => load(false);
 })();
