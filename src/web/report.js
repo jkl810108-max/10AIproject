@@ -22,6 +22,7 @@
 
   async function load() {
     const r = await (await fetch('/api/report?' + qs())).json();
+    const jn = (c) => ((r.jobLegend || []).find((j) => j.code === c) || {}).title || c || '未對應職缺'; // 畫面只顯示職缺名稱，代碼只在系統內部用
     dl.href = '/report-manager.html?' + qs();
     body.replaceChildren();
     if (r.error) { body.append(el('p', { className: 'err', textContent: r.error })); return; }
@@ -42,10 +43,6 @@
 
     // 管道品質依職缺類型（全職／兼職）分開比較：條件不同的職缺不放在一起排名
     body.append(el('h2', { textContent: '二、各管道（收信封數照實計算，不去重；依職缺類型分開比較）' }));
-    // 職缺代碼說明：下方表格的 J01、J02… 各是哪個職缺（來自職缺設定，新增職缺會自動出現）
-    body.append(el('details', { className: 'filters', open: true, style: 'margin:6px 0 10px' }, el('summary', {}, el('b', { textContent: '職缺代碼說明' })),
-      el('p', { className: 'msg', textContent: '系統用代碼代表各職缺，週報各表格的「職缺」欄、管道的「主要職缺」（例如 J01×8＝J01 職缺 8 封）都用這些代碼。代碼與名稱在「評分條件設定」維護。' }),
-      table(['代碼', '職缺名稱', '類型'], [12, 60, 28], (r.jobLegend || []).map((j) => [j.code, j.title + (j.closed ? '（不再招募）' : ''), j.type]))));
     for (const g of r.channelGroups || []) {
       body.append(el('h3', { textContent: g.type + '職缺（' + g.jobs.join('、') + '）' }), el('p', { className: 'msg', textContent: g.note }),
         table(['管道', '履歷封數', '符合', '待確認', '未達', r.metricLabel, '主要職缺', '備註'], [12, 10, 7, 8, 7, 24, 18, 14],
@@ -54,17 +51,17 @@
     }
 
     body.append(el('h2', { textContent: '三、各職缺（人數去重；跨職缺推薦另列，不計入該職缺符合人數）' }), table(['職缺', '應徵', '符合（可約）', '待確認', '未達', '推薦自其他職缺', '進面試', '備取', '不適合', '逾期未處理'], [25.5, 6, 11, 7.5, 6, 13, 7.5, 6, 7.5, 10],
-      r.jobs.map((j) => [(r.scarcest && r.scarcest.code === j.code ? '⚠ 最缺人　' : '') + j.code + ' ' + j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.unsuitable, j.overdue])));
+      r.jobs.map((j) => [(r.scarcest && r.scarcest.code === j.code ? '⚠ 最缺人　' : '') + j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.unsuitable, j.overdue])));
     body.append(el('h3', { textContent: '可約名單與推薦名單（含姓名，只給您看）' }));
     for (const j of r.jobs) {
       if (!j.passNames.length && !j.recommendedList.length) continue;
-      body.append(el('div', { className: 'm' }, el('b', { textContent: j.code + ' ' + j.title + '　' }),
+      body.append(el('div', { className: 'm' }, el('b', { textContent: j.title + '　' }),
         el('span', { textContent: '符合：' + (j.passNames.join('、') || '無') }),
         j.recommendedList.length ? el('span', { textContent: '　｜　推薦自其他職缺：' + j.recommendedList.map((x) => x.name + '（原應徵 ' + x.from + '）').join('、') }) : ''));
     }
 
     body.append(el('h2', { textContent: `四、時效：截至 ${r.asOf} 收到超過 ${r.overdueDays} 天尚未處理（${r.overdue.length} 筆：本週收件 ${o.overdueWeek}、上週以前的積件 ${o.overdueBacklog}；含姓名，只給您看）` }),
-      table(['姓名', '職缺', '判定', '投遞時間', '收件週', '已過天數'], [18, 12, 12, 26, 16, 16], r.overdue.map((x) => [x.name, x.jobCode, x.status === 'pass' ? '符合' : x.status === 'pending' ? '待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.week === 'week' ? '本週' : '上週以前（積件）', x.days])));
+      table(['姓名', '職缺', '判定', '投遞時間', '收件週', '已過天數'], [18, 12, 12, 26, 16, 16], r.overdue.map((x) => [x.name, jn(x.jobCode), x.status === 'pass' ? '符合' : x.status === 'pending' ? '待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.week === 'week' ? '本週' : '上週以前（積件）', x.days])));
 
     body.append(el('h2', { textContent: '五、非履歷信件（不計入統計，但要讓您知道）' }), table(['類型', '說明', '寄件者', '日期'], [14, 54, 20, 12], r.notices.map((n) => [n.type === 'job_expiry_reminder' ? '職缺到期提醒' : n.type === 'candidate_inquiry' ? '應徵者詢問' : '無法判斷', n.summary, n.sender, n.date])));
   }

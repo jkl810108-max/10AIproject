@@ -147,7 +147,8 @@ describe('並排比較', () => {
       assert.equal(r.differs.driverLicense, false, '兩人都沒寫駕照 → 無差異');
       assert.deepEqual(r.cols[0].hits.map((h) => h.matched), [true, false]);
       assert.deepEqual(r.cols[1].hits.map((h) => h.matched), [false, true]);
-      assert.match(r.cols[0].judge, /J01/);
+      assert.match(r.cols[0].judge, /^Java 後端工程師 符合/);
+      assert.doesNotMatch(r.cols[0].judge, /J0\d/, '畫面不顯示職缺代碼');
     });
   });
 });

@@ -16,7 +16,7 @@ import { BONUS_TYPES, MUST_TYPES, getRulesPath, loadRules, validateRules } from 
 import type { BonusRule, JobRules, MustRule, RulesFile } from './rules.ts';
 import { judgeAll, loadJudgeViews, rescore } from './judge.ts';
 import type { JudgeOutput } from './judge.ts';
-import { JOBS, getJobsPath, loadJobsFile, matchJob, reloadJobs } from './lib/jobs.ts';
+import { JOBS, getJobsPath, jobName, loadJobsFile, matchJob, reloadJobs } from './lib/jobs.ts';
 import type { JobDef, JobsFile } from './lib/jobs.ts';
 import { getSynonyms, getSynonymsPath, loadSynonyms, reloadSynonyms, setSynonyms } from './lib/synonyms.ts';
 import type { SynonymFile, SynonymSet } from './lib/synonyms.ts';
@@ -93,17 +93,19 @@ function buildJobDefs(input: unknown, current: JobDef[], errs: string[]): JobDef
   const out: JobDef[] = [];
   const codes = new Set<string>(), titles = new Set<string>();
   const kwOwner = new Map<string, string>();
+  const titleOf = new Map<string, string>();
   for (const raw of input.slice(0, 60)) {
     const x = obj(raw);
     const code = str(x.code, 8).toUpperCase();
     const old = current.find((j) => j.code === code);
-    const at = `${code || '新職缺'}${str(x.title) ? ` ${str(x.title)}` : ''}`;
+    const at = str(x.title) || '未命名的新職缺'; // 訊息只寫職缺名稱，代碼不顯示給使用者
+    titleOf.set(code, at);
     if (!/^J\d{2,3}$/.test(code)) { errs.push(`${at}：職缺代碼要是 J 加數字（例如 J08）`); continue; }
     if (codes.has(code)) { errs.push(`${at}：職缺代碼重複`); continue; }
     codes.add(code);
     const title = str(x.title, 60);
-    if (!title) errs.push(`${code}：請填寫職缺名稱`);
-    else if (titles.has(title)) errs.push(`${code}：職缺名稱「${title}」重複`);
+    if (!title) errs.push(`${at}：請填寫職缺名稱`);
+    else if (titles.has(title)) errs.push(`職缺名稱「${title}」重複`);
     titles.add(title);
     const type = str(x.type, 10);
     if (!JOB_TYPES.includes(type)) errs.push(`${at}：請選擇全職或兼職`);
@@ -112,7 +114,7 @@ function buildJobDefs(input: unknown, current: JobDef[], errs: string[]): JobDef
     for (const k of keywords) {
       const key = k.replace(/\s+/g, '');
       const other = kwOwner.get(key);
-      if (other && other !== code) errs.push(`${at}：對應關鍵字「${k}」與 ${other} 重複，履歷會無法分辨`);
+      if (other && other !== code) errs.push(`${at}：對應關鍵字「${k}」與「${titleOf.get(other) ?? other}」重複，履歷會無法分辨`);
       kwOwner.set(key, code);
     }
     const s = obj(x.salary);
@@ -122,7 +124,7 @@ function buildJobDefs(input: unknown, current: JobDef[], errs: string[]): JobDef
     out.push({ code, title, type, keywords, salary: { unit, min: min ?? 0, max: max ?? 0 }, location: str(x.location, 80), mustHave: old?.mustHave ?? [], niceToHave: old?.niceToHave ?? [] });
   }
   const missing = current.filter((j) => !codes.has(j.code));
-  if (missing.length) errs.push(`不能刪除職缺（${missing.map((j) => `${j.code} ${j.title}`).join('、')}）；不再招募請改設「已關閉」`);
+  if (missing.length) errs.push(`不能刪除職缺（${missing.map((j) => j.title).join('、')}）；不再招募請改設「已關閉」`);
   return out;
 }
 
@@ -205,7 +207,7 @@ export function buildSettings(input: RulesEditInput, current: Settings): { ok: t
 /** 把驗證訊息裡的 id 換成條件名稱，讓使用者看得懂。 */
 function friendly(r: RulesFile, jobDefs: JobDef[]): (e: string) => string {
   const TYPE: Record<string, string> = { years: '年資', keyword: '關鍵字', license: '證照', schedule: '排班', manual: '電話確認' };
-  const jt = (c: string) => `${c} ${jobDefs.find((j) => j.code === c)?.title ?? ''}`.trim();
+  const jt = (c: string) => jobDefs.find((j) => j.code === c)?.title || '新職缺';
   return (e) => {
     const whole = /^(J\d+)：(.*)$/.exec(e);
     if (whole) return `${jt(whole[1])}：${whole[2]}`;
@@ -238,9 +240,9 @@ export function rankChanges(db: DatabaseSync, a: JudgeOutput, b: JudgeOutput): s
   for (const r of b.applied) {
     const o = old.get(r.jobCode + '|' + r.candidateKey);
     const after = pos(r);
-    if (!o) { out.push([r.jobCode, r.rank ?? 999, `${r.jobCode} ${names.get(r.candidateKey) ?? '?'}：新對應到這個職缺，${after}`]); continue; }
+    if (!o) { out.push([r.jobCode, r.rank ?? 999, `${jobName(r.jobCode)} ${names.get(r.candidateKey) ?? '?'}：新對應到這個職缺，${after}`]); continue; }
     const before = pos(o);
-    if (before !== after) out.push([r.jobCode, r.rank ?? 999, `${r.jobCode} ${names.get(r.candidateKey) ?? '?'}：${before} → ${after}`]);
+    if (before !== after) out.push([r.jobCode, r.rank ?? 999, `${jobName(r.jobCode)} ${names.get(r.candidateKey) ?? '?'}：${before} → ${after}`]);
   }
   return out.sort((x, y) => x[0].localeCompare(y[0]) || x[1] - y[1]).map((x) => x[2]);
 }
@@ -252,18 +254,18 @@ export function diffRules(a: RulesFile, b: RulesFile): string[] {
   for (const code of Object.keys(b.jobs)) {
     if (!a.jobs[code]) continue; // 新職缺在 diffSettings 另外列
     const ca = !!a.jobs[code]?.closed, cb = !!b.jobs[code]?.closed;
-    if (ca !== cb) out.push(cb ? `${code} 改為已關閉（不再接受其他職缺應徵者的推薦）` : `${code} 重新開放（恢復接受跨職缺推薦）`);
+    if (ca !== cb) out.push(cb ? `${jobName(code)} 改為已關閉（不再接受其他職缺應徵者的推薦）` : `${jobName(code)} 重新開放（恢復接受跨職缺推薦）`);
     for (const kind of ['must', 'bonus'] as const) {
       const name = kind === 'must' ? '必要條件' : '加分條件';
       const A = a.jobs[code]?.[kind] ?? [], B = b.jobs[code]?.[kind] ?? [];
       for (const r of B) {
         const old = (A as Array<MustRule | BonusRule>).find((x) => x.id === r.id);
-        if (!old) out.push(`${code} 新增${name}「${r.label}」`);
-        else if (old.label !== r.label || sig(old) !== sig(r)) out.push(`${code} 修改${name}「${old.label}」${old.label !== r.label ? `→「${r.label}」` : ''}`);
+        if (!old) out.push(`${jobName(code)} 新增${name}「${r.label}」`);
+        else if (old.label !== r.label || sig(old) !== sig(r)) out.push(`${jobName(code)} 修改${name}「${old.label}」${old.label !== r.label ? `→「${r.label}」` : ''}`);
       }
-      for (const r of A) if (!(B as Array<MustRule | BonusRule>).some((x) => x.id === r.id)) out.push(`${code} 刪除${name}「${r.label}」`);
+      for (const r of A) if (!(B as Array<MustRule | BonusRule>).some((x) => x.id === r.id)) out.push(`${jobName(code)} 刪除${name}「${r.label}」`);
       const order = (xs: Array<{ id: string }>) => xs.map((x) => x.id).filter((id) => A.some((y) => y.id === id) && B.some((y) => y.id === id)).join();
-      if (order(A) !== order(B)) out.push(`${code} 調整${name}順序`);
+      if (order(A) !== order(B)) out.push(`${jobName(code)} 調整${name}順序`);
     }
   }
   return out;
@@ -277,11 +279,11 @@ export function diffSettings(a: Settings, b: Settings): string[] {
     const o = a.jobs.jobs.find((x) => x.code === j.code);
     if (!o) {
       const r = b.rules.jobs[j.code];
-      out.push(`新增職缺 ${j.code} ${j.title}（${j.type}；必要條件 ${r?.must.length ?? 0} 條、加分條件 ${r?.bonus.length ?? 0} 條${r?.closed ? '；已關閉' : ''}）`);
+      out.push(`新增職缺「${j.title}」（${j.type}；必要條件 ${r?.must.length ?? 0} 條、加分條件 ${r?.bonus.length ?? 0} 條${r?.closed ? '；已關閉' : ''}）`);
       continue;
     }
     const changed = FIELD.filter(([k]) => !same(o[k], j[k])).map(([, t]) => t);
-    if (changed.length) out.push(`${j.code} 修改職缺資料：${changed.join('、')}${o.title !== j.title ? `（「${o.title}」→「${j.title}」）` : ''}`);
+    if (changed.length) out.push(`${o.title || j.title} 修改職缺資料：${changed.join('、')}${o.title !== j.title ? `（「${o.title}」→「${j.title}」）` : ''}`);
   }
   out.push(...diffRules(a.rules, b.rules));
   const pa = a.rules.recommend?.possible, pb = b.rules.recommend?.possible;
@@ -318,7 +320,7 @@ function withSettings<T>(s: Settings, fn: () => T): T {
 /** 試算：哪些投遞的職缺對應會改變（例如新增職缺後，原本「未對應」的履歷改歸到新職缺）。 */
 function remapPreview(db: DatabaseSync, next: Settings): string[] {
   const rows = db.prepare('SELECT s.job_title_raw raw, e.subject subj FROM submissions s JOIN emails e ON e.file = s.file').all() as Array<{ raw: string | null; subj: string | null }>;
-  const map = () => rows.map((r) => matchJob(r.raw ?? '') ?? matchJob(r.subj ?? '') ?? '未對應');
+  const map = () => rows.map((r) => { const c = matchJob(r.raw ?? '') ?? matchJob(r.subj ?? ''); return c ? jobName(c) : '未對應'; });
   const before = map();
   const after = withSettings(next, map);
   const n = new Map<string, number>();
@@ -457,7 +459,7 @@ export function restoreRules(db: DatabaseSync, backup: unknown, reason: unknown,
   const oldRules = isDir ? read<RulesFile>('rules.json') : (JSON.parse(readFileSync(join(historyDir, name), 'utf8')) as RulesFile);
   const oldJobs = isDir ? read<JobsFile>('jobs.json').jobs : current.jobs.jobs;
   const lost = current.jobs.jobs.filter((j) => !oldJobs.some((o) => o.code === j.code) || !oldRules.jobs[j.code]);
-  if (lost.length) return { ok: false as const, error: `這個備份沒有 ${lost.map((j) => `${j.code} ${j.title}`).join('、')}（是之後才新增的職缺），還原會刪除職缺；請改還原較新的版本，或把該職缺設為「已關閉」` };
+  if (lost.length) return { ok: false as const, error: `這個備份沒有 ${lost.map((j) => j.title).join('、')}（是之後才新增的職缺），還原會刪除職缺；請改還原較新的版本，或把該職缺設為「已關閉」` };
   const input: RulesEditInput = {
     jobs: oldRules.jobs, jobDefs: oldJobs,
     recommend: oldRules.recommend ?? current.rules.recommend, talentPool: oldRules.talentPool ?? current.rules.talentPool,

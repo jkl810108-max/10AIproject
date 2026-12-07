@@ -22,6 +22,8 @@ export function loadJobsFile(path = jobsPath): JobsFile { return JSON.parse(read
 /** 職缺清單。「評分條件設定」儲存後會就地重新載入（陣列本身不換，各模組拿到的都是最新內容）。 */
 export const JOBS: JobDef[] = [...loadJobsFile().jobs];
 export function reloadJobs(): void { JOBS.splice(0, JOBS.length, ...loadJobsFile().jobs); }
+/** 畫面上顯示的職缺名稱（職缺代碼 J01… 只在系統內部使用，不顯示給使用者；2026-12-07 依使用者要求）。 */
+export function jobName(code: string | null | undefined): string { if (!code) return '未對應職缺'; return JOBS.find((j) => j.code === code)?.title || code; }
 /** 測試可改成暫存檔（不動正式的 config/jobs.json）；null 改回正式檔。 */
 export function setJobsPath(p: string | null): void { jobsPath = p ?? DEFAULT_JOBS_PATH; reloadJobs(); }
 

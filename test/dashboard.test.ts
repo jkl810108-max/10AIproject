@@ -75,7 +75,7 @@ describe('儀表板', () => {
   it('頁面有儀表板程式與選單徽章；麵包屑只取按鈕文字', async () => {
     const html = await (await fetch(base + '/')).text();
     assert.ok(html.includes('/web/dashboard.js'));
-    assert.ok(html.includes('data-p="p2">履歷覆核<span class="nbadge'));
+    assert.ok(html.includes('data-p="p4">履歷覆核<span class="nbadge'));
     assert.ok(html.includes('ct.firstChild.textContent'));
     assert.equal((await fetch(base + '/web/dashboard.js')).status, 200);
   });

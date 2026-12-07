@@ -106,7 +106,7 @@ describe('管道（收信量照實算，不去重）', () => {
   });
   it('指標可切換：符合封數', () => assert.equal(full({ metric: 'pass_count', minSample: 1 }).best?.name, 'A人力銀行'));
   it('不同類型的職缺不放在同一組：兼職職缺的投遞不會和全職管道一起排名', () => {
-    for (const g of report({ minSample: 1 }).channelGroups) assert.ok(g.jobs.every((j) => (g.type === '兼職') === (j === 'J05')), g.type + g.jobs.join());
+    for (const g of report({ minSample: 1 }).channelGroups) assert.ok(g.jobs.every((j) => (g.type === '兼職') === (j === '兼職客服專員')), g.type + g.jobs.join());
   });
 });
 
@@ -187,14 +187,16 @@ describe('網頁 API', () => {
   it('分頁程式可取得', async () => assert.equal((await fetch(`${base}/web/report.js`)).status, 200));
 });
 
-describe('職缺代碼說明', () => {
-  it('週報列出每個職缺代碼與名稱（來自職缺設定），主管版 HTML 也有', async () => {
+describe('畫面只顯示職缺名稱（代碼只在系統內部用）', () => {
+  it('週報資料附職缺名稱對照（jobLegend）；主管版 HTML 與信件草稿只寫職缺名稱、不出現代碼', async () => {
     const { JOBS } = await import('../src/lib/jobs.ts');
     const r = report();
     assert.deepEqual(r.jobLegend.map((j) => j.code), JOBS.map((j) => j.code));
     assert.ok(r.jobLegend.every((j) => j.title && j.type));
     const html = renderManagerHtml(r);
-    assert.match(html, /職缺代碼說明/);
-    for (const j of JOBS) assert.ok(html.includes(`<td>${j.code}</td><td>${j.title}`), j.code);
+    assert.doesNotMatch(html, /職缺代碼說明/);
+    assert.doesNotMatch(html, /\bJ\d{2,3}\b/, '主管版 HTML 不可出現職缺代碼');
+    assert.doesNotMatch(r.email.join('\n'), /\bJ\d{2,3}\b/);
+    for (const j of r.jobs) assert.ok(html.includes(`<td>${j.title}</td>`), j.title);
   });
 });

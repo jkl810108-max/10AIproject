@@ -1,4 +1,4 @@
-// 「進階搜尋」分頁：自訂關鍵字條件、命中依據（欄位＋原文片段）。不計分、不淘汰。（並排比較已移到「判定結果」）
+// 「進階搜尋」：放在「履歷資料表」頁下方（2026-12-07 依使用者要求合併；容器仍是 #p7）。自訂關鍵字條件、命中依據（欄位＋原文片段）。不計分、不淘汰。（並排比較已移到「判定結果」）
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -28,7 +28,7 @@
   function auto(ms = 0) { clearTimeout(timer); timer = setTimeout(run, ms); }
   const out = el('div');
 
-  page.append(el('h1', { textContent: '進階搜尋（關鍵字搜尋）' }),
+  page.append(el('h2', { textContent: '進階搜尋（關鍵字搜尋，多個條件、看命中原文）' }),
     el('p', { className: 'msg', textContent: '不產生分數，也不淘汰任何人；只告訴您每個條件命中了哪個詞、在哪個欄位、原文是什麼。英文要完整單字相符（Java 不會命中 JavaScript）；全形半形、大小寫視為相同。' }),
     el('div', { className: 'filters' },
       el('div', { className: 'bar' }, el('label', {}, '職缺 ', job), fillBtn, el('label', {}, '', mode), el('label', {}, '管道 ', ch)),
@@ -40,7 +40,7 @@
   const init = () => initP || (initP = doInit()); // 只初始化一次（同時被呼叫也不會重複加選項）
   async function doInit() {
     meta = await (await fetch('/api/search-presets')).json();
-    meta.jobs.forEach((j) => job.add(new Option(j.code + ' ' + j.title, j.code)));
+    meta.jobs.forEach((j) => job.add(new Option(j.title, j.code)));
     const sc = el('div', {});
     meta.scopes.forEach(([k, label]) => sc.append(el('label', { style: 'margin-right:12px;white-space:nowrap' }, el('input', { type: 'checkbox', value: k, checked: meta.defaultScopes.includes(k) }), ' ' + label)));
     scopeBox.append(sc);
@@ -55,7 +55,7 @@
     meta.presets = m.presets; meta.jobs = m.jobs;
     const v = job.value;
     job.replaceChildren(new Option('（不指定職缺）', ''));
-    m.jobs.forEach((j) => job.add(new Option(j.code + ' ' + j.title, j.code)));
+    m.jobs.forEach((j) => job.add(new Option(j.title, j.code)));
     job.value = m.jobs.some((j) => j.code === v) ? v : '';
   }
   window.refreshSearchJobs = refreshJobs;
@@ -90,7 +90,7 @@
     const tb = el('tbody');
     for (const r of last.rows) {
       tb.append(el('tr', {}, el('td', { textContent: r.name + (r.passes ? '' : '（未全中）') }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.channels.join('、') }),
-        el('td', { textContent: r.firstReceivedAt.slice(5, 16).replace('T', ' ') }), el('td', { textContent: r.fulltime }), el('td', { textContent: r.judge.map((j) => j.job + ' ' + (ST[j.status] || j.status)).join('、') }),
+        el('td', { textContent: r.firstReceivedAt.slice(5, 16).replace('T', ' ') }), el('td', { textContent: r.fulltime }), el('td', { textContent: r.judge.map((j) => window.jobName(j.job) + ' ' + (ST[j.status] || j.status)).join('、') }),
         el('td', { textContent: last.conditions.length ? r.matchedCount + '/' + last.conditions.length : '—' }), el('td', {}, ...(r.conditions.length ? r.conditions.map(hitCell) : [el('span', { className: 'dim', textContent: '（沒有設定條件）' })]))));
     }
     if (!last.rows.length) tb.append(el('tr', {}, el('td', { colSpan: 8, textContent: '沒有符合的人。可以改成「命中任一條件」，或勾「顯示全部履歷」看每個人命中哪些。' })));

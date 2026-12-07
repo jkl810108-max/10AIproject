@@ -67,7 +67,7 @@
     const rows = d.jobs.map((j) => {
       const seg = (n, c, t) => (n ? el('span', { style: { width: (n / max) * 100 + '%', background: c }, title: t + ' ' + n + ' 人' }) : '');
       return el('div', { className: 'frow' },
-        el('div', { className: 'nm', title: j.code + ' ' + j.title, textContent: j.code + ' ' + j.title + (j.closed ? '（不再招募）' : '') }),
+        el('div', { className: 'nm', title: j.title, textContent: j.title + (j.closed ? '（不再招募）' : '') }),
         el('div', { className: 'track', title: '符合 ' + j.pass + '、待確認 ' + j.pending + '、未達 ' + j.fail + (j.unscored ? '、未評分 ' + j.unscored : '') }, seg(j.pass, C.pass, '符合'), seg(j.pending, C.pending, '待確認'), seg(j.fail, C.fail, '未達'), seg(j.unscored, C.unscored, '未評分')),
         el('div', { className: 'num', textContent: String(j.people) }),
         el('div', { className: 'dec' }, '進面試 ', el('b', { textContent: String(j.interview) }), '　備取 ', el('b', { textContent: String(j.backup) }), '　不適合 ', el('b', { textContent: String(j.unsuitable) })));
@@ -83,8 +83,8 @@
     const row = (label, n, to, hot) => el('div', { className: 'todo', onclick: () => go(to), title: '點一下前往' }, el('span', { textContent: label }),
       n ? el('span', { className: 'pill' + (hot ? ' red' : ''), textContent: String(n) }) : el('span', { className: 'pill ok', textContent: '✓', title: '沒有待處理' }));
     return card('待辦', el('span', { className: 'hint', textContent: '目前狀態，不受期間切換影響' }),
-      row('逾期未回覆（超過 ' + d.overdueDays + ' 天、未決定且未勾已回覆）', t.overdue, 'p2', true),
-      row('尚未決定的覆核', t.undecided, 'p2'),
+      row('逾期未回覆（超過 ' + d.overdueDays + ' 天、未決定且未勾已回覆）', t.overdue, 'p4', true),
+      row('尚未決定的覆核', t.undecided, 'p4'),
       row('待確認的疑似重複', t.dupPending, 'p6'),
       row('無法判斷郵件（郵件匣）', t.unknownMails, 'p3'));
   }
@@ -113,8 +113,8 @@
       el('div', { className: 'kpis' },
         kpi('投遞人數', k.people, '履歷 ' + k.resumes + ' 封（同一人算 1 位）', 'p1'),
         kpi('符合人數', k.pass, '各職缺合計；同一人投兩職缺各計 1', 'p4'),
-        kpi('待覆核', k.undecided, '尚未標示決定', 'p2'),
-        kpi('逾期未回覆', k.overdue, '超過 ' + d.overdueDays + ' 天仍未處理', 'p2', k.overdue > 0)),
+        kpi('待覆核', k.undecided, '尚未標示決定', 'p4'),
+        kpi('逾期未回覆', k.overdue, '超過 ' + d.overdueDays + ' 天仍未處理', 'p4', k.overdue > 0)),
       funnel(d), todo(d), channels(d),
       el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: '每週招募週報' }),
         el('button', { type: 'button', textContent: '前往週報 →', onclick: () => go('p5') })),

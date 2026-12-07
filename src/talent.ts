@@ -5,7 +5,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { personGroupsOf } from './dupes.ts';
 import type { JudgeOutput, MustResult } from './judge.ts';
-import { JOBS } from './lib/jobs.ts';
+import { JOBS, jobName } from './lib/jobs.ts';
 import type { RulesFile } from './rules.ts';
 
 type Row = Record<string, unknown>;
@@ -72,7 +72,7 @@ export function newlyQualified(db: DatabaseSync, rules: RulesFile, before: Judge
   return out.sort((a, b) => a.job.localeCompare(b.job) || a.name.localeCompare(b.name));
 }
 
-const jt = (code: string): string => `${code} ${JOBS.find((j) => j.code === code)?.title ?? ''}`.trim();
+const jt = (code: string): string => jobName(code);
 /** 提醒的一行文字（畫面與修改紀錄用）。 */
 export const alertText = (a: TalentAlert): string =>
-  `${jt(a.job)}：${a.name}（先前 ${a.previous.map((p) => `${p.job} ${p.decision}`).join('、')}）${a.via === 'applied' ? '－原應徵的職缺，依新條件已符合' : '－符合這個職缺的全部必要條件'}`;
+  `${jt(a.job)}：${a.name}（先前 ${a.previous.map((p) => `${jobName(p.job)} ${p.decision}`).join('、')}）${a.via === 'applied' ? '－原應徵的職缺，依新條件已符合' : '－符合這個職缺的全部必要條件'}`;

@@ -50,11 +50,19 @@ after(async () => {
 });
 
 describe('無法判斷郵件頁', () => {
-  it('首頁有「無法判斷郵件」分頁、郵件匣與垃圾桶', async () => {
+  it('左側選單：儀表板／信件（郵件匣、已人工轉成履歷的信、垃圾桶）／履歷（履歷資料表、履歷覆核、週報）／維護', async () => {
     const html = await (await fetch(base)).text();
-    assert.match(html, /data-p="p3">無法判斷郵件/);
-    assert.match(html, /<h2>郵件匣<\/h2>/);
-    assert.match(html, /<h2>垃圾桶<\/h2>/);
+    const nav = html.slice(html.indexOf('<nav class="tabs">'), html.indexOf('</nav>'));
+    const items = [...nav.matchAll(/<div class="grp">([^<]+)<\/div>|data-p="(p\d+)">([^<]+)/g)].map((m) => m[1] ? '#' + m[1] : m[2] + ' ' + m[3]);
+    assert.deepEqual(items, ['p10 儀表板', '#信件', 'p3 郵件匣', 'p11 已人工轉成履歷的信', 'p12 垃圾桶', '#履歷', 'p1 履歷資料表', 'p4 履歷覆核', 'p5 週報', '#維護', 'p8 評分條件設定', 'p9 系統']);
+    // 郵件匣＝匯入資料 → 無法判斷郵件 → 重複與修正（#p6）
+    assert.match(html, /<div id="p3" class="page" hidden>\s*<h1>郵件匣<\/h1>[\s\S]*id="doImport"[\s\S]*<h2>無法判斷郵件[\s\S]*id="mrows"[\s\S]*<div id="p6" class="subsec"><\/div>\s*<\/div>/);
+    assert.match(html, /<div id="p11" class="page" hidden>\s*<h1>已人工轉成履歷的信<\/h1>[\s\S]*id="crows"/);
+    assert.match(html, /<div id="p12" class="page" hidden>\s*<h1>垃圾桶<\/h1>[\s\S]*id="trows"/);
+    // 進階搜尋在履歷資料表頁下方；履歷覆核（p4）含婉拒信草稿清單；舊的 p2 覆核表已整合掉
+    assert.match(html, /<div id="p1" class="page">[\s\S]*<div id="p7" class="advsec"><\/div>/);
+    assert.match(html, /<div id="p4" class="page" hidden><div id="p4main"><\/div>[\s\S]*id="rdlist"/);
+    assert.doesNotMatch(html, /id="p2"|id="rows"/);
   });
   it('非履歷信列在郵件匣（相同內容只列一次），垃圾桶是空的', async () => {
     const m = await mails();

@@ -111,7 +111,7 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
       .sort((a, b) => a.code.localeCompare(b.code));
     const hints = (byName.get((show.name as string) ?? '') ?? []).filter((j) => j !== i).map((j) => {
       const o = people[j];
-      return `另一位同名者（電話 ${(o.show.phone as string) || '無'}、${(o.show.email as string) || '無 Email'}；投遞 ${uniq(o.mine.map((s) => s.job_code as string)).join('、')}），${(o.show.phone && o.show.phone === show.phone) || (o.show.email && String(o.show.email).toLowerCase() === String(show.email).toLowerCase()) ? "聯絡方式相同，但已人工判定不是同一人" : "電話與 Email 都不同，視為不同人"}`;
+      return `另一位同名者（電話 ${(o.show.phone as string) || '無'}、${(o.show.email as string) || '無 Email'}；投遞 ${uniq(o.mine.map((s) => jobTitle(s.job_code as string))).join('、')}），${(o.show.phone && o.show.phone === show.phone) || (o.show.email && String(o.show.email).toLowerCase() === String(show.email).toLowerCase()) ? "聯絡方式相同，但已人工判定不是同一人" : "電話與 Email 都不同，視為不同人"}`;
     });
     return {
       key: jobs[0].candidateKey, name: show.name as string, phone: (show.phone as string) ?? '', email: (show.email as string) ?? '', residence: (show.residence as string) ?? '',

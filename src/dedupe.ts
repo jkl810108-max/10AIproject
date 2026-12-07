@@ -7,6 +7,7 @@ import { overlaps, tenure } from './lib/exp.ts';
 import { normEmail, normPhone } from './lib/text.ts';
 import { pairKey } from './dupes.ts';
 import type { Decisions } from './dupes.ts';
+import { jobName } from './lib/jobs.ts';
 
 export interface SubEntry {
   id: number; // 在 submissions 陣列中的序號
@@ -142,7 +143,7 @@ export function dedupe(results: IngestResult[], dec: Decisions = { same: [], dif
     c.sameNameHints = [...new Set(
       entries
         .filter((e) => names.has(e.sub.name) && personOf.get(e.id) !== pid)
-        .map((e) => `${e.sub.jobCode ?? '未對應'} 同名「${e.sub.name}」${c.members.some((m) => (m.phone.length >= 9 && m.phone === e.phone) || (m.email && m.email === e.email)) ? '聯絡方式相同，但已人工判定不是同一人' : '但電話與 Email 皆不同，視為不同人'}（未合併）`),
+        .map((e) => `${e.sub.jobCode ? jobName(e.sub.jobCode) : '未對應職缺'} 同名「${e.sub.name}」${c.members.some((m) => (m.phone.length >= 9 && m.phone === e.phone) || (m.email && m.email === e.email)) ? '聯絡方式相同，但已人工判定不是同一人' : '但電話與 Email 皆不同，視為不同人'}（未合併）`),
     )];
   }
   // 鍵必須唯一：兩位候選人若共用同一支電話（例如被人工判定『不是同一人』），較晚者加上信件 sha 後綴

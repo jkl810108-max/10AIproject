@@ -5,3 +5,6 @@ node_modules/
 # 含候選人資料（真實使用時就是個資），不可上傳
 data/
 
+
+# Claude Code 本機設定（完成通知 hook）
+.claude/settings.local.json

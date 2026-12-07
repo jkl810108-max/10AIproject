@@ -86,9 +86,9 @@ describe('評分條件設定（網頁調整規則）', () => {
     bad.J01.must.push({ id: '', label: '會 Go', type: 'keyword', groups: [] });
     const e = await post('/api/rules-save', { jobs: bad, baseVersion: r.version, reason: 'x' });
     assert.equal(e.status, 400);
-    assert.ok(e.j.errors.some((x: string) => x.includes('J01 Java 後端工程師「會 Go」') && x.includes('關鍵字')), JSON.stringify(e.j.errors));
+    assert.ok(e.j.errors.some((x: string) => x.includes('Java 後端工程師「會 Go」') && !/J0\d/.test(x) && x.includes('關鍵字')), JSON.stringify(e.j.errors));
     const noMust = structuredClone(r.rules); noMust.J07.must = [];
-    assert.ok((await post('/api/rules-save', { jobs: noMust, baseVersion: r.version, reason: 'x' })).j.errors.some((x: string) => x.includes('J07')));
+    assert.ok((await post('/api/rules-save', { jobs: noMust, baseVersion: r.version, reason: 'x' })).j.errors.some((x: string) => x.includes('行政專員')));
     const extra = { ...structuredClone(r.rules), J99: { must: [], bonus: [] } };
     assert.ok((await post('/api/rules-save', { jobs: extra, baseVersion: r.version, reason: 'x' })).j.errors.some((x: string) => x.includes('不存在的職缺')));
     assert.equal(readFileSync(rulesFile, 'utf8'), readFileSync(official, 'utf8'), '被擋下時規則檔不變');
@@ -98,7 +98,7 @@ describe('評分條件設定（網頁調整規則）', () => {
     const r = await getRules();
     const { status, j } = await post('/api/rules-preview', { jobs: withoutDocker(r.rules) });
     assert.equal(status, 200);
-    assert.deepEqual(j.changes, ['J01 刪除加分條件「Docker／Kubernetes」']);
+    assert.deepEqual(j.changes, ['Java 後端工程師 刪除加分條件「Docker／Kubernetes」']);
     assert.ok(j.before.J01 && j.after.J01);
     assert.ok(Array.isArray(j.moves) && j.moves.every((x: string) => x.startsWith('J01 ')), '只有 J01 的名次可能變動');
     assert.equal(loadRules().version, r.version);
@@ -137,7 +137,7 @@ describe('評分條件設定（網頁調整規則）', () => {
     assert.match((await post('/api/rules-restore', { backup: '../rules.json', reason: 'x' })).j.error, /找不到/);
     const back = await post('/api/rules-restore', { backup: h[0].backup, reason: '主管改主意' });
     assert.equal(back.status, 200, JSON.stringify(back.j));
-    assert.deepEqual(back.j.changes, ['J01 新增加分條件「Docker／Kubernetes」']);
+    assert.deepEqual(back.j.changes, ['Java 後端工程師 新增加分條件「Docker／Kubernetes」']);
     assert.deepEqual(bt(), [4]);
     assert.equal(loadRules().version, r.version + 2);
     assert.equal((await getRules()).history.length, 2);
@@ -157,7 +157,7 @@ describe('評分條件設定（網頁調整規則）', () => {
       let r = await getRules();
       const closed = structuredClone(r.rules); closed.J03 = { ...closed.J03, closed: true };
       const pv = await post('/api/rules-preview', { jobs: closed });
-      assert.deepEqual(pv.j.changes, ['J03 改為已關閉（不再接受其他職缺應徵者的推薦）']);
+      assert.deepEqual(pv.j.changes, ['系統分析師（SA） 改為已關閉（不再接受其他職缺應徵者的推薦）']);
       assert.equal(pv.j.after.J03.recommend + pv.j.after.J03.possible, 0);
       assert.equal(pv.j.after.J03.pass, pv.j.before.J03.pass, '原本投 J03 的人照常判定');
 
@@ -174,7 +174,7 @@ describe('評分條件設定（網頁調整規則）', () => {
       r = await getRules();
       const open = structuredClone(r.rules); delete open.J03.closed;
       const o = await post('/api/rules-save', { jobs: open, baseVersion: r.version, reason: '重新開缺' });
-      assert.deepEqual(o.j.changes, ['J03 重新開放（恢復接受跨職缺推薦）']);
+      assert.deepEqual(o.j.changes, ['系統分析師（SA） 重新開放（恢復接受跨職缺推薦）']);
       assert.equal(recJ03(), rec0);
       assert.ok(!('closed' in loadRules().jobs.J03));
     } finally { db.close(); }
@@ -205,7 +205,7 @@ describe('評分條件設定（網頁調整規則）', () => {
       r = await getRules();
       const open = structuredClone(r.rules); delete open.J07.closed;
       const pv = await post('/api/rules-preview', { jobs: open });
-      assert.ok(pv.j.talent.some((s: string) => s.startsWith('J07') && s.includes('簡昱廷') && s.includes('J01 不適合')), JSON.stringify(pv.j.talent));
+      assert.ok(pv.j.talent.some((s: string) => s.startsWith('行政專員') && s.includes('簡昱廷') && s.includes('Java 後端工程師 不適合')), JSON.stringify(pv.j.talent));
       const sv = await post('/api/rules-save', { jobs: open, baseVersion: r.version, reason: 'J07 重新開缺' });
       assert.deepEqual(sv.j.talent, pv.j.talent);
       assert.deepEqual((await getRules()).history[0].talent, pv.j.talent, '提醒也記在修改紀錄');
@@ -254,24 +254,24 @@ describe('評分條件設定（網頁調整規則）', () => {
     try {
       let r = await getRules();
       const del = await post('/api/rules-preview', all(r, { jobDefs: r.jobs.filter((j) => j.code !== 'J07') }));
-      assert.ok(del.j.errors.some((x: string) => x.includes('不能刪除職缺') && x.includes('J07')), JSON.stringify(del.j));
+      assert.ok(del.j.errors.some((x: string) => x.includes('不能刪除職缺') && x.includes('行政專員')), JSON.stringify(del.j));
       const j08: JobDefIn = { code: 'J08', title: '資料工程師', type: '全職', keywords: ['資料工程師'], salary: { unit: '月薪', min: 50000, max: 70000 }, location: '臺北市內湖區' };
       const rules08 = { ...r.rules, J08: { must: [{ id: '', label: '會 SQL', type: 'keyword' as const, groups: [['SQL', 'MySQL']] }], bonus: [{ id: '', label: 'Python', type: 'keyword' as const, groups: [['Python']] }] } };
       const dup = await post('/api/rules-preview', all(r, { jobs: rules08, jobDefs: [...r.jobs, { ...j08, keywords: ['Java後端'] }] }));
-      assert.ok(dup.j.errors.some((x: string) => x.includes('與 J01 重複')), JSON.stringify(dup.j));
+      assert.ok(dup.j.errors.some((x: string) => x.includes('與「Java 後端工程師」重複')), JSON.stringify(dup.j));
       const noRules = await post('/api/rules-preview', all(r, { jobDefs: [...r.jobs, j08] }));
       assert.ok(noRules.j.errors.some((x: string) => x.includes('J08') && x.includes('缺少條件')));
 
       const pv = await post('/api/rules-preview', all(r, { jobs: rules08, jobDefs: [...r.jobs, j08] }));
       assert.equal(pv.status, 200, JSON.stringify(pv.j));
-      assert.equal(pv.j.changes[0], '新增職缺 J08 資料工程師（全職；必要條件 1 條、加分條件 1 條）');
+      assert.equal(pv.j.changes[0], '新增職缺「資料工程師」（全職；必要條件 1 條、加分條件 1 條）');
       assert.ok(pv.j.remapNeeded && Array.isArray(pv.j.remap));
       assert.ok(pv.j.after.J08.recommend > 0, '其他職缺會 SQL 的人列為 J08 的建議推薦');
       assert.ok(!pv.j.before.J08 || pv.j.before.J08.recommend === 0);
       assert.equal(JOBS.length, 7, '試算不改職缺清單');
       // 改 J07 的對應關鍵字：試算列出哪些投遞會改對應
       const kw = await post('/api/rules-preview', all(r, { jobDefs: r.jobs.map((j) => (j.code === 'J07' ? { ...j, keywords: ['不存在的職稱'] } : j)) }));
-      assert.ok(kw.j.remap.some((x: string) => x.startsWith('J07 → 未對應')), JSON.stringify(kw.j.remap));
+      assert.ok(kw.j.remap.some((x: string) => x.startsWith('行政專員 → 未對應')), JSON.stringify(kw.j.remap));
 
       // 專案內有信件副本 → 儲存時重新匯入；人工覆核不受影響
       cpSync(SAMPLE_DIR as string, join(inboxDirOf(ctx.dbPath), 'batch1'), { recursive: true });
@@ -299,7 +299,7 @@ describe('評分條件設定（網頁調整規則）', () => {
       // 還原到新增職缺之前的版本：會刪掉職缺，擋下
       r = await getRules();
       const back = await post('/api/rules-restore', { backup: r.history[0].backup, reason: '改回來' });
-      assert.match(back.j.error, /J08/);
+      assert.match(back.j.error, /資料工程師/);
       assert.ok(JOBS.some((j) => j.code === 'J08'));
     } finally { db.close(); }
   });

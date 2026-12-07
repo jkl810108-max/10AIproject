@@ -11,7 +11,7 @@
   const msg = el('div', { id: 'p6msg', className: 'msg' });
   const dupBox = el('div', { id: 'p6dup' });
   const fixBox = el('div', { id: 'p6fix' });
-  page.append(el('h1', { textContent: '疑似重複與人工修正' }),
+  page.append(el('h2', { textContent: '重複與修正（疑似重複、人工修正欄位）' }),
     el('p', { className: 'msg', textContent: '系統只「建議」，不會替您合併，也不會只因姓名相同就判定同一人。合併、不是同一人、修正都會留下紀錄、可復原，重新匯入不會被覆蓋。' }), msg, dupBox, fixBox);
 
   function say(t, ok) { msg.textContent = t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); }
@@ -28,7 +28,7 @@
     if (window.markSearchStale) window.markSearchStale();
   }
 
-  function side(s) { return [s.name, s.jobCode, s.channel, s.receivedAt.slice(0, 16).replace('T', ' '), s.email || '—', s.phone || '—', s.residence || '—', s.education || '—', s.latestExp || '—']; }
+  function side(s) { return [s.name, window.jobName(s.jobCode), s.channel, s.receivedAt.slice(0, 16).replace('T', ' '), s.email || '—', s.phone || '—', s.residence || '—', s.education || '—', s.latestExp || '—']; }
   const ROWS = ['姓名', '應徵職缺', '管道', '投遞時間', 'Email', '電話', '居住地', '學歷', '最近經歷'];
 
   function card(sg) {
@@ -95,7 +95,7 @@
       return el('tr', {}, el('th', { textContent: `第 ${x.index + 1} 段：${x.company}／${x.title}（${x.period}）`, style: TH }), el('td', {}, sel, x.original !== null ? el('div', { className: 'warn', textContent: '系統原判：' + x.original }) : ''),
         el('td', {}, why), el('td', {}, el('button', { style: 'white-space:nowrap', textContent: '儲存', onclick: save(t, `exp:${x.index}:type`, () => sel.value, why, false) }), x.original !== null ? el('button', { style: 'white-space:nowrap', textContent: '還原', onclick: save(t, `exp:${x.index}:type`, null, why, true) }) : ''));
     });
-    return el('details', { className: 'filters', style: 'margin-bottom:8px' }, el('summary', { textContent: `${t.name}｜${t.jobCode}｜${t.channel}｜${t.receivedAt.slice(0, 16).replace('T', ' ')}` }),
+    return el('details', { className: 'filters', style: 'margin-bottom:8px' }, el('summary', { textContent: `${t.name}｜${window.jobName(t.jobCode)}｜${t.channel}｜${t.receivedAt.slice(0, 16).replace('T', ' ')}` }),
       el('div', { className: 'wrap', style: 'max-height:none' }, el('table', {}, el('tbody', {}, ...rows, el('tr', {}, el('th', { colSpan: 4, textContent: '每段經歷的工作性質（只有「正職」才計入正職年資）', style: TH })), ...exps))));
   }
 

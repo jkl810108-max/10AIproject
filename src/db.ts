@@ -10,6 +10,7 @@ import { SEARCH_DDL } from './search.ts';
 import { MANUAL_RESUME_DDL } from './manual-resume.ts';
 import { loadRules } from './rules.ts';
 import { reconcileReviews } from './review.ts';
+import { jobName } from './lib/jobs.ts';
 
 // evaluations 為已移除的舊評分表，仍列在此以便清掉舊資料庫裡殘留的表
 const MACHINE_TABLES = ['candidate_links', 'evaluations', 'experiences', 'submissions', 'candidates', 'notices', 'emails'];
@@ -155,7 +156,7 @@ export function writeAll(db: DatabaseSync, results: IngestResult[], entries: Sub
     for (const r of results) {
       if (!r.notice) continue;
       const hit = candidates.find((c) => c.members.some((m) => m.email && m.email === r.notice?.senderEmail.toLowerCase()));
-      insNotice.run(r.file, r.notice.type, r.notice.summary + (hit ? `（對應已收履歷：${hit.primary.sub.name}／${hit.jobCode}，投遞 ${hit.lastReceivedAt.slice(0, 16).replace('T', ' ')}）` : ''), r.notice.senderName, r.notice.senderEmail, hit?.key ?? null);
+      insNotice.run(r.file, r.notice.type, r.notice.summary + (hit ? `（對應已收履歷：${hit.primary.sub.name}／${jobName(hit.jobCode)}，投遞 ${hit.lastReceivedAt.slice(0, 16).replace('T', ' ')}）` : ''), r.notice.senderName, r.notice.senderEmail, hit?.key ?? null);
     }
     reconcileReviews(db); // 候選人鍵可能改變：把覆核紀錄以信件指紋對回正確的人（同一個交易）
     db.exec('COMMIT');

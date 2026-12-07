@@ -106,7 +106,8 @@ export function reconcileReviews(db: DatabaseSync, now: Date = new Date()): void
     for (const [c, cs] of shas) {
       if (owned.has(c) || jobOf.get(c) !== jobOf.get(key) || !meets(left, cs)) continue;
       if ([...cs].some((y) => [...ownerShas].some((x) => different.has(pairOf(x, y))))) continue;
-      const note = `${(src.note as string) ?? ''}（取消合併：複製自 ${key} 的覆核，請確認）`.trim();
+      const who = (db.prepare('SELECT name FROM candidates WHERE candidate_key = ?').get(key) as Row | undefined)?.name as string | undefined; // 備註會顯示在畫面上：用姓名，不用含職缺代碼的內部鍵
+      const note = `${(src.note as string) ?? ''}（取消合併：複製自${who ? `「${who}」` : '合併期間'}的覆核，請確認）`.trim();
       db.prepare('INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at, shas) VALUES (?,?,?,?,?,?,?)')
         .run(c, src.decision as string | null, (src.reason as string) ?? '', note, src.replied_at as string | null, stamp, JSON.stringify([...cs].sort()));
       log.run(c, src.decision as string | null, (src.reason as string) ?? '', `取消合併：複製 ${key} 的覆核（合併期間標示的決定）`, src.replied_at as string | null, stamp);

@@ -8,6 +8,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { IngestResult } from './ingest.ts';
 import { dateToIsoTaipei, normEmail, normPhone } from './lib/text.ts';
 import { mergeTag } from './review.ts';
+import { jobName } from './lib/jobs.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -194,7 +195,7 @@ export interface LogRow { action: string; label: string; a: string; b: string; b
 
 const nameOfSha = (db: DatabaseSync, sha: string): string => {
   const r = db.prepare('SELECT s.name, s.job_code FROM submissions s JOIN emails e ON e.file = s.file WHERE e.sha256 = ?').get(sha) as Row | undefined;
-  return r ? `${r.name}（${r.job_code}）` : '（信件已不在）';
+  return r ? `${r.name}（${jobName(r.job_code as string)}）` : '（信件已不在）';
 };
 
 export function listDecisions(db: DatabaseSync): { decisions: DecisionRow[]; log: LogRow[] } {

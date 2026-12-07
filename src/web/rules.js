@@ -63,7 +63,7 @@
   }
   function renderJobSel() {
     jobSel.textContent = '';
-    S.jobDefs.forEach((j) => jobSel.add(new Option(j.code + ' ' + (j.title || '（未命名）') + (S.rules[j.code].closed ? '［已關閉］' : '') + (isNewJob(j.code) ? '（新增，未儲存）' : jobDirty(j.code) ? '（已修改，未儲存）' : ''), j.code)));
+    S.jobDefs.forEach((j) => jobSel.add(new Option((j.title || '（未命名的新職缺）') + (S.rules[j.code].closed ? '［已關閉］' : '') + (isNewJob(j.code) ? '（新增，未儲存）' : jobDirty(j.code) ? '（已修改，未儲存）' : ''), j.code)));
     jobSel.value = job;
   }
   const changed = () => { renderJobSel(); result.textContent = ''; };
@@ -182,7 +182,7 @@
       row('工作地點', textIn(j, 'location', '例如：臺北市內湖區')));
   }
   let h2 = null;
-  const heading = () => { const j = jobDef(job); return j.code + ' ' + (j.title || '（未命名的新職缺）') + '（' + j.type + '）'; };
+  const heading = () => { const j = jobDef(job); return (j.title || '（未命名的新職缺）') + '（' + j.type + '）'; };
 
   function renderJob() {
     const d = S.rules[job];
@@ -283,7 +283,7 @@
     Object.keys(after).forEach((code) => {
       const b = before[code], a = after[code];
       const t = (jobDef(code) || {}).title || '';
-      tb.append(el('tr', {}, el('td', { textContent: code + ' ' + t + (b ? '' : '（新增）') }), ...keys.map(([k]) => {
+      tb.append(el('tr', {}, el('td', { textContent: (t || '（未命名的新職缺）') + (b ? '' : '（新增）') }), ...keys.map(([k]) => {
         const diff = !b ? a[k] > 0 : a[k] !== b[k];
         return el('td', { textContent: !b || b[k] === a[k] ? String(a[k]) : b[k] + ' → ' + a[k], style: diff ? 'background:#fff4c2;font-weight:bold' : '' });
       })));

@@ -4,7 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { personGroupsOf } from './dupes.ts';
 import { loadJudgeViews } from './judge.ts';
 import type { JudgeView } from './judge.ts';
-import { JOBS } from './lib/jobs.ts';
+import { JOBS, jobName } from './lib/jobs.ts';
 import { DEFAULT_SEARCH_SCOPES, SCOPES, matchResume, norm, parseConditions } from './lib/match.ts';
 import type { CondResult } from './lib/match.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
@@ -121,7 +121,7 @@ export const COMPARE_ROWS: Array<[keyof Omit<CompareCol, 'key' | 'name' | 'hits'
   ['skills', '技能'], ['certs', '證照'], ['languages', '語文能力'], ['driverLicense', '駕照'], ['residence', '居住地'], ['availableDate', '可到職日'], ['desiredSalary', '期望待遇'],
 ];
 const STATUS_ZH: Record<string, string> = { pass: '符合', pending: '待確認', fail: '未達' };
-const jt = (code: string): string => `${code} ${JOBS.find((j) => j.code === code)?.title ?? ''}`.trim();
+const jt = (code: string): string => jobName(code);
 
 export function comparePeople(db: DatabaseSync, keys: string[], conditions = ''): { ok: true; cols: CompareCol[]; rows: typeof COMPARE_ROWS; differs: Record<string, boolean> } | { ok: false; error: string } {
   const uniq = [...new Set(keys)];
@@ -135,7 +135,7 @@ export function comparePeople(db: DatabaseSync, keys: string[], conditions = '')
     const v = pr.view;
     cols.push({
       key: pr.key, name: pr.name, jobs: pr.jobs.map(jt).join('、'), channels: pr.channels.join('、'), firstReceivedAt: pr.firstReceivedAt.slice(0, 16).replace('T', ' '),
-      education: v.education.join('；') || '未提供', fulltime: fulltimeText(pr), judge: pr.judge.map((j) => `${j.job} ${STATUS_ZH[j.status] ?? j.status}（加分 ${j.bonus}）`).join('、') || '未評分',
+      education: v.education.join('；') || '未提供', fulltime: fulltimeText(pr), judge: pr.judge.map((j) => `${jobName(j.job)} ${STATUS_ZH[j.status] ?? j.status}（加分 ${j.bonus}）`).join('、') || '未評分',
       experiences: v.experiences.map((e) => `${e.company}／${e.title}（${e.start ?? '?'}，${e.employmentType}${e.months ? `，${monthsText(e.months)}` : ''}）`).join('\n') || (v.freeText ? '敘述文字（見履歷）' : '未提供'),
       skills: v.skills || '未提供', certs: v.certs || '未提供', languages: v.languages || '未提供', driverLicense: v.driverLicense || '未提供', residence: v.residence || '未提供',
       availableDate: v.availableDate || '未提供', desiredSalary: v.desiredSalary || '未提供',
