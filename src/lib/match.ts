@@ -7,7 +7,7 @@ export interface MatchExp { company: string; title: string; duties: string; indu
 export interface MatchView {
   skills: string; certs: string; languages: string; education: string[]; selfIntro: string; screening: string;
   links: string[]; freeText: string; jobTitleRaw: string; residence: string; desiredLocation: string;
-  driverLicense: string; availableDate: string; desiredSalary: string; experiences: MatchExp[];
+  driverLicense: string; commute?: string; availableDate: string; desiredSalary: string; experiences: MatchExp[];
 }
 
 export const SCOPES: Array<[string, string]> = [

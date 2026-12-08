@@ -33,10 +33,11 @@
   const result = el('div');
   const hist = el('div');
   const ver = el('span');
+  const delBox = el('div');
 
   page.append(el('h1', { textContent: '評分條件設定' }),
     el('p', { className: 'msg', textContent: '系統計算評分用的所有設定都在這一頁：各職缺的基本資料、必要條件、加分條件，以及全部職缺共用的同義詞表、跨職缺推薦門檻、人才庫、旗標；也可以新增職缺。改完先按「試算」看各職缺人數怎麼變，確定後填寫原因再按「儲存並重新判定」。所有設定皆為暫定。' }),
-    el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', jobSel), el('button', { textContent: '＋ 新增職缺', onclick: addJob }), ver)),
+    el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', jobSel), el('button', { textContent: '＋ 新增職缺', onclick: addJob }), el('button', { className: 'clr', textContent: '刪除這個職缺', title: '刪除目前選的職缺（儲存後才生效，可還原）', onclick: deleteJob }), ver), delBox),
     body,
     el('h2', { textContent: '全部職缺共用的評分設定' }), shared,
     el('fieldset', { className: 'ops' }, el('legend', { textContent: '儲存' }),
@@ -59,14 +60,21 @@
   }
   function renderAll() {
     ver.textContent = '　目前第 ' + meta.version + ' 版（暫定）';
-    renderJobSel(); renderJob(); renderShared(); renderHistory();
+    renderJobSel(); renderDeleted(); renderJob(); renderShared(); renderHistory();
   }
   function renderJobSel() {
     jobSel.textContent = '';
     S.jobDefs.forEach((j) => jobSel.add(new Option((j.title || '（未命名的新職缺）') + (S.rules[j.code].closed ? '［已關閉］' : '') + (isNewJob(j.code) ? '（新增，未儲存）' : jobDirty(j.code) ? '（已修改，未儲存）' : ''), j.code)));
     jobSel.value = job;
   }
-  const changed = () => { renderJobSel(); result.textContent = ''; };
+  function renderDeleted() {
+    delBox.textContent = '';
+    const gone = orig ? orig.jobDefs.filter((o) => !jobDef(o.code)) : [];
+    if (!gone.length) return;
+    delBox.append(el('div', { style: BOX + ';background:#fdecec;border-color:#e8a0a0' }, el('b', { textContent: '要刪除的職缺（尚未儲存）：' }),
+      ...gone.map((o) => el('span', { style: 'margin-left:10px' }, o.title + ' ', el('button', { textContent: '復原', onclick: () => undoDelete(o.code) })))));
+  }
+  const changed = () => { renderJobSel(); renderDeleted(); result.textContent = ''; };
 
   const full = 'width:100%;box-sizing:border-box';
   function numIn(obj, key, attrs) {
@@ -222,13 +230,33 @@
   }
 
   function addJob() {
-    const n = Math.max(0, ...S.jobDefs.map((j) => Number(j.code.slice(1)) || 0)) + 1;
+    // 刪過的職缺代碼不再使用（meta.usedCodes），舊的覆核紀錄才不會接到新職缺
+    const n = Math.max(0, ...S.jobDefs.map((j) => Number(j.code.slice(1)) || 0), ...(meta.usedCodes || []).map((c) => Number(String(c).slice(1)) || 0)) + 1;
     const code = 'J' + String(n).padStart(2, '0');
     S.jobDefs.push({ code, title: '', type: '全職', keywords: [], salary: { unit: '月薪', min: undefined, max: undefined }, location: '' });
     S.rules[code] = { must: [{ id: '', label: '', type: 'keyword', groups: [] }], bonus: [] };
     job = code; banner.textContent = '';
     changed(); renderJob();
     const t = body.querySelector('input[placeholder^="例如：資料工程師"]'); if (t) t.focus();
+  }
+  // 刪除已儲存的職缺（2026-12-08 依使用者要求）：先從畫面拿掉，試算會列出受影響的應徵者與覆核紀錄，填原因儲存後才生效；儲存前可「復原」
+  function deleteJob() {
+    if (isNewJob(job)) return removeNewJob();
+    if (S.jobDefs.length <= 1) { alert('至少要保留一個職缺'); return; }
+    const t = jobDef(job).title;
+    if (!confirm('刪除職缺「' + t + '」？\n\n・投這個職缺的人會改列「未對應職缺」（在履歷覆核的「無法判定的履歷」，可用「修正履歷欄位」改應徵職缺）\n・這個職缺的人資決定會保留在資料庫，但不再顯示\n・儲存前可以按「復原」；按「試算」可以先看影響幾個人\n\n只是暫停招募的話，請改設「已關閉」。')) return;
+    S.jobDefs = S.jobDefs.filter((j) => j.code !== job);
+    delete S.rules[job];
+    job = S.jobDefs[0].code;
+    changed(); renderJob();
+  }
+  function undoDelete(code) {
+    const d = jobDef(code, orig);
+    if (!d) return;
+    S.jobDefs.push(clone(d));
+    S.jobDefs.sort((a, b) => a.code.localeCompare(b.code));
+    S.rules[code] = clone(orig.rules[code]);
+    job = code; changed(); renderJob();
   }
   function removeNewJob() {
     if (!isNewJob(job) || !confirm('移除尚未儲存的新職缺 ' + job + '？')) return;
@@ -316,6 +344,7 @@
     if (!j.ok) return showErr(j);
     if (!j.changes.length) { msg.textContent = '設定沒有任何變更。'; return; }
     msg.className = 'msg ok'; msg.textContent = '試算結果（尚未儲存）：黃底是人數有變動的地方。';
+    if (j.deleted && j.deleted.length) result.append(el('div', { style: BOX + ';background:#fdecec;border-color:#e8a0a0' }, el('b', { textContent: '刪除職缺的影響：' }), changesList(j.deleted)));
     result.append(el('b', { textContent: '修改內容' }), changesList(j.changes), remapBox(j), countsTable(j.before, j.after), talentBox(j.talent), movesBox(j.moves));
   }
   async function refreshOthers() {

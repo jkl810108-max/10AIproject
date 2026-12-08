@@ -389,7 +389,7 @@ export function loadJudgeViews(db: DatabaseSync): JudgeView[] {
       selfIntro: (s.self_intro as string) ?? '', screening: (s.screening_answer as string) ?? '', links: arr(s.portfolio_urls),
       freeText: (s.free_text_experience as string) ?? '', jobTitleRaw: (s.job_title_raw as string) ?? '', residence: (s.residence as string) ?? '',
       desiredLocation: (s.desired_location as string) ?? '', driverLicense: (s.driver_license as string) ?? '', availableDate: (s.available_date as string) ?? '',
-      desiredSalary: (s.desired_salary as string) ?? '',
+      desiredSalary: (s.desired_salary as string) ?? '', commute: (s.commute as string) ?? '',
     };
   };
   return cands.map((c) => ({

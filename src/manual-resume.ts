@@ -1,7 +1,9 @@
 // 人工轉成履歷：系統無法判斷的信，由招募專員確認「這是履歷」後轉入履歷資料表。
 // 人工決定存在 mail_as_resume（以信件內容 sha256 為鍵，人工表，永不 drop），在「匯入時」套用，所以重新匯入不會消失。
 // 版面無法自動辨識，所以：姓名／電話／Email／職缺／管道以專員填寫為準；其餘欄位依「標籤 | 值」盡量帶入；
-// 工作經歷不逐段結構化，整封信文字放進「自由敘述經歷」，年資一律需人工確認。敏感欄位在存入前先遮蔽。
+// 工作經歷：「工作經歷」段落裡有「公司 ｜ 職稱」＋起訖年月（2023/07–2026/09、March 2022 to September 2026）的，逐段整理成經歷、
+// 照一般規則算年資（2026-12-08 依使用者要求；工作性質沒寫的照規則標正職待確認）；整理不出來才把段落文字當「自由敘述經歷」，年資需人工確認。
+// 不改寄件者辨識：任何寄件者的信都不會因此被自動當成人力銀行履歷。敏感欄位在存入前先遮蔽。
 import { readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import type { IngestResult } from './ingest.ts';
@@ -11,7 +13,8 @@ import { parseEml } from './lib/mime.ts';
 import type { ParsedMail } from './lib/mime.ts';
 import { MASK, maskSensitive } from './lib/sensitive.ts';
 import { dateToIsoTaipei, htmlToLines } from './lib/text.ts';
-import { blankSubmission, extractUrls, scanInjection } from './parsers/common.ts';
+import { blankSubmission, extractUrls, makeExperience, scanInjection, splitCompanyTitle } from './parsers/common.ts';
+import type { ExpInput } from './parsers/common.ts';
 import type { Channel, Submission } from './types.ts';
 
 type Row = Record<string, unknown>;
@@ -55,6 +58,7 @@ const LABELS: Array<[RegExp, keyof Submission]> = [
   [/^(證照|certificates|certifications|licenses)$/i, 'certs'],
   [/^(總年資|total experience)$/i, 'claimedYears'],
   [/^(自我推薦|cover note|cover letter)$/i, 'selfIntro'],
+  [/^(通勤|通勤時間|commute)$/i, 'commute'],
 ];
 /** 應徵者自述不會、沒用過的句子；以及整欄都是「不會的項目」的標籤。 */
 // 單獨的「不會」不算（例：「重送時不會重複寫入」），要是「我不會」「不會操作／使用」這類自述才算。
@@ -63,6 +67,64 @@ const NEGATION = /我(本人)?(完全)?不會|不會(操作|使用|寫)|沒有(�
 const EXP_SECTION = /^(工作經歷|工作經驗|經歷|work experience|experience|employment history|professional experience)$/i;
 const NEG_SECTION =/^(我?不會的項目|不熟悉的項目|不會的技能|skills not held|not familiar with)$/i;
 const EDU =/^(最高學歷|學歷|education|highest education)$/i;
+
+// ── 工作經歷逐段整理 ──
+const YM = String.raw`(\d{4})\s*[/.\-年]\s*(\d{1,2})\s*月?`;
+const EN = String.raw`(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(\d{4})`;
+const NOW = String.raw`(仍在職|至今|迄今|現在|present|now|current)`;
+const RANGE = new RegExp(`(?:${YM}|${EN})\\s*(?:–|—|～|~|-|\\bto\\b|至|到)\\s*(?:${YM}|${EN}|${NOW})`, 'i');
+const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const ym = (y: string, m: string) => `${y}/${m.padStart(2, '0')}`;
+const en = (m: string, y: string) => ym(y, String(MON.indexOf(m.slice(0, 3).toLowerCase()) + 1));
+/** 一行裡的起訖年月 → YYYY/MM；沒有就回傳 null。before＝日期前面的文字（可能是「公司 ｜ 職稱」）。 */
+export function parseRange(line: string): { start: string; end: string | null; ongoing: boolean; text: string; before: string } | null {
+  const m = RANGE.exec(line);
+  if (!m) return null;
+  const start = m[1] ? ym(m[1], m[2]) : en(m[3], m[4]);
+  const ongoing = !!m[9];
+  const end = ongoing ? null : m[5] ? ym(m[5], m[6]) : en(m[7], m[8]);
+  if (+start.slice(5) < 1 || +start.slice(5) > 12 || (end && (+end.slice(5) < 1 || +end.slice(5) > 12))) return null;
+  return { start, end, ongoing, text: m[0], before: line.slice(0, m.index).trim() };
+}
+const anyPart = (label: string, re: RegExp) => label.split('/').some((p) => re.test(p.trim()));
+const TYPE_LABEL = /^(工作性質|僱用性質|employment type|job type|type)$/i;
+const SKILL_LABEL = /^(工作技能|使用技能|work skills|skills used)$/i;
+const DUTY_LABEL = /^(工作內容|職務內容|responsibilities|duties|description)$/i;
+const SKIP_LABEL = /^(職務類別|職稱|產業類別|公司規模|role|industry|company size|總年資|年資|total experience|experience|duration)$/i;
+/** 經歷段落的各行（已去掉敏感欄位、自述不會的句子）→ 逐段經歷。 */
+export function structureExps(items: string[]): ExpInput[] {
+  const out: ExpInput[] = [];
+  let cur: ExpInput | null = null;
+  let pending = '';
+  const addDuty = (t: string) => { if (cur && t.trim()) cur.duties = cur.duties ? `${cur.duties}\n${t.trim()}` : t.trim(); };
+  for (const k of items) {
+    const cells = k.split(' | ');
+    const r = cells.length < 2 ? parseRange(k) : null;
+    if (r) {
+      if (cur) out.push(cur);
+      const head = (r.before || pending).replace(/[,，、]\s*$/, '').trim();
+      pending = '';
+      const bar = head.split(/\s*[｜|]\s*/);
+      const ct = bar.length >= 2 ? { company: bar[0], title: bar.slice(1).join(' ') } : splitCompanyTitle(head);
+      cur = { ...ct, start: r.start, end: r.end, ongoing: r.ongoing, declaredType: null, industry: null, duties: '', evidence: `${head} ${r.text}`.trim() };
+      continue;
+    }
+    if (cells.length < 2) { if (pending) addDuty(pending); pending = k; continue; }
+    if (pending) { addDuty(pending); pending = ''; }
+    if (!cur) continue;
+    const label = cells[0].trim();
+    const value = cells.slice(1).join(' | ').trim();
+    if (!value) continue;
+    if (anyPart(label, TYPE_LABEL)) cur.declaredType = value;
+    else if (anyPart(label, SKILL_LABEL)) addDuty(`[技能] ${value}`);
+    else if (anyPart(label, DUTY_LABEL)) cur.duties = cur.duties ? `${value}\n${cur.duties}` : value;
+    else if (anyPart(label, SKIP_LABEL)) continue;
+    else addDuty(`${label}：${value}`);
+  }
+  if (pending) addDuty(pending);
+  if (cur) out.push(cur);
+  return out;
+}
 
 function fieldOf(label: string): keyof Submission | 'education' | null {
   for (const part of label.replace(/[:：]/g, '').split('/').map((p) => p.trim().replace(/\s+/g, ' '))) {
@@ -122,6 +184,7 @@ function buildSubmission(t: MailText, manual?: ManualResume): Submission {
   const brand = mail.fromName.trim();
   const negated: string[] = [];
   const expLines: string[] = [];
+  const expItems: string[] = []; // 經歷段落的每一行（含「標籤 | 值」），用來逐段整理
   const restLines: string[] = [];
   let section: 'exp' | 'other' | '' = '';
   let sawExp = false;
@@ -141,6 +204,7 @@ function buildSubmission(t: MailText, manual?: ManualResume): Submission {
       if (negLabel || NEGATION.test(p)) negated.push(p.trim()); else keep.push(p.trim());
     }
     const k = keep.join('').replace(/[⟦⟧↳]/g, ' ').replace(/[ \t　]{2,}/g, ' ').trim();
+    if (section === 'exp' && k && !negLabel) expItems.push(k);
     if (!k || (cells.length >= 2 && fieldOf(cells[0]))) continue;
     (section === 'exp' ? expLines : restLines).push(k);
   }
@@ -154,7 +218,12 @@ function buildSubmission(t: MailText, manual?: ManualResume): Submission {
   if (!s.jobTitleRaw) s.jobTitleRaw = mail.subject;
   s.portfolioUrls = extractUrls(text);
   const inj = scanInjection(matchText);
-  s.freeTextExperience = inj.cleaned.trim();
+  const exps = sawExp ? structureExps(expItems) : [];
+  if (exps.length) {
+    // 整理得出逐段經歷：年資照一般規則算；工作內容也要去掉夾帶的指令
+    s.experiences = exps.map((e) => makeExperience({ ...e, duties: scanInjection(e.duties ?? '').cleaned.trim() }));
+    s.freeTextExperience = '';
+  } else s.freeTextExperience = inj.cleaned.trim();
   s.securityFlags.push(...inj.hits.map((h) => `信件內疑似夾帶指令，已忽略：${h}`));
   if (text.includes(MASK)) s.sensitiveRemoved.push('原信中的敏感欄位（已遮蔽）');
   if (negated.length) s.warnings.push(`應徵者自述不會／沒用過（未納入條件比對）：${negated.join(' ')}`);
@@ -179,7 +248,9 @@ export function ingestManualResume(path: string, base: IngestResult, m: ManualRe
   s.receivedAt = base.mailDate ?? '';
   s.receivedAtSource = '信件標頭 Date（人工轉成履歷）';
   s.warnings.push(`招募專員從「無法判斷郵件」人工轉為履歷（理由：${m.reason}）`);
-  s.warnings.push('版面無法自動辨識：工作經歷未逐段整理（只取信中「工作經歷」段落的文字），年資需人工確認');
+  s.warnings.push(s.experiences.length
+    ? `版面無法自動辨識：工作經歷依信中「公司 ｜ 職稱＋起訖年月」整理出 ${s.experiences.length} 段，請核對（沒寫工作性質的依規則標正職待確認）`
+    : '版面無法自動辨識：工作經歷未逐段整理（只取信中「工作經歷」段落的文字），年資需人工確認');
   s.warnings.push('條件比對用帶入的欄位（技能、學歷、語文…）與工作經歷段落；應徵者自述不會／沒用過的句子不納入，判定請人工核對');
   s.warnings.push(...t.attachmentNotes);
   if (!s.receivedAt) s.warnings.push('無法取得投遞時間');

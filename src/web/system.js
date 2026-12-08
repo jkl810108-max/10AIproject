@@ -18,7 +18,7 @@
     if (!asOf.value) return;
     if (!confirm('把基準日（「今天」）改為 ' + asOf.value + '？\n年資（在職至今）、逾期天數、可到職日旗標都會重新計算；您的覆核決定不受影響。')) return;
     saveBtn.disabled = true;
-    try { say(asOfLog, await (await fetch('/api/as-of', { method: 'POST', headers: H, body: JSON.stringify({ asOf: asOf.value }) })).json()); }
+    try { const j = await (await fetch('/api/as-of', { method: 'POST', headers: H, body: JSON.stringify({ asOf: asOf.value }) })).json(); say(asOfLog, j); if (j.ok && window.resetReportAsOf) window.resetReportAsOf(); }
     catch (e) { say(asOfLog, { ok: false, message: String(e) }); }
     saveBtn.disabled = false;
     if (window.refreshAfterRules) window.refreshAfterRules();
@@ -76,7 +76,8 @@
 (function () {
 async function loadSys(){const j=await (await fetch('/api/system')).json();$('#syspaths').replaceChildren(...[['資料庫',j.db],['信件副本',j.inbox],['刪除前備份',j.backup],['規則修改紀錄',j.rulesHistory]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v||'—'})]));if(window.sysExtra)window.sysExtra(j)}
 window.pageHooks=window.pageHooks||{};window.pageHooks.p9=loadSys;
-document.querySelectorAll('.clr').forEach(b=>b.onclick=async()=>{
+// 只綁系統頁自己的按鈕：其他分頁也用 .clr 樣式（例如評分條件設定的「刪除」），不可被接成刪除全部資料
+document.querySelectorAll('#p9 .clr').forEach(b=>b.onclick=async()=>{
 const c=prompt('將刪除全部資料：候選人、投遞、經歷、專員的勾選／理由／備註、重複判定、欄位修正紀錄，以及專案內複製的信件副本（你電腦上的原始信件不受影響；搜尋條件與評分條件設定保留）。\n刪除前會自動備份資料庫。\n確定請輸入：del');
 if(c!=='del'){logIt({ok:false,message:'已取消，沒有刪除任何資料。'},'#syslog');return}
 busy(true);try{const r=await fetch('/api/clear',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({confirm:c})});logIt(await r.json(),'#syslog')}catch(e){logIt({ok:false,message:String(e)},'#syslog')}

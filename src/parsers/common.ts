@@ -5,7 +5,7 @@ export function blankSubmission(channel: Channel): Submission {
   return {
     channel, jobCode: null, jobTitleRaw: '', receivedAt: '', receivedAtSource: '', mailDate: null, forwardedBy: null,
     name: '', phone: '', email: '', residence: '', desiredSalary: '', availableDate: '', desiredLocation: '',
-    employmentStatus: '', education: [], skills: '', certs: '', languages: '', driverLicense: '', selfIntro: '',
+    employmentStatus: '', education: [], skills: '', certs: '', languages: '', driverLicense: '', commute: '', selfIntro: '',
     autobiography: '', screeningAnswer: '', claimedYears: '', experiences: [], portfolioUrls: [],
     sensitiveRemoved: [], warnings: [], securityFlags: [], freeTextExperience: '',
   };

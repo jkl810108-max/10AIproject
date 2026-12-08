@@ -62,6 +62,9 @@ export function openDb(path: string): DatabaseSync {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'candidates'").get()) rebuildMachineTables(db);
   db.exec(EVALUATIONS_DDL);
   db.exec(LINKS_DDL);
+  // 舊資料庫的投遞表沒有 commute（通勤，2026-12-08）：補空欄位，下次匯入時填入
+  const subCols = db.prepare("SELECT name FROM pragma_table_info('submissions')").all() as Array<{ name: string }>;
+  if (subCols.length && !subCols.some((c) => c.name === 'commute')) db.exec('ALTER TABLE submissions ADD COLUMN commute TEXT');
   // 舊資料庫的候選人表沒有 person_key：補欄位並用舊算法填一次（重新匯入後由去重重算）
   const cols = db.prepare("SELECT name FROM pragma_table_info('candidates')").all() as Array<{ name: string }>;
   if (cols.length && !cols.some((c) => c.name === 'person_key')) {
@@ -94,7 +97,8 @@ export function rebuildMachineTables(db: DatabaseSync): void {
       name TEXT, phone TEXT, email TEXT, residence TEXT, desired_salary TEXT, available_date TEXT, desired_location TEXT,
       employment_status TEXT, education TEXT, skills TEXT, certs TEXT, languages TEXT, driver_license TEXT,
       self_intro TEXT, autobiography TEXT /* 受限欄位：不匯出 */, screening_answer TEXT, claimed_years TEXT,
-      portfolio_urls TEXT, sensitive_removed TEXT, warnings TEXT, security_flags TEXT, free_text_experience TEXT
+      portfolio_urls TEXT, sensitive_removed TEXT, warnings TEXT, security_flags TEXT, free_text_experience TEXT,
+      commute TEXT
     );
     CREATE TABLE experiences (
       id INTEGER PRIMARY KEY AUTOINCREMENT, submission_id INTEGER NOT NULL REFERENCES submissions(id),
@@ -133,7 +137,7 @@ export function writeAll(db: DatabaseSync, results: IngestResult[], entries: Sub
       );
     }
 
-    const insSub = db.prepare(`INSERT INTO submissions VALUES (${new Array(32).fill('?').join(',')})`);
+    const insSub = db.prepare(`INSERT INTO submissions VALUES (${new Array(33).fill('?').join(',')})`);
     const insExp = db.prepare('INSERT INTO experiences (submission_id,company,title,start,end,ongoing,precision,declared_type,employment_type,type_basis,months_stated,months_computed,months,industry,duties,evidence,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     for (const e of entries) {
       const s = e.sub;
@@ -141,7 +145,7 @@ export function writeAll(db: DatabaseSync, results: IngestResult[], entries: Sub
         e.id, e.file, keyOf.get(e.id) as string, s.channel, s.jobCode, s.jobTitleRaw, s.receivedAt, s.receivedAtSource, s.mailDate, s.forwardedBy,
         s.name, s.phone, s.email, s.residence, s.desiredSalary, s.availableDate, s.desiredLocation, s.employmentStatus, j(s.education),
         s.skills, s.certs, s.languages, s.driverLicense, s.selfIntro, s.autobiography, s.screeningAnswer, s.claimedYears,
-        j(s.portfolioUrls), j(s.sensitiveRemoved), j(s.warnings), j(s.securityFlags), s.freeTextExperience,
+        j(s.portfolioUrls), j(s.sensitiveRemoved), j(s.warnings), j(s.securityFlags), s.freeTextExperience, s.commute ?? '',
       );
       for (const x of s.experiences)
         insExp.run(e.id, x.company, x.title, x.start, x.end, x.ongoing ? 1 : 0, x.precision, x.declaredType, x.employmentType, x.typeBasis,

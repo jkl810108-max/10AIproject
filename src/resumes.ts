@@ -24,7 +24,7 @@ export interface SubmissionDetail {
 }
 
 export interface ResumeRow {
-  key: string; name: string; phone: string; email: string; residence: string;
+  key: string; name: string; phone: string; email: string; residence: string; commute: string;
   jobs: JobApplied[]; channels: string[]; submissions: number; firstReceivedAt: string; submissionDetails: SubmissionDetail[];
   sameNameHints: string[];
   desiredSalary: string; availableDate: string; desiredLocation: string; employmentStatus: string;
@@ -116,7 +116,7 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
       return `另一位同名者（電話 ${(o.show.phone as string) || '無'}、${(o.show.email as string) || '無 Email'}；投遞 ${uniq(o.mine.map((s) => jobTitle(s.job_code as string))).join('、')}），${(o.show.phone && o.show.phone === show.phone) || (o.show.email && String(o.show.email).toLowerCase() === String(show.email).toLowerCase()) ? "聯絡方式相同，但已人工判定不是同一人" : "電話與 Email 都不同，視為不同人"}`;
     });
     return {
-      key: jobs[0].candidateKey, name: show.name as string, phone: (show.phone as string) ?? '', email: (show.email as string) ?? '', residence: (show.residence as string) ?? '',
+      key: jobs[0].candidateKey, name: show.name as string, phone: (show.phone as string) ?? '', email: (show.email as string) ?? '', residence: (show.residence as string) ?? '', commute: (show.commute as string) ?? '',
       jobs, channels: uniq(mine.map((s) => s.channel as string)), submissions: mine.length, firstReceivedAt: mine[0].received_at as string,
       submissionDetails: mine.map((s) => ({
         receivedAt: s.received_at as string, receivedAtSource: (s.received_at_source as string) ?? '', channel: s.channel as string,

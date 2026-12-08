@@ -14,11 +14,11 @@ $('#mrows').replaceChildren(...(box.length?box.map(m=>el('tr',{},...base(m),el('
 $('#trows').replaceChildren(...(tr.length?tr.map(m=>el('tr',{},...base(m),el('td',{},m.trashedAt.slice(0,16).replace('T',' '),...undoTag(m)),el('td',{className:'acts'},view(m),conv(m),act(m,'restore','還原'),act(m,'delete','永久刪除')))):[el('tr',{},el('td',{colSpan:6,textContent:'垃圾桶是空的'}))]));
 const undo=(c)=>el('button',{textContent:'改回',title:'改回無法判斷郵件（需填理由）',onclick:async()=>{const why=prompt('改回「無法判斷郵件」的理由（必填）：');if(why===null)return;const r=await fetch('/api/mail-to-resume',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({action:'undo',sha256:c.sha256,reason:why})});const x=await r.json();say3(x);if(x.ok){if(window.refreshAfterRules)await window.refreshAfterRules();else await loadMails()}}});$('#crows').replaceChildren(...(cv.length?cv.map(c=>el('tr',{},el('td',{textContent:c.name}),el('td',{textContent:c.jobTitle}),el('td',{textContent:c.channel}),el('td',{},c3(c.subject||'（信件副本不在專案內）')),el('td',{},c3(c.reason)),el('td',{textContent:c.decidedAt.slice(0,16).replace('T',' ')}),el('td',{className:'acts'},c.file?view(c):'',undo(c)))):[el('tr',{},el('td',{colSpan:7,textContent:'目前沒有'}))]))}
 async function status(){const s=await (await fetch('/api/status')).json();
-$('#status').textContent='候選人 '+s.candidates+' 位｜投遞 '+s.submissions+' 筆';
+$('#status').textContent='應徵 '+s.candidates+' 筆（同一人投兩個職缺算 2 筆）｜不重複 '+s.people+' 人｜履歷信 '+s.submissions+' 封';
 }
 async function runAct(action,batch){busy(true);$('#log').className='log';$('#log').textContent='執行中…';
 try{const r=await fetch('/api/run',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({action:action,batch:batch})});logIt(await r.json())}catch(e){logIt({ok:false,message:String(e)})}
-busy(false);await status();await load();if(window.loadResumes)await window.loadResumes();await loadMails()}
+busy(false);if(window.refreshAfterRules)await window.refreshAfterRules();else{await status();await load();if(window.loadResumes)await window.loadResumes();await loadMails()}} // 匯入後所有分頁一起更新（含進階搜尋重搜、職缺名稱），2026-12-08
 $('#doImport').onclick=()=>{const p=$('#pick');p.value='';p.webkitdirectory=$('#mode').value==='dir';p.click()};
 $('#pick').onchange=async()=>{const fs=[...$('#pick').files].filter(f=>f.name.toLowerCase().endsWith('.eml'));
 if(!fs.length){logIt({ok:false,message:'選的內容裡沒有 .eml 信件，沒有匯入。'});return}

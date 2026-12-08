@@ -66,6 +66,7 @@ export function parseA(html: string): Submission {
       case '聯絡電話': s.phone = value; break;
       case '居住地': s.residence = value; break;
       case '持有駕照': s.driverLicense = value; break;
+      case '通勤': s.commute = value; break;
       case '就業狀態': s.employmentStatus = value; break;
       case '基本資料': addSensitive(s, '出生年次'); break;
       case '希望待遇': s.desiredSalary = value; break;
@@ -140,6 +141,7 @@ export function parseB(html: string): Submission {
       case '電子郵件': s.email = value; break;
       case '聯絡地址': s.residence = value; break;
       case '持有駕照': s.driverLicense = value; break;
+      case '通勤': s.commute = value; break;
       case '期望薪資': s.desiredSalary = value; break;
       case '可上班日': s.availableDate = value; break;
       case '上班地點': s.desiredLocation = value; break;

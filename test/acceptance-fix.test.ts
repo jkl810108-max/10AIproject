@@ -25,8 +25,8 @@ const batch = (): string => { const d = join(inboxDirOf(dbPath), '20261001000000
 // 一般履歷（逐段經歷）
 const resume = (name: string, phone: string, email: string, residence: string): string =>
   `From: ${email} <${email}>\r\nTo: hr@example.com\r\nSubject: 應徵Java 後端工程師－${name}\r\nDate: Fri, 02 Oct 2026 10:00:00 +0800\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n您好。\n學歷：某某大學 資訊工程學系 學士（2018 畢）\n工作經歷：\n・2020/01～2023/12　甲公司　Java 工程師（全職）\n   1. 開發 API\n專長：SQL\n手機：${phone}\nEmail：${email}\n居住地：${residence}，隨時可上班。\n期望待遇：面議\r\n`;
-// 經歷只有敘述文字、系統認不出是履歷的信（比照驗收的 T02）：人工轉成履歷後，經歷是敘述文字
-const freeTextMail = `From: notifications@example.test\r\nTo: hr@example.com\r\nSubject: 平台通知 周測試\r\nDate: Fri, 02 Oct 2026 09:15:00 +0800\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n平台通知\n姓名 | 周測試\nEmail | zhou.test@example.com\n居住地 | 新北新店\n■ 工作經歷\n松丘資訊 ｜ 初級後端工程師\n2024/02–2026/09\n工作技能 | Java 17、Spring Boot、PostgreSQL、JUnit 5\n工作內容 | 開發客服工單 API，用 JUnit 5 撰寫單元測試。\r\n`;
+// 經歷只有敘述文字（沒有「公司 ｜ 職稱＋起訖年月」可逐段整理）、系統認不出是履歷的信：人工轉成履歷後，經歷是敘述文字
+const freeTextMail = `From: notifications@example.test\r\nTo: hr@example.com\r\nSubject: 平台通知 周測試\r\nDate: Fri, 02 Oct 2026 09:15:00 +0800\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n平台通知\n姓名 | 周測試\nEmail | zhou.test@example.com\n居住地 | 新北新店\n■ 工作經歷\n2024 年初加入松丘資訊擔任初級後端工程師至今，使用 Java 17、Spring Boot、PostgreSQL 開發客服工單 API，用 JUnit 5 撰寫單元測試。\r\n`;
 
 let server: ReturnType<typeof createReviewServer>;
 let base = '';

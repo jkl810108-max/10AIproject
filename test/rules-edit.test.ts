@@ -1,5 +1,5 @@
 // 評分條件設定分頁：試算不寫檔、儲存必填原因並備份舊版、立即重算判定、人工覆核不受影響、可還原；
-// 可新增職缺（不能刪）、可改同義詞表、旗標、跨職缺推薦門檻、人才庫的決定。
+// 可新增、刪除職缺（刪除的代碼不再重複使用）、可改同義詞表、旗標、跨職缺推薦門檻、人才庫的決定。
 // 四個設定檔都改用暫存副本（setRulesPath 等），不動正式的 config/*.json。
 import assert from 'node:assert/strict';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -66,6 +66,10 @@ describe('評分條件設定（網頁調整規則）', () => {
     const html = await (await fetch(base)).text();
     assert.ok(html.includes('data-p="p8">評分條件設定') && html.includes('/web/rules.js'));
     assert.equal((await fetch(base + '/web/rules.js')).status, 200);
+    // 「刪除這個職缺」與系統頁「刪除全部資料」共用 .clr 樣式：刪除全部資料只能綁在系統頁自己的按鈕
+    const sys = await (await fetch(base + '/web/system.js')).text();
+    assert.ok(sys.includes("querySelectorAll('#p9 .clr')") && !sys.includes("querySelectorAll('.clr')"));
+    assert.ok((await (await fetch(base + '/web/rules.js')).text()).includes('刪除這個職缺'));
     const r = await getRules();
     assert.equal(r.jobs.length, 7);
     assert.equal(Object.keys(r.rules).length, 7);
@@ -249,12 +253,19 @@ describe('評分條件設定（網頁調整規則）', () => {
     } finally { db.close(); }
   });
 
-  it('新增職缺：不能刪除既有職缺、關鍵字不可重複；儲存後判定結果、週報、進階搜尋都看得到；重新匯入時人工覆核不變', { skip: SKIP }, async () => {
+  it('新增職缺：試算刪除會列出影響、關鍵字不可重複；儲存後判定結果、週報、進階搜尋都看得到；重新匯入時人工覆核不變', { skip: SKIP }, async () => {
     const db = new DatabaseSync(ctx.dbPath);
     try {
       let r = await getRules();
-      const del = await post('/api/rules-preview', all(r, { jobDefs: r.jobs.filter((j) => j.code !== 'J07') }));
-      assert.ok(del.j.errors.some((x: string) => x.includes('不能刪除職缺') && x.includes('行政專員')), JSON.stringify(del.j));
+      const noJ07 = structuredClone(r.rules); delete noJ07.J07;
+      const del = await post('/api/rules-preview', all(r, { jobs: noJ07, jobDefs: r.jobs.filter((j) => j.code !== 'J07') }));
+      assert.equal(del.status, 200, JSON.stringify(del.j));
+      assert.ok(del.j.changes.includes('刪除職缺「行政專員」'), JSON.stringify(del.j.changes));
+      assert.match(del.j.deleted[0], /^刪除職缺「行政專員」：目前 \d+ 位應徵者/);
+      assert.ok(del.j.remapNeeded);
+      assert.equal(JOBS.length, 7, '試算不改職缺清單');
+      const none = await post('/api/rules-preview', all(r, { jobs: {}, jobDefs: [] }));
+      assert.ok(none.j.errors.some((x: string) => x.includes('至少要保留一個職缺')), JSON.stringify(none.j));
       const j08: JobDefIn = { code: 'J08', title: '資料工程師', type: '全職', keywords: ['資料工程師'], salary: { unit: '月薪', min: 50000, max: 70000 }, location: '臺北市內湖區' };
       const rules08 = { ...r.rules, J08: { must: [{ id: '', label: '會 SQL', type: 'keyword' as const, groups: [['SQL', 'MySQL']] }], bonus: [{ id: '', label: 'Python', type: 'keyword' as const, groups: [['Python']] }] } };
       const dup = await post('/api/rules-preview', all(r, { jobs: rules08, jobDefs: [...r.jobs, { ...j08, keywords: ['Java後端'] }] }));
@@ -294,12 +305,63 @@ describe('評分條件設定（網頁調整規則）', () => {
       assert.ok(rep.jobs.some((j) => j.code === 'J08'), '週報列出新職缺');
       const sp = (await (await fetch(base + '/api/search-presets')).json()) as { jobs: Array<{ code: string }> };
       assert.ok(sp.jobs.some((j) => j.code === 'J08'), '進階搜尋的職缺選單有新職缺');
+      // 履歷資料表的職缺選單也用同一份職缺清單（window.jobNames 來自 /api/search-presets），還沒有人應徵的新職缺也列出
+      const rjs = await (await fetch(base + '/web/resumes.js')).text();
+      assert.ok(rjs.includes('new Map(Object.entries(window.jobNames||{}))'), '履歷資料表職缺選單＝全部職缺');
+      const cjs = await (await fetch(base + '/web/common.js')).text();
+      assert.match(cjs, /refreshAfterRules=async\(\)=>\{await window\.loadJobNames\(\);[^}]*window\.loadResumes/, '儲存規則後先重載職缺名稱再重畫履歷資料表');
+      // 跨分頁連動（2026-12-08）：郵件匣匯入後走 refreshAfterRules（含進階搜尋重搜）；系統頁改基準日後週報的統計截止日跟著新基準日
+      const mjs = await (await fetch(base + '/web/mails.js')).text();
+      assert.ok(mjs.includes('busy(false);if(window.refreshAfterRules)await window.refreshAfterRules();'), '匯入完成後所有分頁一起更新');
+      assert.ok(cjs.includes('window.markSearchStale()'), 'refreshAfterRules 會讓進階搜尋重搜');
+      const sjs = await (await fetch(base + '/web/system.js')).text();
+      assert.ok(sjs.includes('if (j.ok && window.resetReportAsOf) window.resetReportAsOf();'));
+      assert.ok((await (await fetch(base + '/web/report.js')).text()).includes("window.resetReportAsOf = () => { asOf.value = ''; };"));
       assert.match((await (await fetch(base + '/api/search-fill?job=J08')).json()).conditions, /SQL \| MySQL/);
 
       // 還原到新增職缺之前的版本：會刪掉職缺，擋下
       r = await getRules();
       const back = await post('/api/rules-restore', { backup: r.history[0].backup, reason: '改回來' });
       assert.match(back.j.error, /資料工程師/);
+      assert.ok(JOBS.some((j) => j.code === 'J08'));
+    } finally { db.close(); }
+  });
+
+  it('刪除職缺：應徵者改列未對應職缺、人工覆核保留、可從修改紀錄還原；刪掉的代碼不再給新職缺', { skip: SKIP }, async () => {
+    const db = new DatabaseSync(ctx.dbPath);
+    try {
+      let r = await getRules();
+      assert.ok(r.jobs.some((j) => j.code === 'J08'), '前一個測試新增的 J08');
+      const n08 = (db.prepare("SELECT COUNT(*) n FROM candidates WHERE job_code = 'J08'").get() as { n: number }).n;
+      const key = (db.prepare("SELECT candidate_key k FROM candidates WHERE job_code = 'J08' LIMIT 1").get() as { k: string } | undefined)?.k;
+      if (key) assert.equal((await post('/api/review', { key, decision: '備取', reason: '刪除前的決定' })).status, 200);
+      const nCand = (db.prepare('SELECT COUNT(*) n FROM candidates').get() as { n: number }).n;
+      const rules = structuredClone(r.rules); delete rules.J08;
+      const pv = await post('/api/rules-preview', all(r, { jobs: rules, jobDefs: r.jobs.filter((j) => j.code !== 'J08') }));
+      assert.equal(pv.status, 200, JSON.stringify(pv.j));
+      assert.match(pv.j.deleted[0], new RegExp('刪除職缺「資料工程師」：目前 ' + n08 + ' 位應徵者'));
+      const s = await post('/api/rules-save', { ...all(r, { jobs: rules, jobDefs: r.jobs.filter((j) => j.code !== 'J08') }), baseVersion: r.version, reason: '資料工程師不招了' });
+      assert.equal(s.status, 200, JSON.stringify(s.j));
+      assert.equal(s.j.reimported, true);
+      assert.ok(!JOBS.some((j) => j.code === 'J08'), '職缺清單立即重新載入');
+      assert.ok(!readFileSync(jobsFile, 'utf8').includes('"J08"') && !readFileSync(rulesFile, 'utf8').includes('"J08"'));
+      assert.equal((db.prepare("SELECT COUNT(*) n FROM candidates WHERE job_code = 'J08'").get() as { n: number }).n, 0);
+      assert.equal((db.prepare('SELECT COUNT(*) n FROM candidates').get() as { n: number }).n, nCand, '履歷沒有消失');
+      if (key) {
+        const m = db.prepare('SELECT decision, reason FROM manual_review WHERE candidate_key = ?').get(key) as { decision: string; reason: string };
+        assert.deepEqual([m.decision, m.reason], ['備取', '刪除前的決定'], '人工覆核留在資料庫');
+      }
+      const jd = (await (await fetch(base + '/api/judgements')).json()) as { jobs: Array<{ code: string }>; recommended: Array<{ targetJob: string }> };
+      assert.ok(!jd.jobs.some((j) => j.code === 'J08') && !jd.recommended.some((x) => x.targetJob === 'J08'));
+      // 刪掉的代碼不再給新職缺用（避免舊的覆核紀錄接到不相干的新職缺）
+      r = await getRules();
+      assert.ok((r as unknown as { usedCodes: string[] }).usedCodes.includes('J08'));
+      const again: JobDefIn = { code: 'J08', title: '新職缺', type: '全職', keywords: ['新職缺'], salary: { unit: '月薪', min: 40000, max: 50000 }, location: '臺北市' };
+      const reuse = await post('/api/rules-save', { ...all(r, { jobs: { ...r.rules, J08: { must: [{ id: '', label: '會 SQL', type: 'keyword' as const, groups: [['SQL']] }], bonus: [] } }, jobDefs: [...r.jobs, again] }), baseVersion: r.version, reason: 'x' });
+      assert.match(reuse.j.error, /J08.*用過/);
+      // 從修改紀錄還原：職缺回來
+      const back = await post('/api/rules-restore', { backup: r.history[0].backup, reason: '還是要招' });
+      assert.equal(back.status, 200, JSON.stringify(back.j));
       assert.ok(JOBS.some((j) => j.code === 'J08'));
     } finally { db.close(); }
   });

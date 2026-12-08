@@ -83,7 +83,16 @@ describe('人工轉成履歷', () => {
     assert.ok(!/Kubernetes|AWS/.test(s.f), '自述不會的技能不可納入比對');
     assert.match(s.warnings, /自述不會／沒用過（未納入條件比對）：Kubernetes：沒有使用過。 AWS：未曾部署。/);
     assert.ok(!/奇怪平台|金融|銀行/.test(s.f), '平台抬頭與主旨不可納入比對');
-    assert.deepEqual(s.f.split('\n'), ['某某科技 ｜ 後端工程師', '2023/01–2026/09', '工作內容 | 以 Java 開發訂單 API，重送時不會重複寫入。'], '工作經歷欄只放經歷段落，不含學歷、居住地、待遇等其他欄位');
+    // 「公司 ｜ 職稱＋起訖年月」整理成逐段經歷（2026-12-08）：不再當敘述文字；學歷、居住地、待遇等其他欄位不放進經歷
+    assert.equal(s.f, '');
+    const db2 = new DatabaseSync(ctx.dbPath, { readOnly: true });
+    const ex = db2.prepare('SELECT company, title, start, end, declared_type, employment_type, months, duties FROM experiences').all() as Array<Record<string, unknown>>;
+    db2.close();
+    assert.equal(ex.length, 1);
+    assert.deepEqual([ex[0].company, ex[0].title, ex[0].start, ex[0].end, ex[0].declared_type, ex[0].months], ['某某科技', '後端工程師', '2023-01', '2026-09', null, 45]);
+    assert.equal(ex[0].duties, '以 Java 開發訂單 API，重送時不會重複寫入。', '工作內容只放這段經歷；「不會重複寫入」不是自述不會');
+    assert.ok(!/新北|月薪|Kubernetes|AWS/.test(String(ex[0].duties)));
+    assert.match(s.warnings, /整理出 1 段，請核對/);
   });
   it('重新匯入後仍是履歷（人工判定不被洗掉）', async () => {
     importInbox(ctx.dbPath);

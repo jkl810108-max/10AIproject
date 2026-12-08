@@ -5,7 +5,7 @@
 //   config/synonyms.json  判定用的同義詞表
 //   config/flags.json     旗標（住得遠的縣市範圍、可北上的字詞）
 // - 儲存前必填修改原因；四個檔的舊版一起備份到 data/rules-history/，可隨時還原；每次修改留紀錄（log.jsonl）。
-// - 可以新增職缺，不能刪除（要停止招募請設「已關閉」）。
+// - 可以新增職缺，也可以刪除職缺（2026-12-08 依使用者要求；刪除前試算會列出受影響的投遞與覆核紀錄）。只是暫停招募請設「已關閉」。
 // - 儲存後：職缺新增、對應關鍵字或全職／兼職有改 → 從專案內的信件副本重新匯入（重新對應職缺）；其餘只重算判定。
 //   兩種都不動人工覆核、理由與其他人工表。
 // - 規則一律標「暫定」（provisional: true）。
@@ -86,7 +86,7 @@ export function currentSettings(): Settings {
   return { rules: loadRules(), jobs: loadJobsFile(), synonyms: loadSynonyms(), flags: loadFlags() };
 }
 
-/** 職缺基本資料：可新增（代碼 J＋數字、不可重複），不能刪除既有職缺。 */
+/** 職缺基本資料：可新增（代碼 J＋數字、不可重複）、可刪除（至少保留一個職缺）。 */
 function buildJobDefs(input: unknown, current: JobDef[], errs: string[]): JobDef[] {
   if (input === undefined) return current;
   if (!Array.isArray(input)) { errs.push('職缺資料格式不正確'); return current; }
@@ -123,8 +123,7 @@ function buildJobDefs(input: unknown, current: JobDef[], errs: string[]): JobDef
     if (!(min !== undefined && max !== undefined && min > 0 && max >= min)) errs.push(`${at}：薪資範圍要填正數，且最高不低於最低`);
     out.push({ code, title, type, keywords, salary: { unit, min: min ?? 0, max: max ?? 0 }, location: str(x.location, 80), mustHave: old?.mustHave ?? [], niceToHave: old?.niceToHave ?? [] });
   }
-  const missing = current.filter((j) => !codes.has(j.code));
-  if (missing.length) errs.push(`不能刪除職缺（${missing.map((j) => j.title).join('、')}）；不再招募請改設「已關閉」`);
+  if (!out.length && !errs.length) errs.push('至少要保留一個職缺');
   return out;
 }
 
@@ -285,6 +284,7 @@ export function diffSettings(a: Settings, b: Settings): string[] {
     const changed = FIELD.filter(([k]) => !same(o[k], j[k])).map(([, t]) => t);
     if (changed.length) out.push(`${o.title || j.title} 修改職缺資料：${changed.join('、')}${o.title !== j.title ? `（「${o.title}」→「${j.title}」）` : ''}`);
   }
+  for (const o of a.jobs.jobs) if (!b.jobs.jobs.some((x) => x.code === o.code)) out.push(`刪除職缺「${o.title}」`);
   out.push(...diffRules(a.rules, b.rules));
   const pa = a.rules.recommend?.possible, pb = b.rules.recommend?.possible;
   if (!same(pa, pb)) out.push(pb?.enabled === false ? '跨職缺推薦：不再列「可能適合」' : `跨職缺推薦：「可能適合」改為至少已符合 ${pb?.minPassMust ?? 1} 條必要條件${pa?.enabled === false ? '（重新列出）' : ''}`);
@@ -301,8 +301,9 @@ export function diffSettings(a: Settings, b: Settings): string[] {
   return out;
 }
 
-/** 新增職缺、或對應關鍵字／全職兼職有改 → 履歷要重新對應職缺（重新匯入）。 */
+/** 新增或刪除職缺、或對應關鍵字／全職兼職有改 → 履歷要重新對應職缺（重新匯入）。 */
 export function needsRemap(a: Settings, b: Settings): boolean {
+  if (a.jobs.jobs.some((o) => !b.jobs.jobs.some((x) => x.code === o.code))) return true;
   return b.jobs.jobs.some((j) => {
     const o = a.jobs.jobs.find((x) => x.code === j.code);
     return !o || !same(o.keywords, j.keywords) || o.type !== j.type;
@@ -373,7 +374,17 @@ export function getRulesForEdit(historyDir: string) {
     options: { decisions: TALENT_OPTIONS, jobTypes: JOB_TYPES, salaryUnits: SALARY_UNITS },
     mustTypes: MUST_TYPES, bonusTypes: BONUS_TYPES,
     history: readLog(historyDir).slice(0, 50),
+    usedCodes: [...usedJobCodes(historyDir)],
   };
+}
+
+/** 要刪除的職缺目前有幾位應徵者、幾筆人資覆核紀錄（刪除後應徵者改列「未對應職缺」，覆核紀錄保留在資料庫但不再顯示）。 */
+function deletedImpact(db: DatabaseSync, a: Settings, b: Settings): string[] {
+  return a.jobs.jobs.filter((o) => !b.jobs.jobs.some((x) => x.code === o.code)).map((o) => {
+    const people = (db.prepare('SELECT COUNT(*) n FROM candidates WHERE job_code = ?').get(o.code) as { n: number }).n;
+    const reviews = (db.prepare("SELECT COUNT(*) n FROM manual_review WHERE candidate_key LIKE ? AND decision IS NOT NULL AND decision <> ''").get(`${o.code}:%`) as { n: number }).n;
+    return `刪除職缺「${o.title}」：目前 ${people} 位應徵者${people ? '（刪除後改列「未對應職缺」，可在「修正履歷欄位」改應徵職缺）' : ''}、${reviews} 筆人資決定${reviews ? '（保留在資料庫、不再顯示；重新建立同名職缺不會接回）' : ''}`;
+  });
 }
 
 /** 試算：用新設定重算一次，回傳各職缺人數的前後比較；不寫檔、不改資料庫。 */
@@ -387,7 +398,7 @@ export function previewRules(db: DatabaseSync, input: RulesEditInput) {
   const B = withSettings(next, () => judgeAll(views, next.rules));
   const codes = next.jobs.jobs.map((j) => j.code);
   const remap = needsRemap(current, next) ? remapPreview(db, next) : [];
-  return { ok: true as const, before: countsOf(A, codes), after: countsOf(B, codes), changes: diffSettings(current, next), moves: rankChanges(db, A, B), talent: withSettings(next, () => newlyQualified(db, next.rules, A, B).map(alertText)), remap, remapNeeded: needsRemap(current, next) };
+  return { ok: true as const, deleted: deletedImpact(db, current, next), before: countsOf(A, codes), after: countsOf(B, codes), changes: diffSettings(current, next), moves: rankChanges(db, A, B), talent: withSettings(next, () => newlyQualified(db, next.rules, A, B).map(alertText)), remap, remapNeeded: needsRemap(current, next) };
 }
 
 const hasInbox = (dbPath: string): boolean => {
@@ -440,7 +451,21 @@ export function saveRules(db: DatabaseSync, input: RulesEditInput, historyDir: s
   if (num(input.baseVersion) !== current.rules.version) return { ok: false as const, error: `設定已被修改過（目前第 ${current.rules.version} 版），請重新整理後再改` };
   const b = buildSettings(input, current);
   if (!b.ok) return b;
+  const used = usedJobCodes(historyDir);
+  const reused = b.settings.jobs.jobs.filter((j) => !current.jobs.jobs.some((o) => o.code === j.code) && used.has(j.code));
+  if (reused.length) return { ok: false as const, error: `新職缺的代碼 ${reused.map((j) => j.code).join('、')} 以前被刪除的職缺用過，請重新整理後再新增` };
   return writeSettings(db, dbPath, current, b.settings, reason, historyDir);
+}
+
+/** 曾經用過的職缺代碼（目前的＋所有備份裡的）；新增職缺時跳過，刪掉的職缺代碼不重複使用。 */
+export function usedJobCodes(historyDir: string): Set<string> {
+  const out = new Set(JOBS.map((j) => j.code));
+  if (existsSync(historyDir)) for (const d of readdirSync(historyDir)) {
+    const f = join(historyDir, d, 'jobs.json');
+    if (!existsSync(f)) continue;
+    try { for (const j of (JSON.parse(readFileSync(f, 'utf8')) as JobsFile).jobs) out.add(j.code); } catch { /* 壞掉的備份略過 */ }
+  }
+  return out;
 }
 
 /**
@@ -459,7 +484,7 @@ export function restoreRules(db: DatabaseSync, backup: unknown, reason: unknown,
   const oldRules = isDir ? read<RulesFile>('rules.json') : (JSON.parse(readFileSync(join(historyDir, name), 'utf8')) as RulesFile);
   const oldJobs = isDir ? read<JobsFile>('jobs.json').jobs : current.jobs.jobs;
   const lost = current.jobs.jobs.filter((j) => !oldJobs.some((o) => o.code === j.code) || !oldRules.jobs[j.code]);
-  if (lost.length) return { ok: false as const, error: `這個備份沒有 ${lost.map((j) => j.title).join('、')}（是之後才新增的職缺），還原會刪除職缺；請改還原較新的版本，或把該職缺設為「已關閉」` };
+  if (lost.length) return { ok: false as const, error: `這個備份沒有 ${lost.map((j) => j.title).join('、')}（是之後才新增的職缺），還原會順便刪除職缺；要刪除請在上方選該職缺按「刪除這個職缺」，或改還原較新的版本` };
   const input: RulesEditInput = {
     jobs: oldRules.jobs, jobDefs: oldJobs,
     recommend: oldRules.recommend ?? current.rules.recommend, talentPool: oldRules.talentPool ?? current.rules.talentPool,

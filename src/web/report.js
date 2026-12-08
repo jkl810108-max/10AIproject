@@ -21,6 +21,8 @@
   // 指標、樣本數、逾期天數預設讀「人資規則選項」存的設定（第一次載入不帶參數，再把回傳值填進輸入框）；這裡改只是暫時查看，不存檔
   let inited = false;
   window.resetReportDefaults = () => { inited = false; };
+  // 系統頁改了基準日：統計截止日改回跟著新的基準日（2026-12-08 修正：原本停在第一次開啟時的日期）
+  window.resetReportAsOf = () => { asOf.value = ''; };
   const qs = () => (inited ? `metric=${metric.value}&minSample=${sample.value || 0}&overdueDays=${od.value || 0}` : '') + (asOf.value ? (inited ? '&' : '') + 'asOf=' + asOf.value : '');
 
   async function load() {

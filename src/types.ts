@@ -42,6 +42,7 @@ export interface Submission {
   certs: string;
   languages: string;
   driverLicense: string;
+  commute: string; // 通勤時間（應徵者自填，只顯示，不影響判定與旗標）
   selfIntro: string; // 應徵時的自我推薦／自我介紹
   autobiography: string; // 自傳（受限欄位，預設不匯出）
   screeningAnswer: string; // C 打工平台篩選題答案（可排班時段）

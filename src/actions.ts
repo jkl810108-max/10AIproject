@@ -2,7 +2,7 @@
 import { copyFileSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { openDb, rebuildMachineTables } from './db.ts';
-import { backfillPersonKeys } from './dupes.ts';
+import { backfillPersonKeys, personGroupsOf } from './dupes.ts';
 import { rescore } from './judge.ts';
 import { loadRules } from './rules.ts';
 import { DB_PATH, ROOT, importDir, importInbox, inboxDirOf } from './pipeline.ts';
@@ -86,19 +86,21 @@ export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
   } catch (e) { return fail(`清除失敗：${msg(e)}`); } finally { db?.close(); }
 }
 
-export interface Status { candidates: number; submissions: number }
+/** candidates＝應徵（人＋職缺，同一人投兩個職缺算 2 筆）；people＝不重複的人（與儀表板「投遞人數」同一套分組）；submissions＝履歷信封數。 */
+export interface Status { candidates: number; people: number; submissions: number }
 
 export function getStatus(ctx: Ctx): Status {
-  let candidates = 0, submissions = 0;
+  let candidates = 0, people = 0, submissions = 0;
   try {
     const db = openDb(ctx.dbPath);
     try {
       candidates = (db.prepare('SELECT COUNT(*) n FROM candidates').get() as { n: number }).n;
       submissions = (db.prepare('SELECT COUNT(*) n FROM submissions').get() as { n: number }).n;
+      people = new Set(personGroupsOf(db).values()).size;
     } catch { /* 尚未匯入過，資料表還不存在 */ }
     db.close();
   } catch { /* 資料庫尚未建立 */ }
-  return { candidates, submissions };
+  return { candidates, people, submissions };
 }
 
 // ---------------------------------------------------------------- 備份還原（系統頁）

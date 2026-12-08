@@ -116,12 +116,12 @@ export function quickSearch(db: DatabaseSync, q: string): { keys: string[] } {
 // ---------------------------------------------------------------- 並排比較
 export interface CompareCol {
   key: string; name: string; jobs: string; channels: string; firstReceivedAt: string; education: string; fulltime: string; judge: string;
-  experiences: string; skills: string; certs: string; languages: string; driverLicense: string; residence: string; availableDate: string; desiredSalary: string;
+  experiences: string; skills: string; certs: string; languages: string; driverLicense: string; residence: string; commute: string; availableDate: string; desiredSalary: string;
   hits: Array<{ alts: string[]; matched: boolean }>;
 }
 export const COMPARE_ROWS: Array<[keyof Omit<CompareCol, 'key' | 'name' | 'hits'>, string]> = [
   ['jobs', '應徵職缺'], ['channels', '管道'], ['firstReceivedAt', '首次投遞'], ['judge', '判定'], ['education', '學歷'], ['fulltime', '正職年資'], ['experiences', '工作經歷'],
-  ['skills', '技能'], ['certs', '證照'], ['languages', '語文能力'], ['driverLicense', '駕照'], ['residence', '居住地'], ['availableDate', '可到職日'], ['desiredSalary', '期望待遇'],
+  ['skills', '技能'], ['certs', '證照'], ['languages', '語文能力'], ['driverLicense', '駕照'], ['residence', '居住地'], ['commute', '通勤（應徵者自填）'], ['availableDate', '可到職日'], ['desiredSalary', '期望待遇'],
 ];
 const STATUS_ZH: Record<string, string> = { pass: '符合', pending: '條件待確認', fail: '未達' };
 const jt = (code: string): string => jobName(code);
@@ -140,7 +140,7 @@ export function comparePeople(db: DatabaseSync, keys: string[], conditions = '')
       key: pr.key, name: pr.name, jobs: pr.jobs.map(jt).join('、'), channels: pr.channels.join('、'), firstReceivedAt: pr.firstReceivedAt.slice(0, 16).replace('T', ' '),
       education: v.education.join('；') || '未提供', fulltime: fulltimeText(pr), judge: pr.judge.map((j) => `${jobName(j.job)} ${STATUS_ZH[j.status] ?? j.status}（加分 ${j.bonus}）`).join('、') || '未評分',
       experiences: v.experiences.map((e) => `${e.company}／${e.title}（${e.start ?? '?'}，${e.employmentType}${e.months ? `，${monthsText(e.months)}` : ''}）`).join('\n') || (v.freeText ? '敘述文字（見履歷）' : '未提供'),
-      skills: v.skills || '未提供', certs: v.certs || '未提供', languages: v.languages || '未提供', driverLicense: v.driverLicense || '未提供', residence: v.residence || '未提供',
+      skills: v.skills || '未提供', certs: v.certs || '未提供', languages: v.languages || '未提供', driverLicense: v.driverLicense || '未提供', residence: v.residence || '未提供', commute: v.commute || '未提供',
       availableDate: v.availableDate || '未提供', desiredSalary: v.desiredSalary || '未提供',
       hits: conds.length ? matchResume(v, conds, DEFAULT_SEARCH_SCOPES).map(asSearch).map((r) => ({ alts: r.alts, matched: r.matched })) : [],
     });

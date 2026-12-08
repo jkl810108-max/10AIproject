@@ -115,7 +115,7 @@
     const k = d.kpi;
     body.replaceChildren(
       el('div', { className: 'kpis' },
-        kpi('投遞人數', k.people, '履歷 ' + k.resumes + ' 封（同一人算 1 位）', 'p1'),
+        kpi('投遞人數', k.people, '不重複的人；履歷信 ' + k.resumes + ' 封（同一人投多封、多個職缺都算 1 位）', 'p1'),
         kpi('符合人數', k.pass, '各職缺合計；同一人投兩職缺各計 1', 'p4'),
         kpi('尚未覆核（人資）', k.undecided, '人資還沒標決定', () => goReview('todo')),
         kpi('逾期未回覆', k.overdue, '本週收件 ' + k.overdueWeek + '、積件 ' + k.overdueBacklog + '（超過 ' + d.overdueDays + ' 天仍未處理）', () => goReview('od'), k.overdue > 0)),
