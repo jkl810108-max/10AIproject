@@ -121,7 +121,7 @@
         kpi('逾期未回覆', k.overdue, '本週收件 ' + k.overdueWeek + '、積件 ' + k.overdueBacklog + '（超過 ' + d.overdueDays + ' 天仍未處理）', () => goReview('od'), k.overdue > 0)),
       el('p', { className: 'hint', style: { margin: '0 0 12px' }, textContent: '「條件待確認」是系統的判定：履歷缺少某條必要條件的證據（例如出差、駕照要電話確認）；「尚未覆核」是人資還沒標決定（進面試／備取／不適合）。兩者不同：條件待確認的人也要人資覆核。' }),
       funnel(d), todo(d), channels(d),
-      el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: '每週招募週報' }),
+      el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: '週報' }),
         el('button', { type: 'button', textContent: '前往週報 →', onclick: () => go('p5') })),
         el('div', { className: 'hint', textContent: '收信量與人數、各管道、各職缺明細、可約名單、逾期名單、給主管的信，都在「週報」分頁。' })));
     setBadges(d.scope === 'all' ? d.todo : null);

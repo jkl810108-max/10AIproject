@@ -2,7 +2,7 @@
 // 一般 <script>（非模組）：這裡的頂層函式（showPage、popOn、tipBtn、warnBtn、cellPop、copyText…）其他分頁程式直接用 window.xxx 呼叫。
 // 各分頁程式（resumes.js、mails.js、judge.js…）載入完之後，頁面最後呼叫 startApp() 開啟第一個分頁。
 window.matchResume=(d,f)=>{if(f.ch&&!d.channels.includes(f.ch))return false;
-const yr=parseFloat(f.yr);if(yr>0){const ok=d.fulltimeMonths>=yr*12||(f.yu&&d.fulltimeUnknown>0&&d.fulltimeMonths<yr*12);if(!ok)return false}
+const yr=parseFloat(f.yr);if(yr>0){const ok=d.fulltimeMonths>=yr*12||(f.yu&&(d.fulltimeUnknown>0||d.fulltimeFreeText)&&d.fulltimeMonths<yr*12);if(!ok)return false}
 if(f.cs==='has'&&!d.certs.trim())return false;if(f.cs==='none'&&d.certs.trim())return false;
 const ck=(f.ck||'').trim().toLowerCase();if(ck&&!d.certs.toLowerCase().includes(ck))return false;
 const lk=(f.lk||'').trim().toLowerCase();if(lk&&!d.languages.toLowerCase().includes(lk))return false;
@@ -11,6 +11,13 @@ if(f.st==='月薪'||f.st==='時薪'){const lo=parseFloat(f.lo),hi=parseFloat(f.h
 const q=(f.q||'').trim();if(q){if(!f.qKeys||!d.jobs.some(j=>f.qKeys.has(j.candidateKey)))return false}
 return true};
 window.quickKeys=async(q)=>{q=(q||'').trim();if(!q)return null;const j=await (await fetch('/api/quick-search?q='+encodeURIComponent(q))).json();return new Set(j.keys||[])};
+// 表格一次顯示約 8 列，其餘用表格內捲軸（2026-12-08 依使用者要求，所有清單表格共用）：.wrap 加 fit8；表格大小一變（重畫、切換分頁、視窗縮放）就依實際前 8 列的高度重算
+const FIT_ROWS=8;window.fitWrap=(w)=>{if(!w||w.offsetParent===null)return;const t=w.querySelector('table');if(!t)return;let h=t.tHead?t.tHead.offsetHeight:0;[...((t.tBodies[0]||{}).rows||[])].slice(0,FIT_ROWS).forEach(r=>{h+=r.offsetHeight});w.style.maxHeight=(h+2)+'px'};
+const fitRO=new ResizeObserver(es=>{for(const e of es)window.fitWrap(e.target.closest('.wrap'))});
+window.fit8=(w)=>{w.classList.add('fit8');const t=w.querySelector('table');if(t)fitRO.observe(t);return w};
+document.querySelectorAll('.wrap.fit8').forEach(w=>window.fit8(w));document.addEventListener('toggle',e=>{if(e.target.open)e.target.querySelectorAll('.wrap.fit8').forEach(window.fitWrap)},true);
+// 短暫提示（右下角，約 3 秒消失）：用在操作位置離頁面上方訊息很遠時（F3，2026-12-08）
+window.toast=(t,ok)=>{let b=document.getElementById('toast');if(!b){b=el('div',{id:'toast',className:'toast'});document.body.append(b)}b.textContent=t;b.className='toast '+(ok?'ok':'err');b.hidden=false;clearTimeout(window.toast._t);window.toast._t=setTimeout(()=>{b.hidden=true},3000)};
 window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.className='fx';const g=document.createElement('colgroup');for(const w of widths){const c=document.createElement('col');c.style.width=w+'%';g.append(c)}t.append(g,...kids);return t};
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};

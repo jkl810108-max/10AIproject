@@ -29,7 +29,7 @@ export interface ResumeRow {
   sameNameHints: string[];
   desiredSalary: string; availableDate: string; desiredLocation: string; employmentStatus: string;
   education: string[]; skills: string; certs: string; languages: string; portfolioUrls: string[];
-  fulltime: string; fulltimeMonths: number; fulltimeUnknown: number; fulltimeTentative: number; salaryType: string; salaryAmount: number | null;
+  fulltime: string; fulltimeFreeText: boolean; fulltimeMonths: number; fulltimeUnknown: number; fulltimeTentative: number; salaryType: string; salaryAmount: number | null;
   /** C 打工平台的篩選題答案（可排班時段）原文。 */
   screeningAnswer: string;
   otherExperienceNotes: string[]; experiences: ExperienceRow[]; freeTextExperience: string;
@@ -102,6 +102,8 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
 
   const rows = people.map((p, i): ResumeRow => {
     const { keys, mine, show, c } = p;
+    const expRows = exps.all(show.id as number) as Row[];
+    const freeText = !expRows.length && !!((show.free_text_experience as string) ?? '').trim();
     const ft = c.fulltime_months as number;
     const unknown = c.fulltime_unknown_count as number;
     const tentative = (c.fulltime_tentative_count as number) ?? 0;
@@ -126,10 +128,10 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
       education: arr(show.education), skills: (show.skills as string) ?? '', certs: (show.certs as string) ?? '', languages: (show.languages as string) ?? '',
       portfolioUrls: arr(show.portfolio_urls),
       fulltimeMonths: ft, fulltimeUnknown: unknown, fulltimeTentative: tentative, ...salaryFields((show.desired_salary as string) ?? ''),
-      fulltime: tenureText({ months: ft, unknownCount: unknown, tentativeCount: tentative }),
+      fulltime: tenureText({ months: ft, unknownCount: unknown, tentativeCount: tentative, freeText }), fulltimeFreeText: freeText && !ft && !unknown,
       screeningAnswer: (show.screening_answer as string) ?? '',
       otherExperienceNotes: arr(c.other_experience_notes),
-      experiences: (exps.all(show.id as number) as Row[]).map((x) => ({
+      experiences: expRows.map((x) => ({
         company: (x.company as string) ?? '', title: (x.title as string) ?? '', period: period(x),
         type: x.type_basis === 'assumed' ? '未註明（正職待確認）' : (x.employment_type as string) ?? '', months: x.months === null || x.months === undefined ? '不明' : monthsText(x.months as number),
         duties: (x.duties as string) ?? '',

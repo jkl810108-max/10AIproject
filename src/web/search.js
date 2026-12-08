@@ -89,7 +89,7 @@
     out.append(el('h2', { textContent: `結果：${last.shown} / 共 ${last.total} 位` }));
     const tb = el('tbody');
     for (const r of last.rows) {
-      tb.append(el('tr', {}, el('td', { textContent: r.name + (r.passes ? '' : '（未全中）') }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.channels.join('、') }),
+      tb.append(el('tr', {}, el('td', { textContent: r.name + (r.passes ? '' : '（未全中）') }), el('td', { textContent: r.jobs.map((c) => window.jobName(c)).join('、') }), el('td', { textContent: r.channels.join('、') }),
         el('td', { textContent: r.firstReceivedAt.slice(5, 16).replace('T', ' ') }), el('td', { textContent: r.fulltime }), el('td', { textContent: r.judge.map((j) => window.jobName(j.job) + ' ' + (ST[j.status] || j.status)).join('、') }),
         el('td', { textContent: last.conditions.length ? r.matchedCount + '/' + last.conditions.length : '—' }), el('td', {}, ...(r.conditions.length ? r.conditions.map(hitCell) : [el('span', { className: 'dim', textContent: '（沒有設定條件）' })]))));
     }

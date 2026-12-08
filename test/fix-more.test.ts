@@ -166,7 +166,9 @@ describe('#44 履歷退回無法判斷郵件', () => {
   it('畫面：修正表單有應徵職缺、學歷、經歷各欄與退回按鈕；郵件匣有「改回履歷」', async () => {
     const js = await (await fetch(`${base}/web/dupes.js`)).text();
     assert.match(js, /退回無法判斷郵件/);
-    assert.match(js, /'exp:' \+ x\.index \+ ':' \+ k/);
+    assert.match(js, /const base = x\.base \|\| \('exp:' \+ x\.index\);/);
+    assert.match(js, /field: base \+ ':' \+ k/);
+    assert.match(js, /＋ 新增一段經歷/); // F1：可新增經歷
     assert.match(js, /f\.kind === 'job'/);
     const mj = await (await fetch(`${base}/web/mails.js`)).text();
     assert.match(mj, /改回履歷/);

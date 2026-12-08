@@ -53,7 +53,7 @@ export function loadPeople(db: DatabaseSync): PersonView[] {
 }
 
 const validScopes = (s: string[] | undefined): string[] => { const ok = new Set(SCOPES.map(([k]) => k)); const v = (s ?? []).filter((x) => ok.has(x)); return v.length ? v : DEFAULT_SEARCH_SCOPES; };
-const fulltimeText = (pr: PersonView): string => tenureText({ months: pr.months, unknownCount: pr.unknown, tentativeCount: pr.tentative });
+const fulltimeText = (pr: PersonView): string => tenureText({ months: pr.months, unknownCount: pr.unknown, tentativeCount: pr.tentative, freeText: !pr.view.experiences.length && !!(pr.view.freeText ?? '').trim() });
 
 export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number; shown: number; conditions: string[][]; rows: SearchRow[] } {
   const conds = parseConditions(p.conditions);
@@ -103,9 +103,12 @@ export function quickSearch(db: DatabaseSync, q: string): { keys: string[] } {
   const nq = norm(text);
   const keys: string[] = [];
   for (const pr of loadPeople(db)) {
-    const byName = norm(pr.name).includes(nq);
-    const byText = conds.length > 0 && matchResume(pr.view, conds, DEFAULT_SEARCH_SCOPES).map(asSearch).every((r) => r.matched);
-    if (byName || byText) keys.push(...pr.keys);
+    const name = norm(pr.name);
+    const byName = name.includes(nq);
+    // F5（2026-12-08）「|」與「或」也適用於姓名：每個條件只要姓名或履歷內容命中其中一種寫法即可（「王小明 | 李小華」兩人都會列出）
+    const texts = conds.length ? matchResume(pr.view, conds, DEFAULT_SEARCH_SCOPES).map(asSearch) : [];
+    const byCond = conds.length > 0 && conds.every((alts, i) => texts[i].matched || alts.some((a) => !!norm(a) && name.includes(norm(a))));
+    if (byName || byCond) keys.push(...pr.keys);
   }
   return { keys };
 }

@@ -24,6 +24,49 @@ export function setFlagsPath(p: string | null): void { flagsPath = p ?? DEFAULT_
 
 const place = (s: string): string => (s ?? '').normalize('NFKC').replace(/台/g, '臺');
 
+/**
+ * F2（2026-12-08）居住地辨識成縣市：接受全名（新北市板橋區）、省略「市／縣」（新北板橋）、英文（Zhonghe, New Taipei）。
+ * 取文字中最早出現的縣市；新竹、嘉義只寫兩字時當成市（與縣同樣不在預設通勤範圍內）。認不出來回 null。
+ */
+const COUNTIES: Array<[string, string[], string[]]> = [
+  // [標準名稱, 中文寫法（長的放前面）, 英文寫法]
+  ['新北市', ['新北市', '新北', '臺北縣'], ['new taipei']],
+  ['臺北市', ['臺北市', '臺北', '北市'], ['taipei']],
+  ['基隆市', ['基隆市', '基隆'], ['keelung', 'jilong']],
+  ['桃園市', ['桃園市', '桃園縣', '桃園'], ['taoyuan']],
+  ['新竹縣', ['新竹縣', '竹北'], ['hsinchu county', 'zhubei']],
+  ['新竹市', ['新竹市', '新竹'], ['hsinchu']],
+  ['苗栗縣', ['苗栗縣', '苗栗'], ['miaoli']],
+  ['臺中市', ['臺中市', '臺中'], ['taichung']],
+  ['彰化縣', ['彰化縣', '彰化'], ['changhua']],
+  ['南投縣', ['南投縣', '南投'], ['nantou']],
+  ['雲林縣', ['雲林縣', '雲林'], ['yunlin']],
+  ['嘉義縣', ['嘉義縣'], ['chiayi county']],
+  ['嘉義市', ['嘉義市', '嘉義'], ['chiayi']],
+  ['臺南市', ['臺南市', '臺南'], ['tainan']],
+  ['高雄市', ['高雄市', '高雄'], ['kaohsiung']],
+  ['屏東縣', ['屏東縣', '屏東'], ['pingtung']],
+  ['宜蘭縣', ['宜蘭縣', '宜蘭'], ['yilan']],
+  ['花蓮縣', ['花蓮縣', '花蓮'], ['hualien']],
+  ['臺東縣', ['臺東縣', '臺東'], ['taitung']],
+  ['澎湖縣', ['澎湖縣', '澎湖'], ['penghu']],
+  ['金門縣', ['金門縣', '金門'], ['kinmen']],
+  ['連江縣', ['連江縣', '馬祖'], ['lienchiang', 'matsu']],
+];
+export function countyOf(s: string): string | null {
+  const t = place(s).toLowerCase();
+  let best: { at: number; len: number; name: string } | null = null;
+  for (const [name, zh, en] of COUNTIES) {
+    for (const w of [...zh, ...en]) {
+      const at = w.charCodeAt(0) < 128 ? t.search(new RegExp('\\b' + w.replace(/ /g, '\\s+') + '\\b')) : t.indexOf(w);
+      if (at < 0) continue;
+      // 同一位置取較長的寫法（New Taipei 優先於 Taipei、新竹縣優先於新竹）
+      if (!best || at < best.at || (at === best.at && w.length > best.len)) best = { at, len: w.length, name };
+    }
+  }
+  return best ? best.name : null;
+}
+
 function addMonths(d: Date, n: number): Date {
   const total = d.getUTCMonth() + n;
   const y = d.getUTCFullYear() + Math.floor(total / 12);
@@ -56,7 +99,8 @@ export function computeFlags(v: JudgeView, job: JobDef, asOfIso: string, cfg: Fl
   const north = cfg.northPhrases.some((p) => `${POLICY.flags.commuteSelfIntro ? v.selfIntro : ''} ${v.desiredLocation} ${v.availableDate}`.includes(p));
   // 人資規則選項（第 13 題）：沒寫居住地預設提醒
   if (!loc) { if (POLICY.flags.noResidence) out.push({ kind: 'commute', level: 'warn', text: '居住地未提供，需詢問通勤' }); }
-  else if (!ok.some((a) => place(loc).startsWith(place(a))))
+  else if (!countyOf(loc)) out.push({ kind: 'commute', level: 'warn', text: `居住地「${loc}」看不出是哪個縣市，通勤待確認` });
+  else if (!ok.some((a) => (countyOf(a) ?? place(a)) === countyOf(loc)))
     out.push({ kind: 'commute', level: 'warn', text: `居住地 ${loc}，離工作地點較遠${north ? '（履歷寫可北上／可搬遷）' : '，需詢問通勤'}${parttime ? '；兼職職缺請特別注意' : ''}` });
 
   // 人資規則選項（第 13 題）：預設從基準日算；選「從投遞那天算」時用最早的投遞日

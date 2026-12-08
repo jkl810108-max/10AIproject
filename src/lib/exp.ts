@@ -158,8 +158,10 @@ export function tenure(exps: TenureExp[]): Tenure {
 }
 
 /** 年資的顯示文字（各頁一致）。 */
-export function tenureText(t: Pick<Tenure, 'months' | 'tentativeCount' | 'unknownCount'>): string {
-  if (!t.months) return t.unknownCount ? '不明（僅標示年份）' : '0';
+/** freeText＝沒有逐段經歷、只有敘述文字（無法計算）：顯示「待確認」而不是 0（F1，2026-12-08）；真的沒有正職經歷者仍是 0。 */
+export const TENURE_FREE_TEXT = '待確認（經歷為敘述文字，無法逐段計算）';
+export function tenureText(t: Pick<Tenure, 'months' | 'tentativeCount' | 'unknownCount'> & { freeText?: boolean }): string {
+  if (!t.months) return t.unknownCount ? '不明（僅標示年份）' : t.freeText ? TENURE_FREE_TEXT : '0';
   return monthsText(t.months) + (t.tentativeCount ? `（含 ${t.tentativeCount} 段工作性質未註明，正職待確認）` : '') + (t.unknownCount ? `（另有 ${t.unknownCount} 段月數不明）` : '');
 }
 

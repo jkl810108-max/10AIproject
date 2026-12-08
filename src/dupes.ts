@@ -73,6 +73,12 @@ const ALL_FIELDS = [...FIELDS, ...EXTRA_FIELDS];
 /** #43 每段經歷可修正的部分：exp:<第幾段>:<部分>。改了公司／職稱／起訖就用系統同一個函式（makeExperience）重算月數與工作性質。 */
 export const EXP_PARTS: Record<string, string> = { company: '公司', title: '職稱', start: '起始年月', end: '結束年月', type: '工作性質' };
 const EXP_FIELD = /^exp:(\d+):(company|title|start|end|type)$/;
+/** F1（2026-12-08）人工新增經歷：newexp:<序號>:<部分>。系統沒解析出逐段經歷（例如經歷是敘述文字）時，人資可補上；匯入時接在系統解析的經歷之後，依序號排列。 */
+const NEWEXP_FIELD = /^newexp:(\d+):(company|title|start|end|type|duties)$/;
+/** 人工新增的經歷多一個「工作內容」（判定的相關年資要看公司、職稱、工作內容有沒有提到條件的關鍵字）。 */
+export const NEWEXP_PARTS: Record<string, string> = { ...EXP_PARTS, duties: '工作內容' };
+/** 依修正紀錄算出人工新增的經歷序號（由小到大）；有任一部分有值才算。 */
+const addedKeys = (fields: Iterable<string>): number[] => [...new Set([...fields].map((f) => NEWEXP_FIELD.exec(f)).filter((m): m is RegExpExecArray => !!m).map((m) => +m[1]))].sort((a, b) => a - b);
 const ONGOING = /^(仍在職|至今|迄今|在職中|present|now)$/i;
 const SIMPLE = new Set(FIELDS.map(([k]) => k));
 const CONFLICT_NOTE = /但職稱／公司含|視為正職，請人工確認|未標示工作性質/;
@@ -95,6 +101,7 @@ export function applyCorrections(results: IngestResult[], corr: CorrectionMap): 
     const fix = corr.get(r.sha256);
     if (!s || !fix) continue;
     const expFix = new Map<number, Map<string, string>>();
+    const newFix = new Map<number, Map<string, string>>();
     for (const [field, value] of fix) {
       if (SIMPLE.has(field)) { (s as unknown as Record<string, string>)[field] = value; n++; continue; }
       if (field === 'jobCode') {
@@ -104,6 +111,8 @@ export function applyCorrections(results: IngestResult[], corr: CorrectionMap): 
         n++; continue;
       }
       if (field === 'education') { s.education = eduLines(value); n++; continue; }
+      const nm = NEWEXP_FIELD.exec(field);
+      if (nm) { const p = newFix.get(+nm[1]) ?? new Map<string, string>(); p.set(nm[2], value); newFix.set(+nm[1], p); continue; }
       const m = EXP_FIELD.exec(field);
       if (!m) continue;
       const p = expFix.get(+m[1]) ?? new Map<string, string>();
@@ -138,6 +147,20 @@ export function applyCorrections(results: IngestResult[], corr: CorrectionMap): 
         e.notes = [...e.notes.filter((x) => !CONFLICT_NOTE.test(x)), `人工修正工作性質為「${t}」`];
         n++;
       }
+    }
+    for (const k of [...newFix.keys()].sort((a, b) => a - b)) {
+      const p = newFix.get(k) as Map<string, string>;
+      const endV = p.get('end') ?? '';
+      const ongoing = ONGOING.test(endV);
+      const type = p.get('type') ?? '';
+      const x = makeExperience({
+        company: p.get('company') ?? '', title: p.get('title') ?? '', start: normYm(p.get('start') ?? ''), end: ongoing ? null : normYm(endV), ongoing,
+        declaredType: (EMP_TYPES as readonly string[]).includes(type) ? type : null, duties: p.get('duties') ?? '', evidence: `人工新增經歷：${p.get('company') ?? ''}／${p.get('title') ?? ''}`,
+      });
+      if ((EMP_TYPES as readonly string[]).includes(type)) { x.employmentType = type as typeof x.employmentType; x.typeBasis = 'declared'; x.notes = x.notes.filter((t) => !CONFLICT_NOTE.test(t)); }
+      x.notes.push('人工新增的經歷');
+      s.experiences.push(x);
+      n++;
     }
     s.warnings.push(`有 ${fix.size} 個欄位經招募人員人工修正`);
   }
@@ -331,13 +354,15 @@ export function carryReview(db: DatabaseSync, oldKeys: string[], newKey: string,
 // ---------------------------------------------------------------- 人工修正
 export interface FixField { field: string; label: string; value: string; original: string | null; kind?: 'job' | 'lines' }
 export interface FixExp {
-  index: number; company: string; title: string; start: string; end: string; period: string; type: string;
+  index: number; duties: string;
+  /** 修正欄位的前綴：系統解析的經歷是 exp:<i>，人工新增的是 newexp:<序號> */
+  base: string; added: boolean; company: string; title: string; start: string; end: string; period: string; type: string;
   /** 工作性質的系統原判（沿用舊欄位名稱） */
   original: string | null;
   /** 各部分的系統原值（沒修正過是 null） */
   originals: Record<string, string | null>;
 }
-export interface FixTarget { sha: string; name: string; jobCode: string; channel: string; receivedAt: string; fields: FixField[]; experiences: FixExp[]; manual: boolean }
+export interface FixTarget { sha: string; name: string; jobCode: string; channel: string; receivedAt: string; fields: FixField[]; experiences: FixExp[]; manual: boolean; nextNew: number; freeText: string }
 
 const fieldValue = (r: Row, f: string, col: string): string => (f === 'education' ? arr(r[col]).join('\n') : ((r[col] as string) ?? ''));
 const expValue = (x: Row, part: string): string =>
@@ -348,18 +373,22 @@ export function listFixTargets(db: DatabaseSync, q: string): FixTarget[] {
   const rows = db.prepare(`SELECT s.*, e.sha256 sha FROM submissions s JOIN emails e ON e.file = s.file
     WHERE ? = '%%' OR s.name LIKE ? OR s.phone LIKE ? OR s.email LIKE ? ORDER BY s.name, s.received_at LIMIT 30`).all(like, like, like, like) as Row[];
   const corr = db.prepare('SELECT field, original FROM corrections WHERE sha = ?');
-  const exps = db.prepare('SELECT company, title, start, ongoing, end, employment_type FROM experiences WHERE submission_id = ? ORDER BY id');
+  const exps = db.prepare('SELECT company, title, start, ongoing, end, employment_type, duties FROM experiences WHERE submission_id = ? ORDER BY id');
   const manual = db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?');
   return rows.map((r): FixTarget => {
     const orig = new Map((corr.all(r.sha as string) as Row[]).map((c) => [c.field as string, c.original as string]));
     const o = (f: string): string | null => (orig.has(f) ? (orig.get(f) as string) : null);
+    const added = addedKeys(orig.keys());
+    const xs = exps.all(r.id as number) as Row[];
+    const sysCount = Math.max(0, xs.length - added.length);
     return {
       sha: r.sha as string, name: r.name as string, jobCode: r.job_code as string, channel: r.channel as string, receivedAt: r.received_at as string,
       fields: ALL_FIELDS.map(([f, label, col]) => ({ field: f, label, value: fieldValue(r, f, col), original: o(f), ...(f === 'jobCode' ? { kind: 'job' as const } : f === 'education' ? { kind: 'lines' as const } : {}) })),
-      experiences: (exps.all(r.id as number) as Row[]).map((x, i): FixExp => ({
-        index: i, company: x.company as string, title: x.title as string, start: expValue(x, 'start'), end: expValue(x, 'end'),
+      nextNew: added.length ? added[added.length - 1] + 1 : 0, freeText: (r.free_text_experience as string) ?? '',
+      experiences: xs.map((x, i): FixExp => ({
+        index: i, duties: (x.duties as string) ?? '', base: i < sysCount ? `exp:${i}` : `newexp:${added[i - sysCount]}`, added: i >= sysCount, company: x.company as string, title: x.title as string, start: expValue(x, 'start'), end: expValue(x, 'end'),
         period: `${x.start ?? '?'}～${x.ongoing ? '仍在職' : (x.end ?? '?')}`, type: x.employment_type as string,
-        original: o(`exp:${i}:type`), originals: Object.fromEntries(Object.keys(EXP_PARTS).map((p) => [p, o(`exp:${i}:${p}`)])),
+        original: i < sysCount ? o(`exp:${i}:type`) : null, originals: Object.fromEntries(Object.keys(EXP_PARTS).map((p) => [p, i < sysCount ? o(`exp:${i}:${p}`) : null])),
       })),
       manual: !!manual.get(r.sha as string),
     };
@@ -389,12 +418,13 @@ export function saveCorrections(db: DatabaseSync, b: FixBatch, now: Date = new D
     const field = c.field;
     let value = (c.value ?? '').trim();
     let current: string;
-    const em = EXP_FIELD.exec(field);
+    const em = EXP_FIELD.exec(field) ?? NEWEXP_FIELD.exec(field);
     if (em) {
-      const x = exps[+em[1]];
-      if (!x) return { ok: false, error: '找不到這段經歷' };
+      const isNew = field.startsWith('newexp:');
+      const x = isNew ? null : exps[+em[1]];
+      if (!isNew && !x) return { ok: false, error: '找不到這段經歷' };
       const part = em[2];
-      current = expValue(x, part);
+      current = isNew ? (((db.prepare('SELECT value FROM corrections WHERE sha = ? AND field = ?').get(b.sha, field) as Row | undefined)?.value as string) ?? '') : expValue(x as Row, part);
       if (value && part === 'type' && !(EMP_TYPES as readonly string[]).includes(value)) return { ok: false, error: `工作性質只能是：${EMP_TYPES.join('、')}` };
       if (value && part === 'start') {
         const v = normYm(value);
@@ -406,7 +436,7 @@ export function saveCorrections(db: DatabaseSync, b: FixBatch, now: Date = new D
         if (!v) return { ok: false, error: '結束年月請寫成 2023-04，還在職請寫「仍在職」' };
         value = v;
       }
-      value = value.slice(0, 200);
+      value = value.slice(0, part === 'duties' ? 3000 : 200);
     } else if (field === 'jobCode') {
       current = (sub.job_code as string) ?? '';
       if (value && !JOBS.some((j) => j.code === value)) return { ok: false, error: '請選應徵職缺' };
@@ -423,6 +453,13 @@ export function saveCorrections(db: DatabaseSync, b: FixBatch, now: Date = new D
     plan.push({ field, value, current });
   }
   if (!plan.length) return { ok: false, error: '沒有要修改的內容（跟目前的值一樣）' };
+  // 人工新增的經歷：新增時起始年月與公司或職稱必填
+  const existing = new Set((db.prepare('SELECT field FROM corrections WHERE sha = ?').all(b.sha) as Row[]).map((r) => r.field as string));
+  for (const k of addedKeys(plan.map((p) => p.field))) {
+    const val = (part: string): string => plan.find((p) => p.field === `newexp:${k}:${part}`)?.value ?? '';
+    const isCreate = !Object.keys(NEWEXP_PARTS).some((part) => existing.has(`newexp:${k}:${part}`));
+    if (isCreate && (!val('start') || !(val('company') || val('title')))) return { ok: false, error: '新增經歷請至少填公司或職稱，以及起始年月' };
+  }
   if (plan.some((p) => p.value) && !reason) return { ok: false, error: '請寫修正原因（修正時原因必填）' };
   const at = dateToIsoTaipei(now);
   db.exec('BEGIN');
@@ -444,6 +481,8 @@ export function saveCorrections(db: DatabaseSync, b: FixBatch, now: Date = new D
 function fieldLabel(field: string): string {
   const m = EXP_FIELD.exec(field);
   if (m) return `第 ${+m[1] + 1} 段經歷的${EXP_PARTS[m[2]]}`;
+  const nm = NEWEXP_FIELD.exec(field);
+  if (nm) return `人工新增經歷（${+nm[1] + 1}）的${NEWEXP_PARTS[nm[2]]}`;
   return ALL_FIELDS.find(([f]) => f === field)?.[1] ?? field;
 }
 const showValue = (field: string, v: string): string => (field === 'jobCode' && v ? jobName(v) : field === 'education' ? v.split('\n').join('；') : v);

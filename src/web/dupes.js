@@ -4,7 +4,7 @@
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
   const H = { 'X-Requested-By': 'recruit-ui', 'Content-Type': 'application/json' };
   const LV = { high: '高度疑似', medium: '疑似', name_only: '僅姓名相同（可能是不同人）' };
-  const TH = 'background:#eef3f9;color:#222;text-align:left;width:170px';
+  const TH = 'background:#eef3f9;color:#222;text-align:left';
   const COLOR = { high: '#b00020', medium: '#a15c00', name_only: '#555' };
 
   const page = $('#p6');
@@ -53,9 +53,9 @@
     dupBox.append(el('details', {}, el('summary', { textContent: `僅姓名相同、其他都不同：${weak.length} 組（多半是不同人，需要時才看）` }), ...weak.map(card)));
 
     dupBox.append(el('h2', { textContent: '您已做的判定（可取消）' }));
-    dupBox.append(el('div', { className: 'wrap', style: 'max-height:none' }, window.fxTable([15, 25, 25, 15, 12, 8], el('thead', {}, el('tr', {}, ...['判定', '履歷 A', '履歷 B', '備註', '時間', ''].map((t) => el('th', { textContent: t })))),
+    dupBox.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([13, 25, 25, 15, 12, 10], el('thead', {}, el('tr', {}, ...['判定', '履歷 A', '履歷 B', '備註', '時間', ''].map((t) => el('th', { textContent: t })))),
       el('tbody', {}, ...(j.decisions.length ? j.decisions.map((d) => el('tr', {}, el('td', { textContent: d.decision === 'same' ? '同一人（已合併）' : '不是同一人' }), el('td', { textContent: d.a }), el('td', { textContent: d.b }), el('td', { textContent: d.note }), el('td', { textContent: d.decidedAt }),
-        el('td', {}, el('button', { textContent: d.decision === 'same' ? '取消合併' : '撤銷', onclick: async () => { if ((await post('/api/dup-action', { action: 'undo', id: d.id })).ok) load(); } })))) : [el('tr', {}, el('td', { colSpan: 6, textContent: '還沒有人工判定' }))])))));
+        el('td', { className: 'acts' }, el('button', { textContent: d.decision === 'same' ? '取消合併' : '撤銷', onclick: async () => { if ((await post('/api/dup-action', { action: 'undo', id: d.id })).ok) load(); } })))) : [el('tr', {}, el('td', { colSpan: 6, textContent: '還沒有人工判定' }))]))))));
     dupBox.append(el('details', {}, el('summary', { textContent: '處理紀錄（合併、取消、判定、撤銷）' }), el('div', {}, ...j.log.map((l) => el('div', { className: 'dim', textContent: `${l.at}　${l.label}：${l.a} ／ ${l.b}${l.note ? '（' + l.note + '）' : ''}` })))));
     renderFix(j.fixLog);
   }
@@ -78,14 +78,14 @@
   // #43（2026-12-08）可修正：基本欄位、應徵職缺、學歷、每段經歷的公司／職稱／起訖／工作性質；同一段經歷一次儲存（共用一個原因）
   const PART = { company: '公司', title: '職稱', start: '起始', end: '結束', type: '工作性質' };
   function target(t) {
-    const why = (ph) => el('input', { placeholder: ph || '修正原因', style: 'width:180px' });
-    const btns = (onSave, onRestore) => el('td', {}, el('button', { style: 'white-space:nowrap', textContent: '儲存', onclick: onSave }), onRestore ? el('button', { style: 'white-space:nowrap', textContent: '還原', onclick: onRestore }) : '');
+    const why = (ph) => el('input', { placeholder: ph || '修正原因', style: 'width:100%' });
+    const btns = (onSave, onRestore, saveLabel, restoreLabel) => el('td', { className: 'acts' }, el('button', { style: 'white-space:nowrap', textContent: saveLabel || '儲存', onclick: onSave }), onRestore ? el('button', { style: 'white-space:nowrap', textContent: restoreLabel || '還原', onclick: onRestore }) : '');
     const send = async (changes, reason) => { const j = await post('/api/fix', { sha: t.sha, changes, reason }); if (j.ok) { await load(); search(); } };
     const rows = t.fields.map((f) => {
       let inp;
       if (f.kind === 'job') { inp = el('select', {}, new Option('（未對應職缺）', ''), ...Object.entries(window.jobNames || {}).map(([c, n]) => new Option(n, c))); inp.value = f.value || ''; }
-      else if (f.kind === 'lines') inp = el('textarea', { value: f.value, rows: 2, style: 'width:240px', placeholder: '每行一筆，第一行為最高學歷' });
-      else inp = el('input', { value: f.value, style: 'width:240px' });
+      else if (f.kind === 'lines') inp = el('textarea', { value: f.value, rows: 2, style: 'width:100%;box-sizing:border-box', placeholder: '每行一筆，第一行為最高學歷' });
+      else inp = el('input', { value: f.value, style: 'width:100%' });
       const w = why();
       const shown = (v) => (f.kind === 'job' ? (v ? window.jobName(v) : '（未對應職缺）') : f.kind === 'lines' ? v.split('\n').join('；') : v) || '（空）';
       return el('tr', {}, el('th', { textContent: f.label, style: TH }),
@@ -97,19 +97,38 @@
       const ip = (v, ph, wd) => el('input', { value: v || '', placeholder: ph, title: ph, style: 'width:' + wd + 'px' });
       const parts = { company: ip(x.company, '公司', 150), title: ip(x.title, '職稱', 120), start: ip(x.start, '起始（如 2023-04）', 78), end: ip(x.end, '結束（如 2024-06 或 仍在職）', 78), type: el('select', {}, ...['正職', '兼職', '實習', '接案/自由工作'].map((v) => new Option(v, v))) };
       parts.type.value = x.type;
-      const cur = { company: x.company, title: x.title, start: x.start, end: x.end, type: x.type };
+      if (x.added) parts.duties = el('textarea', { value: x.duties || '', rows: 3, placeholder: '工作內容（判定看這裡有沒有提到條件的關鍵字，例如 Java）', style: 'width:100%;box-sizing:border-box' });
+      const cur = { company: x.company, title: x.title, start: x.start, end: x.end, type: x.type, duties: x.duties };
       const fixed = Object.keys(PART).filter((k) => x.originals && x.originals[k] !== null && x.originals[k] !== undefined);
       const w = why();
-      return el('tr', {}, el('th', { textContent: '第 ' + (x.index + 1) + ' 段經歷', style: TH }),
-        el('td', {}, el('div', { className: 'bar', style: 'flex-wrap:wrap;gap:4px' }, parts.company, parts.title, parts.start, el('span', { textContent: '～' }), parts.end, parts.type),
+      const base = x.base || ('exp:' + x.index);
+      return el('tr', {}, el('th', { textContent: '第 ' + (x.index + 1) + ' 段經歷' + (x.added ? '（人工新增）' : ''), style: TH }),
+        el('td', {}, el('div', { className: 'bar', style: 'flex-wrap:wrap;gap:4px' }, parts.company, parts.title, parts.start, el('span', { textContent: '～' }), parts.end, parts.type), parts.duties || '',
           fixed.length ? el('div', { className: 'warn', textContent: '系統原值：' + fixed.map((k) => PART[k] + '「' + (x.originals[k] || '（空）') + '」').join('、') }) : ''),
         el('td', {}, w),
         btns(() => {
-          const ch = Object.keys(parts).filter((k) => parts[k].value.trim() !== (cur[k] || '')).map((k) => ({ field: 'exp:' + x.index + ':' + k, value: parts[k].value }));
+          const ch = Object.keys(parts).filter((k) => parts[k].value.trim() !== (cur[k] || '')).map((k) => ({ field: base + ':' + k, value: parts[k].value }));
           if (!ch.length) { say('這段經歷沒有改任何欄位', false); return; }
           send(ch, w.value);
-        }, fixed.length ? () => send(fixed.map((k) => ({ field: 'exp:' + x.index + ':' + k, value: '' })), w.value) : null));
+        }, x.added ? () => { if (confirm('刪除這段人工新增的經歷？（年資與判定會重新計算）')) send([...Object.keys(PART), 'duties'].map((k) => ({ field: base + ':' + k, value: '' })), w.value); }
+          : fixed.length ? () => send(fixed.map((k) => ({ field: base + ':' + k, value: '' })), w.value) : null, '', x.added ? '刪除這段' : ''));
     });
+    // F1（2026-12-08）新增一段經歷：系統沒解析出逐段經歷（例如經歷是敘述文字、年資顯示「待確認」）時由人資補上；儲存後年資、判定與排序重新計算
+    const addRow = (() => {
+      const ip = (ph, wd) => el('input', { placeholder: ph, title: ph, style: 'width:' + wd + 'px' });
+      const parts = { company: ip('公司', 150), title: ip('職稱', 120), start: ip('起始（如 2024-02）', 78), end: ip('結束（如 2026-09 或 仍在職）', 78), type: el('select', {}, ...['正職', '兼職', '實習', '接案/自由工作'].map((v) => new Option(v, v))),
+        duties: el('textarea', { value: t.experiences.length ? '' : (t.freeText || ''), rows: 3, placeholder: '工作內容（判定看這裡有沒有提到條件的關鍵字，例如 Java）', style: 'width:100%;box-sizing:border-box' }) };
+      const w = why();
+      return el('tr', {}, el('th', { textContent: '＋ 新增一段經歷', style: TH }),
+        el('td', {}, el('div', { className: 'bar', style: 'flex-wrap:wrap;gap:4px' }, parts.company, parts.title, parts.start, el('span', { textContent: '～' }), parts.end, parts.type), parts.duties,
+          el('div', { className: 'dim', textContent: '工作內容已先帶入履歷的經歷原文，請刪到只剩這一段。履歷有寫、但系統沒列出逐段經歷時在這裡補上（至少填公司或職稱，以及起始年月）；只有「正職」計入正職年資。' })),
+        el('td', {}, w),
+        btns(() => {
+          const ch = Object.keys(parts).map((k) => ({ field: 'newexp:' + (t.nextNew || 0) + ':' + k, value: parts[k].value.trim() })).filter((c) => c.value);
+          if (!ch.length) { say('請填要新增的經歷', false); return; }
+          send(ch, w.value);
+        }, null, '新增'));
+    })();
     // #44（2026-12-08）系統認成履歷、其實不是（例如廣告）：填理由退回「無法判斷郵件」，可在郵件匣「改回履歷」
     let back;
     if (t.manual) back = el('p', { className: 'dim', textContent: '這封是人工轉入的履歷；要改回無法判斷郵件，請到「已人工轉成履歷的信」按「改回」。' });
@@ -123,8 +142,8 @@
       } }));
     }
     return el('details', { className: 'filters', style: 'margin-bottom:8px' }, el('summary', { textContent: t.name + '｜' + window.jobName(t.jobCode) + '｜' + t.channel + '｜' + t.receivedAt.slice(0, 16).replace('T', ' ') }),
-      el('div', { className: 'wrap', style: 'max-height:none' }, el('table', {}, el('tbody', {}, ...rows,
-        el('tr', {}, el('th', { colSpan: 4, textContent: '每段經歷：公司、職稱、起訖（年月）、工作性質（只有「正職」才計入正職年資；改了起訖會重算月數）', style: TH })), ...exps))), back);
+      window.fit8(el('div', { className: 'wrap' }, window.fxTable([14, 54, 22, 10], el('tbody', {}, ...rows,
+        el('tr', {}, el('th', { colSpan: 4, textContent: '每段經歷：公司、職稱、起訖（年月）、工作性質（只有「正職」才計入正職年資；改了起訖會重算月數）', style: TH })), ...exps, addRow)))), back);
   }
 
   window.pageHooks = window.pageHooks || {};

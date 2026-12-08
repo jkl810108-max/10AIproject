@@ -38,6 +38,13 @@
   }
 
   function say(t, ok) { const m = $('#jmsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); }
+  // 儲存後重畫表格時保留捲動位置（整頁與每張表格內的捲軸）
+  function snapScroll() { return { y: window.scrollY, wraps: [...document.querySelectorAll('#p4main .wrap')].map((w) => w.scrollTop) }; }
+  function restoreScroll(k) {
+    const ws = [...document.querySelectorAll('#p4main .wrap')];
+    ws.forEach((w, i) => { if (window.fitWrap) window.fitWrap(w); if (k.wraps[i] !== undefined) w.scrollTop = k.wraps[i]; });
+    window.scrollTo(0, k.y);
+  }
   // 覆核篩選：尚未決定／逾期未回覆／進面試／備取／不適合
   function reviewKeep(c) {
     const v = $('#jrv').value;
@@ -91,20 +98,30 @@
     const rs = el('input', { value: c.reason || '', placeholder: rr === 'all' ? '理由（必填）' : rr === 'unsuitable' ? '理由（不適合必填）' : '理由' });
     const nt = el('input', { value: c.note || '', placeholder: '備註' });
     const rp = el('input', { type: 'checkbox', checked: !!c.repliedAt, title: c.repliedAt || '' });
+    // F3（2026-12-08）：錯誤訊息顯示在這一列（並捲到看得見）；儲存成功後畫面停在原位置，並跳出「已儲存」提示
+    const cellMsg = el('div', { className: 'msg err rvmsg', hidden: true });
     const save = el('button', { className: 'primary', textContent: '儲存', onclick: async () => {
       const r = await fetch('/api/review', { method: 'POST', headers: H, body: JSON.stringify({ key: c.key, decision: dec.value || null, reason: rs.value, note: nt.value, replied: rp.checked }) });
       const j = await r.json();
-      if (!j.ok) { say(c.name + '：' + j.error, false); return; }
+      if (!j.ok) {
+        cellMsg.textContent = j.error; cellMsg.hidden = false;
+        cellMsg.scrollIntoView({ block: 'nearest' });
+        if (/理由/.test(j.error)) rs.focus();
+        if (window.toast) window.toast(c.name + '：' + j.error, false);
+        return;
+      }
+      cellMsg.hidden = true;
       say('已儲存：' + c.name, true);
       if (window.refreshBadges) window.refreshBadges();
+      const keep = snapScroll();
       await load();
+      restoreScroll(keep);
+      if (window.toast) window.toast('已儲存：' + c.name, true);
     } });
-    const btns = el('div', { className: 'rvbtns' }, el('label', {}, rp, ' 已回覆'), save);
-    if (c.decision === '不適合') {
-      const letter = draftBtn(c);
-      btns.append(letter);
-    }
-    td.append(dec, rs, nt, btns);
+    // 兩行排版（2026-12-08 依使用者要求，列高變矮）：決定＋理由／備註＋已回覆＋儲存
+    const line2 = el('div', { className: 'rvline' }, nt, el('label', {}, rp, ' 已回覆'), save);
+    if (c.decision === '不適合') line2.append(draftBtn(c));
+    td.append(el('div', { className: 'rvline' }, dec, rs), line2, cellMsg);
     return td;
   }
 
@@ -194,7 +211,7 @@
           el('td', {}, window.popOn(el('span', { className: 'poplink', textContent: '▸ ' + r.must.map((m) => ICON[m.status]).join(' ') + '　看逐條理由' }), () => [el('b', { textContent: r.name + '｜' + j.title + '｜逐條理由' }), detail(r)], true)),
           warnCell(c, r.flags), reviewCell(c, 8)));
       }
-      root.append(el('div', { className: 'wrap' }, window.fxTable([5, 13, 9, 9, 5, 16, 15, 28], el('thead', {}, el('tr', {}, ...['名次', '姓名／聯絡', '管道·首投', '判定', '加分', '必要條件／理由', '提醒', '覆核（人資）：決定・理由・備註'].map((t) => el('th', { textContent: t })))), tb)));
+      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([5, 15, 9, 8, 5, 14, 12, 32], el('thead', {}, el('tr', {}, ...['名次', '姓名／聯絡', '管道·首投', '判定', '加分', '必要條件／理由', '提醒', '覆核（人資）：決定・理由・備註'].map((t) => el('th', { textContent: t })))), tb))));
       if (!rows.length) tb.append(el('tr', {}, el('td', { colSpan: 8, textContent: '沒有符合條件的人' })));
     }
     // 沒有判定結果的履歷（未對應職缺或尚未評分）也要能覆核，不可消失
@@ -205,7 +222,7 @@
       const tb0 = el('tbody');
       for (const c of orphan) tb0.append(el('tr', {}, el('td', {}, c.name, el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') })),
         el('td', { textContent: c.jobTitle || '未對應職缺' }), el('td', { textContent: c.channels.join('、') + ' · ' + c.firstReceivedAt.slice(5, 10) }), warnCell(c, []), reviewCell(c, 5)));
-      root.append(el('div', { className: 'wrap' }, window.fxTable([16, 18, 14, 22, 30], el('thead', {}, el('tr', {}, ...['姓名／聯絡', '應徵職缺', '管道·首投', '提醒', '覆核（人資）：決定・理由・備註'].map((t) => el('th', { textContent: t })))), tb0)));
+      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([16, 16, 12, 22, 34], el('thead', {}, el('tr', {}, ...['姓名／聯絡', '應徵職缺', '管道·首投', '提醒', '覆核（人資）：決定・理由・備註'].map((t) => el('th', { textContent: t })))), tb0))));
       shown += orphan.length; total += orphan.length;
     }
     $('#jcount').textContent = `顯示 ${shown} / 共 ${total} 位`;
@@ -295,7 +312,7 @@
     const tb = el('tbody');
     for (const c of list) tb.append(el('tr', {}, ...rowOf(c).map((x) => (x instanceof Node && x.tagName === 'TD' ? x : el('td', { textContent: String(x), style: 'white-space:pre-line' })))));
     if (!list.length) tb.append(el('tr', {}, el('td', { colSpan: heads.length, textContent: all ? '沒有符合上方搜尋條件的人' : '目前沒有標「' + view + '」的人' })));
-    root.append(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((t) => el('th', { textContent: t })))), tb)));
+    root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((t) => el('th', { textContent: t })))), tb))));
   }
   const draftText = (x) => '收件人：' + x.to + '\n主旨：' + x.subject + '\n\n' + x.body;
   function draftBtn(c) {
@@ -344,7 +361,7 @@
   const num = (id, w, step) => el('input', { id, type: 'number', min: 0, step: step || 'any', style: `width:${w}px`, oninput: render });
   const txt = (id, ph, w) => el('input', { id, placeholder: ph, style: `width:${w}px`, oninput: render });
   const page = $('#p4main');
-  page.append(el('h1', { textContent: '履歷覆核（判定結果＋人工決定）' }),
+  page.append(el('h1', { textContent: '履歷覆核' }),
     el('div', { className: 'bar' }, el('label', {}, '職缺 ', el('select', { id: 'jjob', onchange: render })),
       el('label', {}, '判定（系統） ', el('select', { id: 'jst', onchange: render }, new Option('全部', ''), new Option('符合', 'pass'), new Option('條件待確認', 'pending'), new Option('未達', 'fail'))),
       el('label', { title: '只看卡在這一條必要條件的人（條件待確認），方便一次電話確認' }, '待確認條件 ', el('select', { id: 'jpc', onchange: render, style: 'max-width:170px' }, new Option('全部', ''))),

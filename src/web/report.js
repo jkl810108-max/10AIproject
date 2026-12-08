@@ -5,8 +5,8 @@
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
   const pct = (x) => (x === null || x === undefined ? '—' : Math.round(x * 100) + '%');
   // widths：各欄寬度（%），固定欄寬讓標題列不會隨內容改變
-  const table = (heads, widths, rows) => el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { textContent: h })))),
-    el('tbody', {}, ...(rows.length ? rows : [[el('td', { colSpan: heads.length, textContent: '沒有資料' })]]).map((r) => el('tr', {}, ...r.map((c) => (c instanceof Node ? c : el('td', { textContent: String(c) }))))))));
+  const table = (heads, widths, rows) => window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { textContent: h })))),
+    el('tbody', {}, ...(rows.length ? rows : [[el('td', { colSpan: heads.length, textContent: '沒有資料' })]]).map((r) => el('tr', {}, ...r.map((c) => (c instanceof Node ? c : el('td', { textContent: String(c) })))))))));
 
   const page = $('#p5');
   const body = el('div', { id: 'p5body' });
@@ -15,7 +15,7 @@
   const od = el('input', { id: 'rpo', type: 'number', min: 0, max: 60, value: 3, style: 'width:60px', onchange: load });
   const asOf = el('input', { id: 'rpa', type: 'date', style: 'width:150px', onchange: load });
   const dl = el('a', { id: 'rpdl', textContent: '下載給主管的 HTML（只有彙總數字，沒有姓名）', download: '招募週報.html', target: '_blank' });
-  page.append(el('h1', { textContent: '每週招募週報' }),
+  page.append(el('h1', { textContent: '週報' }),
     el('div', { className: 'bar' }, el('label', {}, '統計截止日 ', asOf), el('label', {}, '管道品質指標 ', metric), el('label', {}, '樣本少於 ', sample, ' 封不參與「最好」'), el('label', {}, '逾期天數 ', od), dl), body);
 
   // 指標、樣本數、逾期天數預設讀「人資規則選項」存的設定（第一次載入不帶參數，再把回傳值填進輸入框）；這裡改只是暫時查看，不存檔
@@ -67,7 +67,7 @@
     }
 
     body.append(el('h2', { textContent: `四、時效：截至 ${r.asOf} 收到超過 ${r.overdueDays} ${L.dayUnit}尚未處理（${r.overdue.length} 筆：本週收件 ${o.overdueWeek}、上週以前的積件 ${o.overdueBacklog}；含姓名，只給您看）` }),
-      table(['姓名', '職缺', '判定', '投遞時間', '收件週', '已過天數'], [18, 12, 12, 26, 16, 16], r.overdue.map((x) => [x.name, jn(x.jobCode), x.status === 'pass' ? '符合' : x.status === 'pending' ? '條件待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.week === 'week' ? '本週' : '上週以前（積件）', x.days])));
+      table(['姓名', '職缺', '判定', '投遞時間', '收件週', '已過天數'], [12, 27, 13, 20, 17, 11], r.overdue.map((x) => [x.name, jn(x.jobCode), x.status === 'pass' ? '符合' : x.status === 'pending' ? '條件待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.week === 'week' ? '本週' : '上週以前（積件）', x.days])));
 
     body.append(el('h2', { textContent: '五、非履歷信件（不計入統計，但要讓您知道）' }), table(['類型', '說明', '寄件者', '日期'], [14, 54, 20, 12], r.notices.map((n) => [n.type === 'job_expiry_reminder' ? '職缺到期提醒' : n.type === 'candidate_inquiry' ? '應徵者詢問' : '無法判斷', n.summary, n.sender, n.date])));
   }
