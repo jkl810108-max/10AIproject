@@ -3,127 +3,397 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>履歷篩選系統｜安裝與使用說明</title>
+<title>履歷篩選系統｜安裝與使用教學</title>
 <style>
-  body{font-family:"Microsoft JhengHei","PingFang TC",sans-serif;margin:0;color:#222;background:#f4f7fb;line-height:1.7}
-  main{max-width:880px;margin:0 auto;padding:24px 20px 60px}
-  h1{font-size:24px;margin:0 0 4px;color:#2f5d8a}
-  h2{font-size:19px;margin:32px 0 8px;padding-bottom:4px;border-bottom:2px solid #2f5d8a;color:#2f5d8a}
-  h3{font-size:16px;margin:18px 0 6px}
+  body{font-family:"Microsoft JhengHei","PingFang TC",sans-serif;margin:0;color:#222;background:#f4f7fb;line-height:1.75;font-size:16px}
+  main{max-width:900px;margin:0 auto;padding:24px 20px 80px}
+  h1{font-size:26px;margin:0 0 4px;color:#2f5d8a}
+  h2{font-size:21px;margin:40px 0 10px;padding-bottom:4px;border-bottom:2px solid #2f5d8a;color:#2f5d8a}
+  h3{font-size:18px;margin:26px 0 6px;color:#1e3a5f}
+  h4{font-size:16px;margin:16px 0 4px}
   .card{background:#fff;border:1px solid #d6e0ee;border-radius:8px;padding:14px 18px;margin:12px 0}
   .status{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
   .dot{width:12px;height:12px;border-radius:50%;background:#999;display:inline-block}
   .on .dot{background:#1b7a2b}.off .dot{background:#b00020}
   .btn{display:inline-block;background:#2f5d8a;color:#fff;text-decoration:none;padding:8px 18px;border-radius:6px;font-weight:bold}
   .btn[aria-disabled=true]{background:#9aa9b9;pointer-events:none}
-  ol.steps{counter-reset:s;list-style:none;padding:0}
+  ol.steps{counter-reset:s;list-style:none;padding:0;margin:8px 0}
   ol.steps>li{counter-increment:s;position:relative;padding-left:44px;margin:14px 0}
   ol.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:#2f5d8a;color:#fff;text-align:center;line-height:30px;font-weight:bold}
   code,kbd{background:#eef3f9;border:1px solid #d6e0ee;border-radius:4px;padding:0 5px;font-family:Consolas,monospace;font-size:.92em}
+  /* 畫面上的按鈕、選單：照畫面的樣子標出來 */
+  .b{display:inline-block;background:#fff;border:1px solid #94a3b8;border-radius:5px;padding:0 8px;font-size:.92em;font-weight:bold;color:#1e293b;white-space:nowrap;box-shadow:0 1px 0 #cbd5e1}
+  .b.blue{background:#2f5d8a;border-color:#2f5d8a;color:#fff}
+  .b.green{background:#3f8f3f;border-color:#3f8f3f;color:#fff}
+  .menu{display:inline-block;background:#1e293b;color:#fff;border-radius:5px;padding:0 8px;font-size:.92em;white-space:nowrap}
   table{border-collapse:collapse;width:100%;background:#fff}
   th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}
   th{background:#2f5d8a;color:#fff;white-space:nowrap}
-  td:first-child{white-space:nowrap}
   .warn{background:#fff7e0;border-left:4px solid #a15c00;padding:8px 12px;margin:10px 0}
+  .tip{background:#eaf6ec;border-left:4px solid #1b7a2b;padding:8px 12px;margin:10px 0}
   .note{color:#555;font-size:14px}
   details{background:#fff;border:1px solid #d6e0ee;border-radius:6px;padding:8px 14px;margin:8px 0}
   summary{cursor:pointer;font-weight:bold}
+  nav.toc{background:#fff;border:1px solid #d6e0ee;border-radius:8px;padding:10px 18px}
+  nav.toc ol{margin:4px 0;padding-left:22px}
+  nav.toc a{color:#2f5d8a}
+  /* Node.js 下載頁示意圖 */
+  .mock{border:2px solid #cbd5e1;border-radius:10px;background:#f8fafc;padding:14px 16px;margin:10px 0;font-family:"Segoe UI","Microsoft JhengHei",sans-serif}
+  .mock .bar{font-size:13px;color:#64748b;margin-bottom:8px}
+  .mock .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+  .mock .dd{border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:2px 10px;font-size:14px}
+  .mock .g{background:#3f8f3f;color:#fff;border-radius:6px;padding:6px 14px;font-weight:bold;font-size:14px}
+  .mock .g.dim{opacity:.45}
+  .mock .pick{outline:4px solid #e11d48;outline-offset:3px;position:relative}
+  .mock .arrow{color:#e11d48;font-weight:bold;font-size:15px}
+  .mock .code{background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px;font-family:Consolas,monospace;font-size:12px;color:#94a3b8}
+  .win{border:1px solid #94a3b8;border-radius:6px;background:#fff;margin:8px 0;max-width:520px}
+  .win .t{background:#e2e8f0;padding:3px 10px;font-size:13px;color:#334155}
+  .win .c{padding:10px 12px;font-size:14px;font-family:"Segoe UI","Microsoft JhengHei",sans-serif}
+  .win .c .act{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+  .win .wb{border:1px solid #94a3b8;border-radius:3px;padding:1px 14px;background:#f1f5f9;font-size:13px}
+  .win .wb.pick{outline:3px solid #e11d48;outline-offset:2px}
 </style>
 </head>
 <body>
 <main>
-<h1>履歷篩選系統（本機）</h1>
-<p class="note">匯入 .eml 履歷信 → 自動解析、去重、判定 → 在本機網頁檢視與人工覆核。全部在這台電腦上執行，不會連到任何外部 AI 或雲端服務。</p>
+<h1>履歷篩選系統（本機）｜安裝與使用教學</h1>
+<p class="note">把履歷信（.eml 檔）匯入 → 系統自動整理、判定是否符合職缺條件 → 您在網頁上看、標決定、產生週報。全部在這台電腦上執行，不會連到任何外部 AI 或雲端服務，也不會替您寄信。</p>
 
 <div class="card status" id="st">
   <span class="dot"></span><span id="stText">正在檢查系統是否已啟動…</span>
   <a class="btn" id="openBtn" href="http://127.0.0.1:3000/" target="_blank" aria-disabled="true">開啟系統</a>
 </div>
 
-<h2>一、第一次使用（只要做一次）</h2>
+<nav class="toc"><b>目錄</b>
+<ol>
+  <li><a href="#install">第一次使用：安裝 Node.js、啟動系統（只要做一次）</a></li>
+  <li><a href="#daily">每天怎麼開、怎麼關、怎麼重開</a></li>
+  <li><a href="#screen">認識畫面</a></li>
+  <li><a href="#pages">每個分頁怎麼用（逐頁教學）</a></li>
+  <li><a href="#flow">建議的一週工作流程</a></li>
+  <li><a href="#privacy">資料與隱私</a></li>
+  <li><a href="#faq">常見問題</a></li>
+  <li><a href="#tech">給技術人員</a></li>
+</ol></nav>
+
+<!-- ============================================================ 一、安裝 -->
+<h2 id="install">一、第一次使用（只要做一次）</h2>
+<p>這套系統需要電腦先裝好一個叫 <b>Node.js</b> 的免費程式（<b>26 版或更新</b>）。已經裝過的可以直接跳到<a href="#unzip">步驟 B</a>。</p>
+
+<h3>步驟 A：下載並安裝 Node.js</h3>
 <ol class="steps">
-  <li><b>安裝 Node.js 26 以上版本</b><br>
-    到 <a href="https://nodejs.org/" target="_blank">https://nodejs.org/</a> 下載 Windows 安裝檔（26 版或更新），一路按「下一步」安裝即可。<br>
-    <span class="note">已經裝過的話可以跳過；版本太舊時，啟動檔會提醒您更新。</span></li>
-  <li><b>把整個專案資料夾放在電腦上</b><br>
-    如果下載的是 .zip，請先「解壓縮全部」，不要直接在壓縮檔裡面執行。</li>
-  <li><b>雙擊資料夾裡的 <code>啟動系統.bat</code></b><br>
-    第一次會自動安裝必要套件（需要網路，約 1 分鐘），完成後瀏覽器會自動打開系統。<br>
-    <span class="note">若 Windows 跳出「Windows 已保護您的電腦」，請按「其他資訊」→「仍要執行」。</span></li>
+  <li><b>打開 Node.js 下載頁</b><br>
+    點這個連結：<a href="https://nodejs.org/zh-tw/download" target="_blank">https://nodejs.org/zh-tw/download</a><br>
+    <span class="note">如果您是從首頁 <a href="https://nodejs.org/zh-tw" target="_blank">https://nodejs.org/zh-tw</a> 進去，請按畫面中間綠色的 <span class="b green">Get Node.js®</span> 按鈕，會到同一個下載頁。</span></li>
+  <li><b>確認上方寫的是「Windows」和「LTS」</b><br>
+    頁面最上方有一行「取得適用於 <span class="b">Windows</span> 的 Node.js® <span class="b">v26.14.0 LTS</span> …」。
+    版本數字<b>開頭是 26 或更大</b>、旁邊有藍色「LTS」就對了（LTS＝長期支援的穩定版）。<br>
+    <span class="note">下面那一大塊黑白的指令（winget、fnm…）<b>不用理它</b>，那是給工程師用的。</span></li>
+  <li><b>往下捲，按綠色的 <span class="b green">Windows 安裝程式 (.msi)</span></b><br>
+    在「或者取得適用於 <span class="b">Windows</span> <span class="b">x64</span> 平台的 Node.js® 組建。」這一行的下面。<b>不要</b>按旁邊的「獨立可執行檔 (.zip)」。
+    <div class="mock">
+      <div class="bar">示意圖：nodejs.org/zh-tw/download（實際畫面可能略有不同）</div>
+      <div style="font-size:22px;font-weight:bold">下載 Node.js®</div>
+      <div class="row">取得適用於 <span class="dd">Windows ▾</span> 的 Node.js® <span class="dd">v26.14.0 <b style="color:#fff;background:#0b6bcb;border-radius:8px;padding:0 5px;font-size:11px">LTS</b> ▾</span> 透過 <span class="dd">fnm ▾</span> 包含 <span class="dd">npm ▾</span></div>
+      <div class="code"># 下載並安裝 fnm： winget install Schniz.fnm …（這一塊不用理它）</div>
+      <div class="row" style="margin-top:12px">或者取得適用於 <span class="dd">Windows ▾</span> <span class="dd">x64 ▾</span> 平台的 Node.js® 組建。</div>
+      <div class="row" style="margin-top:10px"><span class="g pick">⤓ Windows 安裝程式 (.msi)</span> <span class="arrow">◀ 按這個</span> <span class="g dim">⤓ 獨立可執行檔 (.zip)</span> <span class="note">（不要按）</span></div>
+    </div>
+    <span class="note">「x64」是一般電腦；如果您的電腦是 ARM 處理器（少數筆電，例如部分 Surface），選單會自動顯示「arm64」，照它預設的就好。</span></li>
+  <li><b>打開下載好的檔案</b><br>
+    瀏覽器右上角會出現下載清單，點檔名（例如 <code>node-v26.14.0-x64.msi</code>）；或到「下載」資料夾雙擊它。</li>
+  <li><b>安裝精靈：照下表一頁一頁按</b>（安裝畫面是英文，照著按就好）
+    <table>
+      <thead><tr><th>畫面標題</th><th>要做的事</th></tr></thead>
+      <tbody>
+        <tr><td>Welcome to the Node.js Setup Wizard</td><td>按 <span class="b">Next</span></td></tr>
+        <tr><td>End-User License Agreement</td><td>勾選 <b>☑ I accept the terms in the License Agreement</b>，再按 <span class="b">Next</span></td></tr>
+        <tr><td>Destination Folder</td><td>不用改，按 <span class="b">Next</span></td></tr>
+        <tr><td>Custom Setup</td><td>不用改，按 <span class="b">Next</span></td></tr>
+        <tr><td>Tools for Native Modules</td><td><b>不要勾</b>，直接按 <span class="b">Next</span></td></tr>
+        <tr><td>Ready to install Node.js</td><td>按 <span class="b">Install</span></td></tr>
+        <tr><td>（Windows 跳出）要允許此 App 變更您的裝置嗎？</td><td>按 <span class="b">是</span></td></tr>
+        <tr><td>Completed the Node.js Setup Wizard</td><td>按 <span class="b">Finish</span>，安裝完成</td></tr>
+      </tbody>
+    </table></li>
+  <li><b>（可略過）確認有裝好</b><br>
+    按鍵盤的 <kbd>⊞ Windows</kbd> 鍵，輸入 <code>cmd</code>，按 Enter 打開「命令提示字元」黑色視窗，輸入 <code>node -v</code> 再按 Enter。
+    出現 <code>v26.14.0</code> 這類「v26」以上的字就成功了，可以把這個視窗關掉。</li>
+</ol>
+<div class="warn">如果電腦以前裝過比較舊的 Node.js（例如 22 版），也是照上面的步驟裝新版，會直接蓋過去。公司電腦若不允許安裝程式，請請 IT 人員協助。</div>
+
+<h3 id="unzip">步驟 B：把系統資料夾放到電腦上</h3>
+<ol class="steps">
+  <li>如果拿到的是 <code>.zip</code> 壓縮檔：在檔案上<b>按右鍵</b> → <span class="b">解壓縮全部…</span> → <span class="b">解壓縮</span>。<br>
+    <span class="note">一定要解壓縮，不要直接在壓縮檔裡面雙擊執行。</span></li>
+  <li>打開解壓縮後的資料夾，裡面會看到 <code>啟動系統.bat</code>、<code>使用說明.html</code>（就是這份）等檔案。</li>
 </ol>
 
-<h2>二、每次使用</h2>
+<h3>步驟 C：第一次啟動</h3>
 <ol class="steps">
-  <li>雙擊 <code>啟動系統.bat</code>，會出現一個黑色視窗，瀏覽器自動開啟 <code>http://127.0.0.1:3000</code>。</li>
-  <li>使用期間<b>不要關掉黑色視窗</b>；關掉它系統就會結束。</li>
-  <li>系統已經在執行時，也可以直接按本頁上方的「開啟系統」。</li>
+  <li>雙擊 <code>啟動系統.bat</code>（檔案圖示是一個齒輪視窗；有些電腦只顯示「啟動系統」）。</li>
+  <li>如果 Windows 跳出藍色視窗「<b>Windows 已保護您的電腦</b>」：按左邊的文字 <span class="b">其他資訊</span>，再按出現的 <span class="b">仍要執行</span>。
+    <div class="win"><div class="t">Windows 已保護您的電腦</div><div class="c">Microsoft Defender SmartScreen 已防止某個無法辨識的應用程式啟動…<br><u style="color:#0b6bcb">其他資訊</u> ◀ 先按這裡
+      <div class="act"><span class="wb pick">仍要執行</span><span class="wb">不要執行</span></div></div></div></li>
+  <li>會出現一個<b>黑色視窗</b>。第一次會自動安裝必要的套件（<b>需要網路，約 1 分鐘</b>），請耐心等。</li>
+  <li>完成後瀏覽器會<b>自動打開系統網頁</b>（網址 <code>http://127.0.0.1:3000</code>）。看到左邊深色的選單就成功了。</li>
+  <li>第一次打開時系統是空的，請到「郵件匣」匯入履歷信（見<a href="#p-mail">四之 2</a>）。</li>
 </ol>
+<div class="tip">如果黑色視窗寫「這台電腦還沒有安裝 Node.js」或「需要更新」，代表步驟 A 還沒完成：它會自動幫您打開下載頁。裝好之後，<b>先把這個黑色視窗關掉</b>，再重新雙擊 <code>啟動系統.bat</code>。</div>
 
-<h2>三、匯入履歷信</h2>
+<!-- ============================================================ 二、每天 -->
+<h2 id="daily">二、每天怎麼開、怎麼關、怎麼重開</h2>
+<h3>打開系統</h3>
+<ol class="steps">
+  <li>雙擊 <code>啟動系統.bat</code> → 出現黑色視窗 → 瀏覽器自動打開系統。</li>
+  <li>使用期間<b>黑色視窗不要關</b>（可以按視窗右上角的「—」縮小到工作列）。</li>
+  <li>不小心把瀏覽器分頁關掉了？系統還在跑，按本頁上方的 <span class="b blue">開啟系統</span>，或在網址列輸入 <code>http://127.0.0.1:3000</code> 即可。</li>
+</ol>
+<h3>關閉系統</h3>
+<p>把<b>黑色視窗</b>右上角的 <b>✕</b> 關掉就好（或在黑色視窗裡按 <kbd>Ctrl</kbd>＋<kbd>C</kbd>）。您做的覆核、理由、設定都已經存在電腦裡，不會不見。</p>
+<h3 id="restart">重開系統（重新啟動 <code>啟動系統.bat</code>）</h3>
+<p>什麼時候要重開：系統沒有反應、網頁打不開、拿到新版的系統檔案、或有人請您「重開一次」。</p>
+<ol class="steps">
+  <li>先把<b>所有</b>標題是「履歷篩選系統（本機）」的黑色視窗關掉（看一下工作列，有時候藏在後面）。</li>
+  <li>等 2～3 秒，再雙擊一次 <code>啟動系統.bat</code>。</li>
+  <li>瀏覽器若原本就開著系統網頁，右下角會出現「系統已更新」，按 <span class="b blue">重新整理</span> 即可；沒有出現就自己按瀏覽器的重新整理（<kbd>F5</kbd>）。</li>
+</ol>
+<div class="warn">如果黑色視窗寫「<b>連接埠 3000 已被使用</b>」：表示舊的系統還在跑。直接按本頁上方「開啟系統」就能用；如果還是打不開，把所有黑色視窗關掉再試；仍不行就重新開機後再雙擊 <code>啟動系統.bat</code>。</div>
+
+<!-- ============================================================ 三、畫面 -->
+<h2 id="screen">三、認識畫面</h2>
 <div class="card">
-  在「<b>郵件匣</b>」分頁最上方的「匯入資料」區：
-  <ul>
-    <li>匯入來源選「整個資料夾」或「單封或多封信件（.eml）」，再按「匯入資料」。</li>
-    <li>信件會複製一份到專案的 <code>data/inbox</code>，原本的檔案不會被移動或修改。</li>
-    <li>可以分很多次匯入，系統會累加；內容相同的信只算一次。</li>
-    <li>從 Outlook 等信箱把信件另存成 <code>.eml</code> 檔即可匯入。</li>
-  </ul>
-</div>
-
-<h2>四、各分頁做什麼（左側選單：最上方「儀表板」，其餘分「信件／履歷／維護」三組）</h2>
-<table>
-  <thead><tr><th>分頁</th><th>用途</th></tr></thead>
-  <tbody>
-    <tr><td>儀表板</td><td>數字卡、各職缺招募漏斗、待辦、管道成效比較（可切換全部／本週），只有彙總數字。</td></tr>
-    <tr><td>郵件匣</td><td>最上方「匯入資料」匯入 .eml 信件；接著是「無法判斷郵件」（職缺到期提醒、應徵者詢問、系統認不出是履歷的信）：按「看原信」看內容（敏感欄位已遮蔽），判斷是履歷的按「轉成履歷」，不要的「移到垃圾桶」；最下方是「重複與修正」：確認系統建議的疑似重複是否合併，也可人工修正解析錯的欄位，包括應徵職缺、學歷、每段經歷的公司／職稱／起訖（要寫原因，可還原）；系統誤認成履歷的信（例如廣告）可在同一處按「退回無法判斷郵件」，之後在無法判斷郵件按「改回履歷」即可恢復。</td></tr>
-    <tr><td>已人工轉成履歷的信</td><td>在郵件匣按「轉成履歷」的信；可按「改回」（需填理由）。</td></tr>
-    <tr><td>垃圾桶</td><td>移到垃圾桶的信；可還原或永久刪除。</td></tr>
-    <tr><td>履歷資料表</td><td>所有已匯入的履歷，同一人投多個職缺合併成一列。可依管道、正職年資、證照、語言、期望薪資、工作經歷（找出沒有逐段經歷、需人工確認年資的人）、提醒篩選；提醒欄紅色 <b>⚠</b>＝有需要處理的事，灰色 <b>ⓘ</b>＝只是說明。頁面下方是「進階搜尋」：自訂多個關鍵字條件，列出每個人命中的詞與原文。</td></tr>
-    <tr><td>履歷覆核</td><td>依各職缺的必要條件判定符合／待確認／未達（加分只用來排序，附逐條理由與原文引用），<b>同一列直接標決定</b>（進面試／備取／不適合，理由必填）、備註、已回覆；標「不適合」可看婉拒信<b>草稿</b>（系統不寄信），上方的「面試」「備取」「不適合」按鈕可只看該決定的一張表（跟搜尋連動）：<b>面試表就是給主管的面試名單</b>（不含電話、Email，可直接給主管看；另有唯讀網址 <code>http://127.0.0.1:3000/manager-list</code>）；不適合表可逐封看婉拒信草稿或一次複製全部。「判定（系統）」的<b>條件待確認</b>是履歷缺少某條必要條件的證據（例如出差、駕照，表上會寫「需確認：…」），和人資還沒標決定的<b>尚未覆核</b>不同；可用「待確認條件」篩出卡在同一條的人一次電話確認，「排序」選「建議先處理」會把尚未覆核的符合者排最前面，「覆核（人資）」可分開看本週收件的逾期與上週以前的積件。也有跨職缺推薦、人才庫回撈、並排比較（勾 2–4 人）。</td></tr>
-    <tr><td>週報</td><td>「統計截止日」前 7 天的統計、上週以前仍未處理的積件、給主管的信件草稿；可下載給主管、只有彙總數字（沒有姓名）的週報。</td></tr>
-    <tr><td>評分條件設定</td><td>系統評分用的所有設定：各職缺的資料與必要／加分條件、同義詞表、跨職缺推薦門檻、人才庫、旗標；也可以新增職缺。先「試算」看人數與名次怎麼變，填原因後儲存，履歷覆核、週報、進階搜尋等立即更新；舊版自動備份，可還原。</td></tr>
-    <tr><td>人資規則選項</td><td>人資還沒定案的做法（逾期算日曆天或工作天、週報一週怎麼算、各職缺名額、管道怎麼比、客服顧問出差要不要一律電話確認、只寫年份的經歷怎麼算、理由是否必填、駕照與自傳存不存、沒錄取的人資料留多久、打開系統時要不要跳出提醒等）都在這裡切換；每項標「（原本）」的就是系統目前的做法。最下方「範本」可以改婉拒信與給主管的信，之後產生的草稿都照範本。先「試算」看人數、逾期、給主管的信會怎麼變，填原因後儲存；舊版自動備份，可還原。</td></tr>
-    <tr><td>系統</td><td>顯示資料庫、信件副本、備份、規則修改紀錄存在電腦的哪個資料夾；「刪除全部資料」在這一頁。</td></tr>
-  </tbody>
-</table>
-<p class="note">判定規則、旗標、週報的設定都在 <code>config/</code> 資料夾，目前都是「暫定」值。</p>
-<div class="card">
-  <b>畫面操作小提示</b>
-  <ul>
-    <li>表格裡的詳細資料（逐條理由、職缺規則、婉拒信草稿、原信、同名不同人、作品集等）點一下會跳出視窗，再點一下、點別處或按 Esc 關閉；表格不會被撐開。</li>
-    <li>「履歷資料表」一次顯示約 8 筆，其餘在表格內往下捲。</li>
-    <li>畫面上的職缺一律寫職缺名稱（例如「Java 後端工程師」）。</li>
-    <li>系統更新並重新啟動後，已開著的網頁右下角會出現「系統已更新」，按「重新整理」即可，不用另開分頁。</li>
-  </ul>
-</div>
-
-<h2>五、資料與隱私</h2>
-<div class="warn">
-  <b><code>data/</code> 資料夾裡是候選人的個資</b>（資料庫、信件副本、備份）。請不要把它上傳、寄出或分享給別人；要把專案給別人時，請先刪掉 <code>data/</code> 資料夾。
-</div>
 <ul>
-  <li>網頁只開在本機（<code>127.0.0.1</code>），同一個網路的其他電腦連不進來。</li>
-  <li>系統<b>不會寄任何信</b>，婉拒信與週報信都只是草稿，需要您自己寄出。</li>
-  <li>性別、年齡、生日、婚姻、身高體重、國籍等欄位不會被儲存或顯示。</li>
-  <li>您做的覆核決定、理由、合併與修正，重新匯入時不會被覆蓋。</li>
-  <li>「刪除全部資料」需輸入 <code>del</code> 確認，刪除前會先把資料庫備份到 <code>data</code> 資料夾。</li>
+  <li><b>左側深色選單</b>：最上方是 <span class="menu">儀表板</span>，下面分三組——
+    <b>信件</b>（<span class="menu">郵件匣</span> <span class="menu">已人工轉成履歷的信</span> <span class="menu">垃圾桶</span>）、
+    <b>履歷</b>（<span class="menu">履歷資料表</span> <span class="menu">履歷覆核</span> <span class="menu">週報</span>）、
+    <b>維護</b>（<span class="menu">評分條件設定</span> <span class="menu">人資規則選項</span> <span class="menu">系統</span>）。
+    視窗比較窄時，選單會改排在畫面最上面一排。</li>
+  <li><b>選單旁的數字</b>：「履歷覆核」旁＝還沒覆核的人數；「郵件匣」旁＝無法判斷的郵件封數。</li>
+  <li><b>提醒圖示</b>：紅色 <b style="color:#b00020">⚠</b>＝需要您處理；灰色 <b style="color:#8a94a3">ⓘ</b>＝只是說明。點一下看內容。</li>
+  <li><b>彈出視窗</b>：表格裡像「看逐條理由」「看原信」「婉拒信草稿」這類，點一下會跳出小視窗；再點一下、點旁邊空白處或按 <kbd>Esc</kbd> 就關掉。</li>
+  <li><b>系統判定的三種結果</b>：<b style="color:#1b7a2b">符合</b>＝必要條件都有寫到而且符合；<b style="color:#a15c00">條件待確認</b>＝履歷沒寫到某條件（要打電話問）；<b style="color:#b00020">未達</b>＝履歷寫了但不符合。<b>系統只判定、不刷人</b>，最後由您決定。</li>
+  <li><b>「條件待確認」和「尚未覆核」不同</b>：前者是系統判定的結果；後者是「您還沒標決定」。</li>
+</ul>
+</div>
+
+<!-- ============================================================ 四、逐頁 -->
+<h2 id="pages">四、每個分頁怎麼用</h2>
+
+<h3 id="p-dash">1. 儀表板 —— 一眼看全部狀況</h3>
+<div class="card">
+<p><b>用途：</b>看總人數、各職缺招募漏斗、待辦事項、各管道成效。只有數字，沒有姓名。</p>
+<ol class="steps">
+  <li>點左側 <span class="menu">儀表板</span>。</li>
+  <li>上方切換 <span class="b">全部</span>（全部資料）或 <span class="b">本週</span>（週報那一週）。</li>
+  <li>看「<b>待辦</b>」卡片：逾期、尚未覆核、疑似重複、無法判斷郵件……<b>點那一列就會跳到要處理的頁面</b>，而且已經幫您篩好。</li>
+  <li>想看完整週報，按 <span class="b">前往週報 →</span>。</li>
+</ol>
+</div>
+
+<h3 id="p-mail">2. 郵件匣 —— 匯入履歷信、處理看不懂的信、合併與修正</h3>
+<div class="card">
+<p>這一頁由上到下有三塊：<b>匯入資料</b> → <b>無法判斷郵件</b> → <b>重複與修正</b>。</p>
+
+<h4>（1）匯入履歷信（每收到一批新信就做一次）</h4>
+<ol class="steps">
+  <li>先把信存成 <code>.eml</code> 檔放進一個資料夾：
+    <ul>
+      <li>Outlook（傳統版）：選好信件，直接<b>拖曳</b>到桌面上的資料夾。</li>
+      <li>新版 Outlook／網頁版：打開信 → 右上「⋯」→ <b>另存新檔</b>／<b>下載</b>。</li>
+      <li>Gmail：打開信 → 右上「⋮」→ <b>下載郵件</b>。</li>
+    </ul></li>
+  <li>點左側 <span class="menu">郵件匣</span>，最上方「匯入來源」選 <span class="b">整個資料夾</span>（或「單封或多封信件（.eml，可多選）」）。</li>
+  <li>按 <span class="b">選擇檔案</span>（依瀏覽器可能寫「選擇資料夾」），選剛才的資料夾或信件。瀏覽器若問「要上傳 N 個檔案到這個網站嗎？」請按 <span class="b">上傳</span>（只是傳給您自己電腦上的系統，不會傳到網路）。</li>
+  <li>按 <span class="b blue">匯入資料</span>，等畫面出現匯入結果。</li>
+</ol>
+<p class="note">信件會另外複製一份到系統資料夾，原本的檔案不會被移動或修改。可以分很多次匯入，系統會累加；同一封信重複匯入只算一次。您的覆核紀錄不會因為重新匯入而消失。</p>
+
+<h4>（2）無法判斷郵件</h4>
+<p>系統認不出是履歷的信會放在這裡（例如職缺到期提醒、應徵者問「有沒有收到履歷」、格式特殊的信），不會被丟掉。每一列可以：</p>
+<ul>
+  <li><span class="b">看原信</span>：跳出視窗看信件文字（性別、生日等敏感資料已遮蔽）。</li>
+  <li><span class="b">轉成履歷</span>：其實是履歷時按這個 → 下方展開表單，確認系統預填的姓名、電話或 Email（至少一個）、職缺、管道，填<b>理由</b> → 按 <span class="b blue">確認轉成履歷</span>。</li>
+  <li><span class="b">移到垃圾桶</span>：廣告等不要的信。</li>
+  <li>標示「從履歷退回」的信，按鈕會是 <span class="b">改回履歷</span>（要填理由）。</li>
 </ul>
 
-<h2>六、常見問題</h2>
-<details><summary>雙擊後顯示「這台電腦還沒有安裝 Node.js」</summary>
-  <p>請依第一章安裝 Node.js 26 以上版本。安裝完成後，<b>先關掉原本的黑色視窗</b>再重新雙擊 <code>啟動系統.bat</code>。</p></details>
+<h4>（3）重複與修正</h4>
+<p><b>疑似重複</b>：姓名加學歷或經歷相同、但電話 Email 不同的兩份履歷，會列出來請您確認：</p>
+<ul>
+  <li>是同一人 → <span class="b">確認是同一人，合併</span>；不是 → <span class="b">不是同一人</span>。</li>
+  <li>按錯了？在「您已做的判定（可取消）」裡取消即可。</li>
+  <li class="note">電話或 Email 相同的同職缺履歷，系統已自動合併，不會出現在這裡。</li>
+</ul>
+<p><b>修正履歷欄位</b>（系統讀錯、或履歷資料寫錯時）：</p>
+<ol class="steps">
+  <li>在「修正履歷欄位」搜尋框輸入姓名、電話或 Email，按 <span class="b">搜尋</span>。</li>
+  <li>點要改的那一份，畫面會列出每個欄位與「系統原值」。可以改姓名、電話、技能……、<b>應徵職缺</b>、<b>學歷</b>（每行一筆）、<b>每段工作經歷</b>（公司、職稱、起訖年月、工作性質）。</li>
+  <li>改好後一定要填<b>原因</b>，按 <span class="b">儲存</span>。想恢復時按該欄的 <span class="b">還原</span>。</li>
+  <li>這封其實不是履歷？在「這封不是履歷？」填理由，按 <span class="b">退回無法判斷郵件</span>。</li>
+</ol>
+<p class="note">改了應徵職缺：新職缺會變成「尚未覆核」，原職缺的覆核紀錄保留在履歷覆核當作「僅供查閱」。</p>
+</div>
+
+<h3 id="p-manual">3. 已人工轉成履歷的信</h3>
+<div class="card">
+<p><b>用途：</b>列出您在郵件匣按過「轉成履歷」的信。發現轉錯了，按 <span class="b">改回</span>（要填理由），信會回到「無法判斷郵件」。</p>
+</div>
+
+<h3 id="p-trash">4. 垃圾桶</h3>
+<div class="card">
+<p><b>用途：</b>移到垃圾桶的信。按 <span class="b">還原</span> 放回郵件匣；按 <span class="b">永久刪除</span> 會連系統裡的信件副本一起刪掉，<b>無法復原</b>。</p>
+</div>
+
+<h3 id="p-resumes">5. 履歷資料表（含進階搜尋）—— 看所有履歷</h3>
+<div class="card">
+<p><b>用途：</b>所有已匯入的履歷，同一個人投好幾個職缺會合成一列。一次顯示約 8 筆，其餘在表格裡往下捲。</p>
+<ol class="steps">
+  <li>點左側 <span class="menu">履歷資料表</span>。</li>
+  <li>用上方的選單篩選：<b>職缺、管道、正職年資至少幾年、證照、語言、期望薪資、工作經歷、提醒</b>。例如「提醒」選「有紅色 ⚠（需要處理）」可以只看要處理的人。</li>
+  <li>搜尋框輸入關鍵字（例如 <code>Java</code>、姓名）可以直接找人。</li>
+  <li>表格裡的 <b style="color:#b00020">⚠</b>／<b style="color:#8a94a3">ⓘ</b>、「同名不同人」「作品集」點一下會跳出說明。</li>
+</ol>
+<h4>進階搜尋（在同一頁的下方）</h4>
+<p>想找「會 Java 而且會 Docker」這類多條件的人時用。系統不打分數、不淘汰，只列出每個人命中哪些詞、在履歷哪裡。</p>
+<ol class="steps">
+  <li>在搜尋框<b>每行寫一個條件</b>；同一條件有好幾種寫法時用「<code>|</code>」或「或」連起來，例如 <code>React | Vue</code>。</li>
+  <li>想直接用某職缺的條件：選「職缺」後按 <span class="b">帶入職缺判定條件</span>。</li>
+  <li>選「全部條件都要命中」或「命中任一條件」，可勾選要搜尋的欄位（技能、工作經歷、證照……）。</li>
+  <li>按 <span class="b blue">搜尋</span>（或按 <kbd>Ctrl</kbd>＋<kbd>Enter</kbd>）。要清空按 <span class="b">重設條件</span>。</li>
+</ol>
+</div>
+
+<h3 id="p-review">6. 履歷覆核 —— 看判定結果、標決定（最常用）</h3>
+<div class="card">
+<p><b>用途：</b>每個職缺一張表，列出系統判定（符合／條件待確認／未達）與理由，您在<b>同一列直接標決定</b>。</p>
+<h4>標決定</h4>
+<ol class="steps">
+  <li>點左側 <span class="menu">履歷覆核</span>。可以先在「職缺」選單只看一個職缺。</li>
+  <li>看每一列：「必要條件／理由」寫系統怎麼判的；想看每一條的原文依據，點 <b>看逐條理由</b>；想看這個職缺的規則，點表格標題旁的 <b>▸ 看這個職缺的規則</b>。</li>
+  <li>在最右邊「覆核」欄：決定選 <b>進面試／備取／不適合</b>，填<b>理由</b>（必填），需要的話寫備註。</li>
+  <li>已經回覆應徵者了，勾 <b>☑ 已回覆</b>。</li>
+  <li>按該列的 <span class="b blue">儲存</span>。</li>
+</ol>
+<h4>常用的篩選</h4>
+<ul>
+  <li>「<b>覆核（人資）</b>」：選「尚未覆核」只看還沒標的；選「逾期：本週收件」「逾期積件：上週以前收件」看超過天數還沒處理的。</li>
+  <li>「<b>待確認條件</b>」：例如選「可配合全臺出差」，一次找出卡在同一條件的人，集中打電話。</li>
+  <li>「<b>排序</b>」選「建議先處理」：尚未覆核的符合者會排最前面。</li>
+  <li>按 <span class="b">重設條件</span> 清除所有篩選。</li>
+</ul>
+<h4>面試名單、備取、不適合、婉拒信</h4>
+<ul>
+  <li>上方 <span class="b">面試</span> <span class="b">備取</span> <span class="b">不適合</span> 三個按鈕：點一下只看該決定的一張表，再點一下回到全部。</li>
+  <li><b>面試表就是給主管的面試名單</b>（不含電話、Email），可以直接給主管看。</li>
+  <li>不適合表每一列有 <span class="b">婉拒信草稿</span>；表上方可「複製全部草稿（尚未回覆）」。<b>系統不會寄信</b>，請複製後用自己的信箱寄出，寄完回來勾「已回覆」。</li>
+</ul>
+<h4>並排比較</h4>
+<ol class="steps">
+  <li>勾選姓名旁的方框，選 2～4 位。</li>
+  <li>按 <span class="b">生成比較圖</span>，下方出現比較表；再按一次收起。按 <span class="b">清除勾選</span> 重選。</li>
+</ol>
+<h4>跨職缺推薦與人才庫（頁面最下方）</h4>
+<p>「建議推薦」＝這個人沒投、但完全符合另一個職缺；「可能適合」＝沒有不符合、但有條件待確認。「人才庫回撈」＝以前標過備取或不適合、現在符合其他職缺的人。都只是提醒，要不要聯絡由您決定。</p>
+</div>
+
+<h3 id="p-report">7. 週報 —— 每週給主管的報告</h3>
+<div class="card">
+<ol class="steps">
+  <li>點左側 <span class="menu">週報</span>。預設統計「統計截止日」之前 7 天。</li>
+  <li>要看別週，改上方的「<b>統計截止日</b>」日期。</li>
+  <li>最上方是「給主管的信（草稿）」：確認內容後按 <span class="b">複製信件草稿</span>，貼到您的信箱寄出（系統不會寄）。</li>
+  <li>按 <b>下載給主管的 HTML（只有彙總數字，沒有姓名）</b>，把檔案當附件寄給主管。</li>
+  <li>下面依序是：收信量與人數、各管道、各職缺、可約名單（含姓名，<b>只給您看</b>）、逾期清單、非履歷信件。</li>
+</ol>
+<p class="note">「管道品質指標」「樣本少於幾封」「逾期天數」可以在這頁暫時調整看看；要長期改，請到「人資規則選項」。</p>
+</div>
+
+<h3 id="p-rules">8. 評分條件設定 —— 改職缺與判定條件</h3>
+<div class="card">
+<p><b>用途：</b>改各職缺的必要條件、加分條件、薪資、地點、同義詞，或新增職缺。<b>改完一定要先試算再儲存。</b></p>
+<ol class="steps">
+  <li>點左側 <span class="menu">評分條件設定</span>，上方「職缺」選單選要改的職缺。</li>
+  <li>修改條件：每條可以改種類（年資、關鍵字、證照駕照、可排班時數、一律電話確認）、關鍵字（<b>每行一個條件，同義的寫法用「|」連起來</b>）；用 <span class="b">↑</span> <span class="b">↓</span> 調順序，<span class="b">改成加分</span>／<span class="b">改成必要</span> 切換，<span class="b">刪除</span> 移除。</li>
+  <li>新增：<span class="b">＋ 新增必要條件</span>、<span class="b">＋ 新增加分條件</span>、<span class="b">＋ 新增一組同義詞</span>、<span class="b">＋ 新增職缺</span>。</li>
+  <li>不再招募的職缺：選 <b>已關閉（招滿或下架）</b>（職缺不能刪除）。</li>
+  <li>想先看某條件能找到誰：按 <span class="b">到進階搜尋試搜</span>。</li>
+  <li>按 <span class="b">試算（不儲存）</span>：看各職缺人數、名次會怎麼變（這一步不會改任何東西）。</li>
+  <li>確定要改：填「<b>修改原因</b>」，按 <span class="b blue">儲存並重新判定</span>。不改了按 <span class="b">放棄所有修改</span>。</li>
+  <li>改錯了：在最下方「修改紀錄」選一版還原（也要填原因）。</li>
+</ol>
+</div>
+
+<h3 id="p-policy">9. 人資規則選項 —— 切換人資還沒定案的做法</h3>
+<div class="card">
+<p><b>用途：</b>逾期怎麼算、週報一週怎麼算、年資怎麼算、駕照和自傳存不存、資料留多久、打開系統要不要跳提醒……都在這裡切換。每個選單標「<b>（原本）</b>」的就是系統目前的做法。最下方「<b>範本</b>」可以改婉拒信和給主管的信。</p>
+<ol class="steps">
+  <li>點左側 <span class="menu">人資規則選項</span>，找到要改的項目，換選單裡的選項（改過的會標「已改」）。</li>
+  <li>按 <span class="b">試算（不儲存）</span>：看人數、逾期、給主管的信前後怎麼變，還有哪些人受影響。</li>
+  <li>確定要改：填「修改原因」，按 <span class="b blue">儲存並套用</span>。不改了按 <span class="b">放棄修改</span>。</li>
+  <li>範本改壞了：按 <span class="b">改回原本的範本</span>。</li>
+  <li>想改回原本的做法：在最下方「修改紀錄」按 <span class="b">還原成第 N 版</span>。</li>
+</ol>
+<p class="note">有些項目（年資、駕照與自傳、投遞時間）儲存後系統會用已匯入的信重新整理一次，需要幾秒鐘；您的覆核紀錄不受影響。「已在評分條件設定可以切換的」項目，請按 <span class="b">到評分條件設定</span> 去改。</p>
+</div>
+
+<h3 id="p-system">10. 系統 —— 資料放哪裡、基準日、備份、刪除</h3>
+<div class="card">
+<ul>
+  <li><b>資料位置</b>：資料庫、信件副本、備份、修改紀錄放在電腦的哪個資料夾。</li>
+  <li><b>基準日（系統的「今天」）</b>：年資的「在職至今」、逾期天數、可到職日都用這天計算。實際使用時按 <span class="b">填入今天日期</span> → <span class="b">套用基準日</span>。</li>
+  <li><b>從備份還原</b>：選一份備份按 <span class="b">還原這份</span>，照指示輸入 <code>restore</code> 才會執行；還原前系統會先把目前資料再備份一份。</li>
+  <li><b>刪除全部資料</b>：會刪掉所有履歷、覆核與紀錄，要輸入 <code>del</code> 才會執行；刪除前自動備份。<b>請小心使用。</b></li>
+  <li>如果在「人資規則選項」設了資料保存期限，這裡會列出「超過保存期限的應徵者」提醒您處理（系統不會自己刪）。</li>
+</ul>
+</div>
+
+<!-- ============================================================ 五、流程 -->
+<h2 id="flow">五、建議的一週工作流程</h2>
+<ol class="steps">
+  <li><b>每天</b>：把新收到的履歷信存成 .eml → <span class="menu">郵件匣</span> 匯入 → 看「無法判斷郵件」有沒有要轉成履歷的。</li>
+  <li><b>每天</b>：<span class="menu">儀表板</span> 看「待辦」→ 點「逾期」或「尚未覆核」→ 在 <span class="menu">履歷覆核</span> 標決定、填理由、儲存。</li>
+  <li><b>打電話前</b>：<span class="menu">履歷覆核</span> 用「待確認條件」把卡在同一條的人篩出來，一次問完。</li>
+  <li><b>不適合的人</b>：複製婉拒信草稿 → 自己寄出 → 回來勾「已回覆」。</li>
+  <li><b>每週一次</b>：<span class="menu">週報</span> 複製信件草稿、下載給主管的 HTML，寄給主管；面試名單用「面試」表。</li>
+</ol>
+
+<!-- ============================================================ 六、隱私 -->
+<h2 id="privacy">六、資料與隱私</h2>
+<div class="warn">
+  <b><code>data</code> 資料夾裡是應徵者的個資</b>（資料庫、信件副本、備份）。請不要上傳、寄出或分享；要把系統給別人時，請先刪掉 <code>data</code> 資料夾。
+</div>
+<ul>
+  <li>網頁只開在這台電腦（<code>127.0.0.1</code>），同一個網路的其他電腦連不進來。</li>
+  <li>系統<b>不會寄任何信</b>，婉拒信與週報信都只是草稿。</li>
+  <li>性別、年齡、生日、婚姻、身高體重、國籍等欄位不會被儲存或顯示。</li>
+  <li>您做的覆核決定、理由、合併與修正，重新匯入時不會被覆蓋。</li>
+</ul>
+
+<!-- ============================================================ 七、FAQ -->
+<h2 id="faq">七、常見問題</h2>
+<details><summary>雙擊後顯示「這台電腦還沒有安裝 Node.js」或「需要更新」</summary>
+  <p>照<a href="#install">第一章步驟 A</a> 安裝 Node.js（26 版以上）。裝好後<b>先關掉原本的黑色視窗</b>，再重新雙擊 <code>啟動系統.bat</code>。</p></details>
+<details><summary>雙擊 啟動系統.bat 後黑色視窗一閃就不見</summary>
+  <p>請確認已經把 .zip <b>解壓縮</b>（見步驟 B），並且是在解壓縮後的資料夾裡雙擊。仍然一樣的話，重新開機後再試一次。</p></details>
 <details><summary>套件安裝失敗</summary>
   <p>第一次啟動需要網路。請確認網路正常後再雙擊一次。公司網路若有限制，請洽 IT 人員協助執行 <code>npm ci</code>。</p></details>
 <details><summary>顯示「連接埠 3000 已被使用」</summary>
-  <p>通常是系統已經在另一個黑色視窗執行中，直接按本頁上方的「開啟系統」即可。若找不到那個視窗，可以重新開機後再啟動。</p></details>
+  <p>系統已經在另一個黑色視窗執行中，直接按本頁上方的「開啟系統」即可。要重開請看<a href="#restart">第二章「重開系統」</a>。</p></details>
 <details><summary>瀏覽器沒有自動打開，或顯示「無法連線」</summary>
-  <p>確認黑色視窗還開著，且有出現「操作中心已啟動」字樣，然後在瀏覽器網址列輸入 <code>http://127.0.0.1:3000</code>。</p></details>
+  <p>確認黑色視窗還開著，然後在瀏覽器網址列輸入 <code>http://127.0.0.1:3000</code>。黑色視窗已經關了的話，重新雙擊 <code>啟動系統.bat</code>。</p></details>
+<details><summary>網頁右下角出現「系統已更新」</summary>
+  <p>系統剛被重開或更新過，按「重新整理」即可，不用另開分頁。</p></details>
 <details><summary>黑色視窗裡有亂碼</summary>
-  <p>這是 Windows 主控台的字型或編碼問題，不影響系統運作，網頁畫面會正常顯示中文。</p></details>
-<details><summary>剛下載的專案裡沒有任何履歷</summary>
-  <p>正常。範例信與資料庫都放在 <code>data/</code>，基於隱私不會隨專案一起提供，請自己匯入 .eml 信件。</p></details>
+  <p>是 Windows 黑色視窗的字型問題，不影響系統，網頁畫面會正常顯示中文。</p></details>
+<details><summary>剛拿到的系統裡沒有任何履歷</summary>
+  <p>正常。為了保護個資，履歷資料不會跟著系統一起給，請到「郵件匣」自己匯入 .eml 信件。</p></details>
+<details><summary>標決定時按「儲存」沒反應或出現紅字</summary>
+  <p>大多是<b>理由沒填</b>。填好理由再按儲存。</p></details>
 
-<h2>七、給技術人員</h2>
+<!-- ============================================================ 八、技術 -->
+<h2 id="tech">八、給技術人員</h2>
 <table>
   <thead><tr><th>用途</th><th>指令（在專案資料夾執行）</th></tr></thead>
   <tbody>
@@ -134,7 +404,7 @@
     <tr><td>測試</td><td><code>node --test test/</code>（<code>data/inbox</code> 沒有 100 封以上的範例信時，部分測試會自動略過）</td></tr>
   </tbody>
 </table>
-<p class="note">需要 Node.js 26 以上（使用原生 TypeScript 與內建 <code>node:sqlite</code>），沒有建置步驟。</p>
+<p class="note">需要 Node.js 26 以上（使用原生 TypeScript 與內建 <code>node:sqlite</code>），沒有建置步驟。判定規則與各項設定在 <code>config/</code> 資料夾（建議從網頁修改，會留紀錄、可還原）。</p>
 </main>
 
 <script>
@@ -145,7 +415,7 @@
       await fetch('http://127.0.0.1:3000/', { mode: 'no-cors', cache: 'no-store' });
       st.className = 'card status on'; txt.textContent = '系統正在執行中。'; btn.setAttribute('aria-disabled', 'false');
     } catch {
-      st.className = 'card status off'; txt.textContent = '系統尚未啟動：請雙擊專案資料夾裡的「啟動系統.bat」。'; btn.setAttribute('aria-disabled', 'true');
+      st.className = 'card status off'; txt.textContent = '系統尚未啟動：請雙擊資料夾裡的「啟動系統.bat」（見下方第一、二章）。'; btn.setAttribute('aria-disabled', 'true');
     }
   }
   check(); setInterval(check, 4000);
