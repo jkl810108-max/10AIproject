@@ -10,6 +10,7 @@ import { parseA, parseB } from './parsers/jobbank.ts';
 import { parseC, parseD } from './parsers/platforms.ts';
 import { parseAttachmentText, parseReferralDocx, parseSelfPitch } from './parsers/freetext.ts';
 import { blankSubmission, scanInjection } from './parsers/common.ts';
+import { POLICY } from './policy.ts';
 
 export interface Notice {
   type: EmailKind;
@@ -193,7 +194,10 @@ export function ingestFile(path: string): IngestResult {
   } else if (!parserTime || sub.channel === 'D人才網' || sub.channel === '內推' || sub.channel === '自薦') {
     sub.receivedAt = base.mailDate ?? '';
     sub.receivedAtSource = '信件標頭 Date';
-  } else if (sub.channel === 'B人力銀行' && base.mailDate && dayOf(base.mailDate) === dayOf(parserTime)) {
+  } else if (sub.channel === 'A人力銀行' && POLICY.time.aSource === 'notice' && base.mailDate) { // 人資規則選項（第 6 題）
+    sub.receivedAt = base.mailDate;
+    sub.receivedAtSource = `信件標頭 Date（依人資規則選項用通知信時間；應徵快照 ${parserTime}）`;
+  } else if (sub.channel === 'B人力銀行' && POLICY.time.bFill && base.mailDate && dayOf(base.mailDate) === dayOf(parserTime)) {
     sub.receivedAt = base.mailDate;
     sub.receivedAtSource = 'B 信件標頭 Date（與應徵日期相符，補上時分）';
   } else if (base.mailDate && Math.abs(Date.parse(base.mailDate) - Date.parse(parserTime)) > 5 * 60_000 && sub.channel === 'A人力銀行') {

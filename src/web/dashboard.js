@@ -89,7 +89,8 @@
       row('逾期積件：上週以前收件、仍未處理', t.overdueBacklog, () => goReview('odb'), true),
       row('尚未覆核（人資還沒標決定）', t.undecided, () => goReview('todo')),
       row('待確認的疑似重複', t.dupPending, 'p6'),
-      row('無法判斷郵件（郵件匣）', t.unknownMails, 'p3'));
+      row('無法判斷郵件（郵件匣）', t.unknownMails, 'p3'),
+      t.retention ? row('超過保存期限（' + t.retention.months + ' 個月）的應徵者', t.retention.count, 'p9') : '');
   }
 
   function channels(d) {

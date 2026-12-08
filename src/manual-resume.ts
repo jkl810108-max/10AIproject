@@ -25,6 +25,13 @@ CREATE TABLE IF NOT EXISTS mail_as_resume (
 CREATE TABLE IF NOT EXISTS mail_as_resume_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT, sha256 TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('convert','undo')),
   detail TEXT NOT NULL, reason TEXT NOT NULL, logged_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS resume_as_mail (
+  sha256 TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, decided_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS resume_as_mail_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, sha256 TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('return','undo')),
+  detail TEXT NOT NULL, reason TEXT NOT NULL, logged_at TEXT NOT NULL
 );`;
 
 export const CHANNELS: Channel[] = ['A人力銀行', 'B人力銀行', 'C打工平台', 'D人才網', '內推', '自薦'];
@@ -206,6 +213,7 @@ export function saveManualResume(db: DatabaseSync, i: Partial<ManualResume>, now
   if (!mail) return { ok: false, error: '找不到這封信' };
   if (mail.kind === 'resume') return { ok: false, error: '這封信已經是履歷' };
   if (mail.kind === 'job_expiry_reminder') return { ok: false, error: '職缺到期提醒不是履歷，不能轉入' };
+  if (db.prepare('SELECT 1 FROM resume_as_mail WHERE sha256 = ?').get(sha)) return { ok: false, error: '這封信是從履歷退回的，請按「改回履歷」' };
   const v = {
     name: String(i.name ?? '').trim(), phone: String(i.phone ?? '').trim(), email: String(i.email ?? '').trim(),
     jobCode: String(i.jobCode ?? '').trim(), channel: String(i.channel ?? '').trim(), reason: String(i.reason ?? '').trim(),
@@ -256,4 +264,61 @@ export function listManualResumes(db: DatabaseSync): ConvertedRow[] {
     jobCode: r.job_code as string, jobTitle: JOBS.find((j) => j.code === r.job_code)?.title ?? '', channel: r.channel as string, reason: r.reason as string,
     decidedAt: r.decided_at as string, applied: r.kind === 'resume',
   }));
+}
+
+// ---------------------------------------------------------------- #44 履歷退回無法判斷郵件（2026-12-08 依使用者要求）
+// 系統自動認成履歷、但其實不是（例如廣告）的信：專員填理由退回，存在 resume_as_mail（sha256 為鍵，人工表，永不 drop），
+// 在「匯入時」（去重之前）套用，所以重新匯入不會變回履歷；可「改回履歷」（也要理由），兩者都記 resume_as_mail_log。
+// 只處理系統自動認出的履歷；人工轉入的履歷請用原本的「改回」。退回後該人的覆核紀錄留在人工表裡，改回履歷時會再對上。
+
+export function loadReturnedResumes(db: DatabaseSync): Map<string, string> {
+  return new Map((db.prepare('SELECT sha256, reason FROM resume_as_mail').all() as Row[]).map((r) => [r.sha256 as string, r.reason as string]));
+}
+
+/** 匯入流程用：專員退回的履歷改成「無法判斷」的信（列在郵件匣）。 */
+export function applyReturnedResumes(results: IngestResult[], map: Map<string, string>): IngestResult[] {
+  return results.map((r) => {
+    const reason = map.get(r.sha256);
+    if (reason === undefined || r.kind !== 'resume') return r;
+    return {
+      ...r, kind: 'unknown', submission: undefined,
+      notice: { type: 'unknown', senderName: r.submission?.name ?? '', senderEmail: r.fromAddr, summary: `招募專員從履歷退回：${r.subject}` },
+    };
+  });
+}
+
+export function returnResume(db: DatabaseSync, sha: string, reason: string, now: Date = new Date()): Result {
+  if (!/^[0-9a-f]{64}$/.test(sha)) return { ok: false, error: '信件代碼格式不對' };
+  const row = db.prepare('SELECT e.kind, s.name FROM emails e LEFT JOIN submissions s ON s.file = e.file WHERE e.sha256 = ? LIMIT 1').get(sha) as Row | undefined;
+  if (!row) return { ok: false, error: '找不到這封信' };
+  if (row.kind !== 'resume') return { ok: false, error: '這封信已經不是履歷' };
+  if (db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?').get(sha)) return { ok: false, error: '這封是人工轉入的履歷，請到「已人工轉成履歷的信」按「改回」' };
+  const why = String(reason ?? '').trim();
+  if (!why) return { ok: false, error: '請填理由（為什麼這封不是履歷）' };
+  if (why.length > 1000) return { ok: false, error: '理由太長' };
+  const at = now8(now);
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT OR REPLACE INTO resume_as_mail (sha256, name, reason, decided_at) VALUES (?, ?, ?, ?)').run(sha, (row.name as string) ?? '', why, at);
+    db.prepare('INSERT INTO resume_as_mail_log (sha256, action, detail, reason, logged_at) VALUES (?, ?, ?, ?, ?)').run(sha, 'return', JSON.stringify({ name: row.name ?? '' }), why, at);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return { ok: true };
+}
+
+export function undoReturnResume(db: DatabaseSync, sha: string, reason: string, now: Date = new Date()): Result {
+  const r = db.prepare('SELECT * FROM resume_as_mail WHERE sha256 = ?').get(sha) as Row | undefined;
+  if (!r) return { ok: false, error: '這封信沒有被退回' };
+  const why = String(reason ?? '').trim();
+  if (!why) return { ok: false, error: '請填理由（為什麼改回履歷）' };
+  if (why.length > 1000) return { ok: false, error: '理由太長' };
+  const at = now8(now);
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM resume_as_mail WHERE sha256 = ?').run(sha);
+    db.prepare('INSERT INTO resume_as_mail_log (sha256, action, detail, reason, logged_at) VALUES (?, ?, ?, ?, ?)').run(sha, 'undo', JSON.stringify({ name: r.name }), why, at);
+    db.prepare('DELETE FROM mail_trash WHERE sha256 = ?').run(sha); // 在垃圾桶裡改回的，一併移出
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return { ok: true };
 }

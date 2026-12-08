@@ -3,6 +3,8 @@
 // 「待辦」是目前狀態，不受期間切換影響。
 import type { DatabaseSync } from 'node:sqlite';
 import { listMails } from './mails.ts';
+import { POLICY } from './policy.ts';
+import { retentionDue } from './retention.ts';
 import { buildReport, type ChannelGroup } from './report.ts';
 import { loadRules } from './rules.ts';
 
@@ -17,7 +19,7 @@ export interface Dashboard {
   kpi: { people: number; resumes: number; pass: number; undecided: number; overdue: number; overdueWeek: number; overdueBacklog: number };
   jobs: DashJob[];
   /** 目前狀態（全部資料），不受期間切換影響。 */
-  todo: { overdue: number; overdueWeek: number; overdueBacklog: number; undecided: number; dupPending: number; unknownMails: number };
+  todo: { overdue: number; overdueWeek: number; overdueBacklog: number; undecided: number; dupPending: number; unknownMails: number; retention?: { months: number; count: number } };
   channelGroups: ChannelGroup[]; minSample: number; metricLabel: string; overdueDays: number;
 }
 
@@ -45,7 +47,11 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all'): Dash
       undecided: undecidedOf(jobs), overdue: rep.overdue.length, ...od,
     },
     jobs,
-    todo: { overdue: all.overdue.length, ...od, undecided: undecidedOf(all.jobs), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length },
+    todo: {
+      overdue: all.overdue.length, ...od, undecided: undecidedOf(all.jobs), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length,
+      // 人資規則選項（第 5 題 a）：有設保存期限才列
+      ...(POLICY.retention.months ? { retention: { months: POLICY.retention.months, count: retentionDue(db).length } } : {}),
+    },
     channelGroups: rep.channelGroups, minSample: rep.minSample, metricLabel: rep.metricLabel, overdueDays: rep.overdueDays,
   };
 }

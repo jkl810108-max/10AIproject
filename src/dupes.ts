@@ -8,7 +8,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { IngestResult } from './ingest.ts';
 import { dateToIsoTaipei, normEmail, normPhone } from './lib/text.ts';
 import { mergeTag } from './review.ts';
-import { jobName } from './lib/jobs.ts';
+import { JOBS, jobName } from './lib/jobs.ts';
+import { makeExperience } from './parsers/common.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -66,8 +67,25 @@ export const FIELDS: Array<[string, string, string]> = [
   ['desiredSalary', '期望待遇', 'desired_salary'], ['availableDate', '可到職日', 'available_date'], ['driverLicense', '駕照', 'driver_license'],
   ['skills', '技能', 'skills'], ['certs', '證照', 'certs'], ['languages', '語文能力', 'languages'],
 ];
+/** #43（2026-12-08 依使用者要求）另外可修正：應徵職缺（值＝職缺代碼）、學歷（每行一筆，第一行＝最高學歷）。 */
+export const EXTRA_FIELDS: Array<[string, string, string]> = [['jobCode', '應徵職缺', 'job_code'], ['education', '學歷', 'education']];
+const ALL_FIELDS = [...FIELDS, ...EXTRA_FIELDS];
+/** #43 每段經歷可修正的部分：exp:<第幾段>:<部分>。改了公司／職稱／起訖就用系統同一個函式（makeExperience）重算月數與工作性質。 */
+export const EXP_PARTS: Record<string, string> = { company: '公司', title: '職稱', start: '起始年月', end: '結束年月', type: '工作性質' };
+const EXP_FIELD = /^exp:(\d+):(company|title|start|end|type)$/;
+const ONGOING = /^(仍在職|至今|迄今|在職中|present|now)$/i;
 const SIMPLE = new Set(FIELDS.map(([k]) => k));
 const CONFLICT_NOTE = /但職稱／公司含|視為正職，請人工確認|未標示工作性質/;
+
+/** 年月寫法統一成 YYYY-MM（只寫年份就是 YYYY）；看不懂回 null。接受 2023-04、2023/4、2023.04、2023年4月、2023。 */
+export function normYm(v: string): string | null {
+  const m = /^(\d{4})(?:\s*[-/.年]\s*(\d{1,2})\s*月?)?$/.exec(v.trim());
+  if (!m) return null;
+  if (!m[2]) return m[1];
+  const mo = +m[2];
+  return mo >= 1 && mo <= 12 ? `${m[1]}-${String(mo).padStart(2, '0')}` : null;
+}
+const eduLines = (v: string): string[] => v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 
 /** 把人工修正套用到解析結果（匯入時、去重之前）。回傳套用的欄位數。 */
 export function applyCorrections(results: IngestResult[], corr: CorrectionMap): number {
@@ -76,15 +94,50 @@ export function applyCorrections(results: IngestResult[], corr: CorrectionMap): 
     const s = r.submission;
     const fix = corr.get(r.sha256);
     if (!s || !fix) continue;
+    const expFix = new Map<number, Map<string, string>>();
     for (const [field, value] of fix) {
       if (SIMPLE.has(field)) { (s as unknown as Record<string, string>)[field] = value; n++; continue; }
-      const m = /^exp:(\d+):type$/.exec(field);
-      const e = m ? s.experiences[+m[1]] : undefined;
-      if (!e || !(EMP_TYPES as readonly string[]).includes(value)) continue;
-      e.employmentType = value as typeof e.employmentType;
-      e.typeBasis = 'declared';
-      e.notes = [...e.notes.filter((x) => !CONFLICT_NOTE.test(x)), `人工修正工作性質為「${value}」`];
-      n++;
+      if (field === 'jobCode') {
+        if (!JOBS.some((j) => j.code === value)) continue; // 職缺已不存在：不套用，維持系統對應
+        s.jobCode = value;
+        s.warnings = s.warnings.filter((w) => !w.startsWith('無法對應職缺'));
+        n++; continue;
+      }
+      if (field === 'education') { s.education = eduLines(value); n++; continue; }
+      const m = EXP_FIELD.exec(field);
+      if (!m) continue;
+      const p = expFix.get(+m[1]) ?? new Map<string, string>();
+      p.set(m[2], value);
+      expFix.set(+m[1], p);
+    }
+    for (const [idx, p] of expFix) {
+      let e = s.experiences[idx];
+      if (!e) continue;
+      const changed = ['company', 'title', 'start', 'end'].filter((k) => p.has(k));
+      if (changed.length) {
+        const endV = p.get('end');
+        const ongoing = endV !== undefined ? ONGOING.test(endV) : e.ongoing;
+        const x = makeExperience({
+          company: p.get('company') ?? e.company, title: p.get('title') ?? e.title,
+          start: p.has('start') ? normYm(p.get('start') as string) : e.start,
+          end: ongoing ? null : endV !== undefined ? normYm(endV) : e.end, ongoing,
+          declaredType: e.declaredType, industry: e.industry, duties: e.duties, evidence: e.evidence,
+        });
+        // 平台自標的期間保留作對照；起訖算得出月數時一律以起訖為準（年資規則：月數以起訖日計算）
+        x.monthsStated = e.monthsStated;
+        if (x.precision !== 'invalid' && x.monthsComputed === null) x.months = e.monthsStated;
+        x.notes.push(`人工修正${changed.map((k) => EXP_PARTS[k]).join('、')}`);
+        s.experiences[idx] = x;
+        e = x;
+        n += changed.length;
+      }
+      const t = p.get('type');
+      if (t && (EMP_TYPES as readonly string[]).includes(t)) {
+        e.employmentType = t as typeof e.employmentType;
+        e.typeBasis = 'declared';
+        e.notes = [...e.notes.filter((x) => !CONFLICT_NOTE.test(x)), `人工修正工作性質為「${t}」`];
+        n++;
+      }
     }
     s.warnings.push(`有 ${fix.size} 個欄位經招募人員人工修正`);
   }
@@ -276,9 +329,19 @@ export function carryReview(db: DatabaseSync, oldKeys: string[], newKey: string,
 }
 
 // ---------------------------------------------------------------- 人工修正
-export interface FixField { field: string; label: string; value: string; original: string | null }
-export interface FixExp { index: number; company: string; title: string; period: string; type: string; original: string | null }
-export interface FixTarget { sha: string; name: string; jobCode: string; channel: string; receivedAt: string; fields: FixField[]; experiences: FixExp[] }
+export interface FixField { field: string; label: string; value: string; original: string | null; kind?: 'job' | 'lines' }
+export interface FixExp {
+  index: number; company: string; title: string; start: string; end: string; period: string; type: string;
+  /** 工作性質的系統原判（沿用舊欄位名稱） */
+  original: string | null;
+  /** 各部分的系統原值（沒修正過是 null） */
+  originals: Record<string, string | null>;
+}
+export interface FixTarget { sha: string; name: string; jobCode: string; channel: string; receivedAt: string; fields: FixField[]; experiences: FixExp[]; manual: boolean }
+
+const fieldValue = (r: Row, f: string, col: string): string => (f === 'education' ? arr(r[col]).join('\n') : ((r[col] as string) ?? ''));
+const expValue = (x: Row, part: string): string =>
+  part === 'end' ? (x.ongoing ? '仍在職' : ((x.end as string) ?? '')) : part === 'type' ? (x.employment_type as string) : ((x[part] as string) ?? '');
 
 export function listFixTargets(db: DatabaseSync, q: string): FixTarget[] {
   const like = `%${q.trim()}%`;
@@ -286,57 +349,108 @@ export function listFixTargets(db: DatabaseSync, q: string): FixTarget[] {
     WHERE ? = '%%' OR s.name LIKE ? OR s.phone LIKE ? OR s.email LIKE ? ORDER BY s.name, s.received_at LIMIT 30`).all(like, like, like, like) as Row[];
   const corr = db.prepare('SELECT field, original FROM corrections WHERE sha = ?');
   const exps = db.prepare('SELECT company, title, start, ongoing, end, employment_type FROM experiences WHERE submission_id = ? ORDER BY id');
+  const manual = db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?');
   return rows.map((r): FixTarget => {
     const orig = new Map((corr.all(r.sha as string) as Row[]).map((c) => [c.field as string, c.original as string]));
+    const o = (f: string): string | null => (orig.has(f) ? (orig.get(f) as string) : null);
     return {
       sha: r.sha as string, name: r.name as string, jobCode: r.job_code as string, channel: r.channel as string, receivedAt: r.received_at as string,
-      fields: FIELDS.map(([f, label, col]) => ({ field: f, label, value: (r[col] as string) ?? '', original: orig.has(f) ? (orig.get(f) as string) : null })),
+      fields: ALL_FIELDS.map(([f, label, col]) => ({ field: f, label, value: fieldValue(r, f, col), original: o(f), ...(f === 'jobCode' ? { kind: 'job' as const } : f === 'education' ? { kind: 'lines' as const } : {}) })),
       experiences: (exps.all(r.id as number) as Row[]).map((x, i): FixExp => ({
-        index: i, company: x.company as string, title: x.title as string, period: `${x.start ?? '?'}～${x.ongoing ? '仍在職' : (x.end ?? '?')}`, type: x.employment_type as string,
-        original: orig.has(`exp:${i}:type`) ? (orig.get(`exp:${i}:type`) as string) : null,
+        index: i, company: x.company as string, title: x.title as string, start: expValue(x, 'start'), end: expValue(x, 'end'),
+        period: `${x.start ?? '?'}～${x.ongoing ? '仍在職' : (x.end ?? '?')}`, type: x.employment_type as string,
+        original: o(`exp:${i}:type`), originals: Object.fromEntries(Object.keys(EXP_PARTS).map((p) => [p, o(`exp:${i}:${p}`)])),
       })),
+      manual: !!manual.get(r.sha as string),
     };
   });
 }
 
 export interface FixInput { sha: string; field: string; value: string; reason?: string }
+export interface FixBatch { sha: string; changes: Array<{ field: string; value: string }>; reason?: string }
 
 /** 儲存一個欄位的人工修正；value 留空 = 還原系統值。 */
 export function saveCorrection(db: DatabaseSync, i: FixInput, now: Date = new Date()): Result {
   if (!i || typeof i.sha !== 'string' || !i.sha || typeof i.field !== 'string') return { ok: false, error: '缺少要修正的履歷或欄位' };
-  if (i.value !== undefined && i.value !== null && typeof i.value !== 'string') return { ok: false, error: '修正值格式不正確' };
-  const isExp = /^exp:\d+:type$/.test(i.field);
-  if (!SIMPLE.has(i.field) && !isExp) return { ok: false, error: '這個欄位不能修正' };
-  const sub = db.prepare('SELECT s.*, s.id sid FROM submissions s JOIN emails e ON e.file = s.file WHERE e.sha256 = ?').get(i.sha) as Row | undefined;
+  return saveCorrections(db, { sha: i.sha, changes: [{ field: i.field, value: i.value }], reason: i.reason }, now);
+}
+
+/** 一次儲存同一份履歷的多個欄位（例如同一段經歷的公司、職稱、起訖），共用一個原因、同一個交易。value 留空 = 還原系統值。 */
+export function saveCorrections(db: DatabaseSync, b: FixBatch, now: Date = new Date()): Result {
+  if (!b || typeof b.sha !== 'string' || !b.sha || !Array.isArray(b.changes) || !b.changes.length) return { ok: false, error: '缺少要修正的履歷或欄位' };
+  const sub = db.prepare('SELECT s.*, s.id sid FROM submissions s JOIN emails e ON e.file = s.file WHERE e.sha256 = ?').get(b.sha) as Row | undefined;
   if (!sub) return { ok: false, error: '找不到這份履歷' };
-  const value = (i.value ?? '').trim().slice(0, 500);
-  const reason = (i.reason ?? '').trim().slice(0, 500);
-  if (isExp && value && !(EMP_TYPES as readonly string[]).includes(value)) return { ok: false, error: `工作性質只能是：${EMP_TYPES.join('、')}` };
-  if (value && !reason) return { ok: false, error: '請寫修正原因（修正時原因必填）' };
-  let current: string;
-  if (isExp) {
-    const idx = +i.field.split(':')[1];
-    const x = (db.prepare('SELECT employment_type FROM experiences WHERE submission_id = ? ORDER BY id').all(sub.sid as number) as Row[])[idx];
-    if (!x) return { ok: false, error: '找不到這段經歷' };
-    current = x.employment_type as string;
-  } else current = (sub[FIELDS.find(([f]) => f === i.field)?.[2] as string] as string) ?? '';
-  const prev = db.prepare('SELECT * FROM corrections WHERE sha = ? AND field = ?').get(i.sha, i.field) as Row | undefined;
-  const original = prev ? (prev.original as string) : current;
+  const reason = (typeof b.reason === 'string' ? b.reason : '').trim().slice(0, 500);
+  const exps = db.prepare('SELECT company, title, start, ongoing, end, employment_type FROM experiences WHERE submission_id = ? ORDER BY id').all(sub.sid as number) as Row[];
+  const plan: Array<{ field: string; value: string; current: string }> = [];
+  for (const c of b.changes) {
+    if (!c || typeof c.field !== 'string') return { ok: false, error: '缺少要修正的欄位' };
+    if (c.value !== undefined && c.value !== null && typeof c.value !== 'string') return { ok: false, error: '修正值格式不正確' };
+    const field = c.field;
+    let value = (c.value ?? '').trim();
+    let current: string;
+    const em = EXP_FIELD.exec(field);
+    if (em) {
+      const x = exps[+em[1]];
+      if (!x) return { ok: false, error: '找不到這段經歷' };
+      const part = em[2];
+      current = expValue(x, part);
+      if (value && part === 'type' && !(EMP_TYPES as readonly string[]).includes(value)) return { ok: false, error: `工作性質只能是：${EMP_TYPES.join('、')}` };
+      if (value && part === 'start') {
+        const v = normYm(value);
+        if (!v) return { ok: false, error: '起始年月請寫成 2023-04（只知道年份可寫 2023）' };
+        value = v;
+      }
+      if (value && part === 'end') {
+        const v = ONGOING.test(value) ? '仍在職' : normYm(value);
+        if (!v) return { ok: false, error: '結束年月請寫成 2023-04，還在職請寫「仍在職」' };
+        value = v;
+      }
+      value = value.slice(0, 200);
+    } else if (field === 'jobCode') {
+      current = (sub.job_code as string) ?? '';
+      if (value && !JOBS.some((j) => j.code === value)) return { ok: false, error: '請選應徵職缺' };
+    } else if (field === 'education') {
+      current = arr(sub.education).join('\n');
+      value = eduLines(value).join('\n').slice(0, 500);
+    } else if (SIMPLE.has(field)) {
+      current = (sub[FIELDS.find(([f]) => f === field)?.[2] as string] as string) ?? '';
+      value = value.slice(0, 500);
+    } else return { ok: false, error: '這個欄位不能修正' };
+    const corrected = !!db.prepare('SELECT 1 FROM corrections WHERE sha = ? AND field = ?').get(b.sha, field);
+    if (!value && !corrected) continue; // 本來就是系統值，不必還原
+    if (value && value === current && !corrected) continue; // 跟系統值一樣，不算修正
+    plan.push({ field, value, current });
+  }
+  if (!plan.length) return { ok: false, error: '沒有要修改的內容（跟目前的值一樣）' };
+  if (plan.some((p) => p.value) && !reason) return { ok: false, error: '請寫修正原因（修正時原因必填）' };
   const at = dateToIsoTaipei(now);
   db.exec('BEGIN');
   try {
-    if (!value) db.prepare('DELETE FROM corrections WHERE sha = ? AND field = ?').run(i.sha, i.field);
-    else db.prepare(`INSERT INTO corrections (sha, field, value, original, reason, corrected_at) VALUES (?,?,?,?,?,?)
-      ON CONFLICT(sha, field) DO UPDATE SET value = excluded.value, reason = excluded.reason, corrected_at = excluded.corrected_at`).run(i.sha, i.field, value, original, reason, at);
-    db.prepare('INSERT INTO correction_log (sha, field, old_value, new_value, reason, logged_at) VALUES (?,?,?,?,?,?)').run(i.sha, i.field, current, value || original, value ? reason : '還原系統值', at);
+    for (const { field, value, current } of plan) {
+      const prev = db.prepare('SELECT * FROM corrections WHERE sha = ? AND field = ?').get(b.sha, field) as Row | undefined;
+      const original = prev ? (prev.original as string) : current;
+      if (!value) db.prepare('DELETE FROM corrections WHERE sha = ? AND field = ?').run(b.sha, field);
+      else db.prepare(`INSERT INTO corrections (sha, field, value, original, reason, corrected_at) VALUES (?,?,?,?,?,?)
+        ON CONFLICT(sha, field) DO UPDATE SET value = excluded.value, reason = excluded.reason, corrected_at = excluded.corrected_at`).run(b.sha, field, value, original, reason, at);
+      db.prepare('INSERT INTO correction_log (sha, field, old_value, new_value, reason, logged_at) VALUES (?,?,?,?,?,?)').run(b.sha, field, current, value || original, value ? reason : '還原系統值', at);
+    }
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   return { ok: true };
 }
 
+/** 修正紀錄的欄位名稱；應徵職缺的值顯示職缺名稱。 */
+function fieldLabel(field: string): string {
+  const m = EXP_FIELD.exec(field);
+  if (m) return `第 ${+m[1] + 1} 段經歷的${EXP_PARTS[m[2]]}`;
+  return ALL_FIELDS.find(([f]) => f === field)?.[1] ?? field;
+}
+const showValue = (field: string, v: string): string => (field === 'jobCode' && v ? jobName(v) : field === 'education' ? v.split('\n').join('；') : v);
+
 export function correctionLog(db: DatabaseSync): Array<{ name: string; field: string; oldValue: string; newValue: string; reason: string; at: string }> {
   return (db.prepare('SELECT * FROM correction_log ORDER BY id DESC LIMIT 100').all() as Row[]).map((r) => ({
-    name: nameOfSha(db, r.sha as string), field: (FIELDS.find(([f]) => f === r.field)?.[1] ?? (String(r.field).startsWith('exp:') ? `第 ${+String(r.field).split(':')[1] + 1} 段經歷的工作性質` : String(r.field))),
-    oldValue: r.old_value as string, newValue: r.new_value as string, reason: r.reason as string, at: (r.logged_at as string).slice(0, 16).replace('T', ' '),
+    name: nameOfSha(db, r.sha as string), field: fieldLabel(String(r.field)),
+    oldValue: showValue(String(r.field), r.old_value as string), newValue: showValue(String(r.field), r.new_value as string), reason: r.reason as string, at: (r.logged_at as string).slice(0, 16).replace('T', ' '),
   }));
 }

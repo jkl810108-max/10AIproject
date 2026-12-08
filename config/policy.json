@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "provisional": true,
+  "note": "【暫定】人資確認問題中尚未定案的做法；預設＝系統原本的做法。請在網頁「人資規則選項」分頁修改（會留修改紀錄、可還原）。婉拒信內文在 rejection-template.txt。",
+  "overdue": {
+    "unit": "calendar",
+    "stopOn": "decision_or_replied"
+  },
+  "recommend": {
+    "maxPerPerson": null,
+    "reportTiers": "recommend"
+  },
+  "report": {
+    "week": "rolling7",
+    "available": "pass",
+    "excludeClosed": false,
+    "quota": {},
+    "channelGroup": "type",
+    "mergeReferral": false,
+    "advice": true,
+    "forwardTime": "original",
+    "failNames": false
+  },
+  "judge": {
+    "unspecifiedType": "tentative",
+    "useSynonyms": true,
+    "manualMode": "phone",
+    "weekendHours": "count",
+    "representative": "complete"
+  },
+  "tenure": {
+    "yearOnly": "unknown",
+    "contractType": "asIs",
+    "gapMonths": 0,
+    "monthCount": "inclusive",
+    "overlap": "once",
+    "contradict": "tentative"
+  },
+  "flags": {
+    "commuteSelfIntro": true,
+    "annualMonths": 12,
+    "noResidence": true,
+    "dResidence": "desired",
+    "availableBase": "asOf",
+    "unclearAvailable": true,
+    "salesBase": "base",
+    "negotiable": false,
+    "unitMismatch": true
+  },
+  "review": {
+    "reasonRequired": "all",
+    "managerBackup": false,
+    "managerPortfolio": true
+  },
+  "privacy": {
+    "driverLicense": "keep",
+    "autobiography": "keep"
+  },
+  "retention": {
+    "months": 0,
+    "crossJob": true,
+    "talentPool": true,
+    "consent": "none"
+  },
+  "time": {
+    "aSource": "applied",
+    "bFill": true
+  },
+  "notify": {
+    "unknownMail": false,
+    "renewal": false
+  },
+  "templates": {
+    "rejectionSubject": "應徵結果通知｜{職缺}",
+    "managerMail": "收件人：（用人主管）\n主旨：招募週報 {期間}\n\n{重點摘要}\n\n詳細數據見附件「招募週報」。"
+  }
+}

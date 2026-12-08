@@ -1,11 +1,10 @@
 // 人工覆核：專員勾「進面試／備取／不適合」並寫理由；婉拒信只產草稿；主管名單只含進面試者且不含聯絡方式與敏感欄位。
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
 import { tenureText } from './lib/exp.ts';
 import { REPORT_CONFIG } from './settings.ts';
+import { POLICY, fillTemplate, overdueOf } from './policy.ts';
 import { rankWarnings } from './lib/warnings.ts';
 
 export const DECISIONS = ['進面試', '備取', '不適合'] as const;
@@ -15,13 +14,14 @@ type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
 const jobTitle = (code: string): string => JOBS.find((j) => j.code === code)?.title ?? code;
 
-const dayDiff = (a: string, b: string): number => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
 
 export interface CandidateRow {
   key: string; jobCode: string; jobTitle: string; name: string; phone: string; email: string; channels: string[]; submissions: number;
   firstReceivedAt: string; overdue: boolean; daysElapsed: number; warnings: string[]; warnAction: number; securityFlags: string[];
   /** 逾期且是上週以前收件的積件（收件日早於統計期間＝基準日前 7 天；與週報的「逾期積件」同一算法）。 */
   overdueBacklog: boolean;
+  /** 逾期天數的單位（人資規則選項：日曆天＝「天」、工作天＝「個工作天」）。 */
+  dayUnit: string;
   decision: Decision | null; reason: string; note: string; repliedAt: string | null;
   /** 改派職缺前、在原職缺的覆核紀錄（只供查閱，不沿用到新職缺）。 */
   previousReviews: PreviousReview[];
@@ -169,12 +169,13 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
     return o.ident === identOf(r.candidate_key as string).toLowerCase() && (identOwners.get(o.ident)?.size ?? 0) === 1;
   }).map((o) => o.p);
   return rows.map((r) => {
-    const days = dayDiff(REPORT_CONFIG.asOf, (r.first_received_at as string).slice(0, 10));
+    // 逾期：與週報同一套算法（人資規則選項：日曆天／工作天、標了決定是否停止提醒；預設＝日曆天、標決定或勾已回覆就停）
+    const od = overdueOf(REPORT_CONFIG.asOf, (r.first_received_at as string).slice(0, 10), { decision: r.decision, replied_at: r.replied_at });
     return {
       key: r.candidate_key as string, jobCode: r.job_code as string, jobTitle: jobTitle(r.job_code as string), name: r.name as string,
       phone: r.phone as string, email: r.email as string, channels: arr(r.channels), submissions: r.submission_count as number,
-      firstReceivedAt: r.first_received_at as string, daysElapsed: days, overdue: days > REPORT_CONFIG.overdue.days && !r.replied_at && !r.decision, // 已勾已回覆、或已標決定，就不算逾期
-      overdueBacklog: days > 7 && days > REPORT_CONFIG.overdue.days && !r.replied_at && !r.decision,
+      firstReceivedAt: r.first_received_at as string, daysElapsed: od.days, dayUnit: POLICY.overdue.unit === 'workday' ? '個工作天' : '天', overdue: od.overdue,
+      overdueBacklog: od.backlog,
       ...rankWarnings(arr(r.warnings)), securityFlags: arr(r.security_flags),
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,
       previousReviews: previousOf(r),
@@ -194,7 +195,9 @@ export function saveReview(db: DatabaseSync, input: ReviewInput, now: Date = new
   if (decision !== null && !(DECISIONS as readonly string[]).includes(decision)) return { ok: false, error: `決定只能是：${DECISIONS.join('、')}` };
   const reason = (input.reason ?? (cur.reason as string) ?? '').trim();
   const note = (input.note ?? (cur.note as string) ?? '').trim();
-  if (decision !== null && !reason) return { ok: false, error: '請寫一句理由（勾選決定時理由必填）' };
+  // 人資規則選項（第 6 題 a）：預設三種決定都要寫理由
+  const need = POLICY.review.reasonRequired === 'all' ? decision !== null : POLICY.review.reasonRequired === 'unsuitable' ? decision === '不適合' : false;
+  if (need && !reason) return { ok: false, error: POLICY.review.reasonRequired === 'unsuitable' ? '請寫一句理由（標「不適合」時理由必填）' : '請寫一句理由（勾選決定時理由必填）' };
   const stamp = dateToIsoTaipei(now);
   const replied = input.replied === undefined ? ((cur.replied_at as string) ?? null) : input.replied ? ((cur.replied_at as string) ?? stamp) : null;
   // 同時記下這位候選人目前的信件指紋，之後候選人鍵改變（補電話、改派、共用電話）時靠它對回正確的人
@@ -210,21 +213,23 @@ export function saveReview(db: DatabaseSync, input: ReviewInput, now: Date = new
   return { ok: true };
 }
 
-const TEMPLATE_PATH = fileURLToPath(new URL('../config/rejection-template.txt', import.meta.url));
+/** 婉拒信內文範本（config/rejection-template.txt，在「人資規則選項」編輯）。 */
+const currentTemplate = (): string => POLICY.templates.rejectionBody ?? '';
 
 /** 婉拒信草稿：只有專員已標「不適合」（代表已看過）才產生；不含判斷理由；系統絕不寄送。 */
-export function rejectionDraft(db: DatabaseSync, key: string, template: string = readFileSync(TEMPLATE_PATH, 'utf8')): { ok: true; subject: string; to: string; body: string } | { ok: false; error: string } {
+export function rejectionDraft(db: DatabaseSync, key: string, template: string = currentTemplate()): { ok: true; subject: string; to: string; body: string } | { ok: false; error: string } {
   const c = db.prepare('SELECT c.name, c.job_code, c.email, m.decision, m.reason FROM candidates c LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key WHERE c.candidate_key = ?').get(key) as Row | undefined;
   if (!c) return { ok: false, error: '找不到這位候選人' };
   if (c.decision !== '不適合') return { ok: false, error: '只有專員已標示「不適合」的候選人才能產生婉拒信草稿（需先由您看過）' };
-  const body = template.replace(/\{姓名\}/g, c.name as string).replace(/\{職缺\}/g, jobTitle(c.job_code as string));
-  return { ok: true, subject: `應徵結果通知｜${jobTitle(c.job_code as string)}`, to: c.email as string, body: `【草稿｜請您確認後自行寄出，系統不會自動寄送】\n\n${body}` };
+  const vars = { 姓名: c.name as string, 職缺: jobTitle(c.job_code as string) };
+  const body = fillTemplate(template, vars);
+  return { ok: true, subject: fillTemplate(POLICY.templates.rejectionSubject, vars), to: c.email as string, body: `【草稿｜請您確認後自行寄出，系統不會自動寄送】\n\n${body}` };
 }
 
 export interface RejectionDraftRow { key: string; name: string; jobCode: string; job: string; to: string; subject: string; body: string; repliedAt: string | null; decidedAt: string }
 
 /** 婉拒信草稿清單：所有已標「不適合」的人各一封草稿，供專員複製後自行寄出。系統不寄信、不含內部判斷理由。 */
-export function rejectionDrafts(db: DatabaseSync, template: string = readFileSync(TEMPLATE_PATH, 'utf8')): RejectionDraftRow[] {
+export function rejectionDrafts(db: DatabaseSync, template: string = currentTemplate()): RejectionDraftRow[] {
   const rows = db.prepare(`SELECT c.candidate_key k, c.job_code, m.replied_at, m.updated_at FROM manual_review m JOIN candidates c ON c.candidate_key = m.candidate_key
     WHERE m.decision = '不適合' ORDER BY c.job_code, c.first_received_at`).all() as Row[];
   return rows.flatMap((r) => {
@@ -235,20 +240,20 @@ export function rejectionDrafts(db: DatabaseSync, template: string = readFileSyn
   });
 }
 
-export interface ManagerRow { name: string; jobCode: string; job: string; education: string; fulltime: string; reason: string; links: string[] }
+export interface ManagerRow { name: string; jobCode: string; job: string; decision: string; education: string; fulltime: string; reason: string; links: string[] }
 
-/** 給用人主管的名單：只含「進面試」；不含電話、Email、性別、年齡等。 */
+/** 給用人主管的名單：預設只含「進面試」（人資規則選項可加「備取」、可不列作品集）；不含電話、Email、性別、年齡等。 */
 export function managerList(db: DatabaseSync): ManagerRow[] {
-  const rows = db.prepare(`SELECT c.candidate_key k, c.name, c.job_code, c.fulltime_months, c.fulltime_unknown_count, c.fulltime_tentative_count, c.primary_submission_id pid, m.reason
+  const rows = db.prepare(`SELECT c.candidate_key k, c.name, c.job_code, c.fulltime_months, c.fulltime_unknown_count, c.fulltime_tentative_count, c.primary_submission_id pid, m.reason, m.decision
     FROM manual_review m JOIN candidates c ON c.candidate_key = m.candidate_key
-    WHERE m.decision = '進面試' ORDER BY c.job_code, c.first_received_at`).all() as Row[];
+    WHERE m.decision IN (${POLICY.review.managerBackup ? "'進面試','備取'" : "'進面試'"}) ORDER BY c.job_code, m.decision DESC, c.first_received_at`).all() as Row[];
   const sub = db.prepare('SELECT education, portfolio_urls FROM submissions WHERE id = ?');
   return rows.map((r) => {
     const s = sub.get(r.pid as number) as Row;
     return {
-      name: r.name as string, jobCode: r.job_code as string, job: jobTitle(r.job_code as string), education: arr(s.education)[0] ?? '（履歷未提供）',
+      name: r.name as string, jobCode: r.job_code as string, job: jobTitle(r.job_code as string), decision: r.decision as string, education: arr(s.education)[0] ?? '（履歷未提供）',
       fulltime: tenureText({ months: r.fulltime_months as number, unknownCount: r.fulltime_unknown_count as number, tentativeCount: (r.fulltime_tentative_count as number) ?? 0 }),
-      reason: r.reason as string, links: arr(s.portfolio_urls),
+      reason: r.reason as string, links: POLICY.review.managerPortfolio ? arr(s.portfolio_urls) : [],
     };
   });
 }

@@ -32,16 +32,19 @@ function splitList(s){const a=String(s).split(/[、，,；;\n]+/).map(x=>x.trim(
 function cellPop(preview,head,lines,wrap){const b=tipBtn('','cellpop',head,lines);b.title='點一下看完整內容，再點一下關閉';b.replaceChildren(wrap?el('span',{className:'pvw',textContent:preview}):el('span',{className:'pv',textContent:'▸ '+preview}));return b}
 const none=()=>el('span',{className:'dim',textContent:'—'});
 window.jobNames={};window.jobName=(c)=>c?(window.jobNames[c]||c):'未對應職缺';window.loadJobNames=async()=>{try{const m=await (await fetch('/api/search-presets')).json();window.jobNames={};(m.jobs||[]).forEach(j=>{window.jobNames[j.code]=j.title})}catch(e){}};window.loadJobNames();
+// 人資規則選項的目前值（理由是否必填、主管名單欄位等畫面要用）；改了選項後重載
+window.POL={};window.loadPolicyValues=async()=>{try{window.POL=(await (await fetch('/api/policy')).json()).values||{}}catch(e){}};window.loadPolicyValues();
 // 系統重開提示：每 5 秒比對啟動代號，不同時在右下角顯示「重新整理」提示（不自動重載，避免打斷操作）
 let bootId=null;const bootTip=el('div',{className:'boottip',hidden:true},el('span',{textContent:'系統已更新。'}),el('button',{className:'primary',textContent:'重新整理',onclick:()=>location.reload()}),el('button',{textContent:'稍後',onclick:()=>{bootTip.hidden=true}}));document.body.append(bootTip);
 setInterval(async()=>{try{const j=await (await fetch('/api/boot',{cache:'no-store'})).json();if(bootId===null)bootId=j.boot;else if(j.boot!==bootId){bootId=j.boot;bootTip.hidden=false}}catch(e){}},5000);fetch('/api/boot').then(r=>r.json()).then(j=>{if(bootId===null)bootId=j.boot}).catch(()=>{});
 // 跨分頁更新：改評分條件、重複與修正、轉成履歷、刪除或還原資料後呼叫
-window.refreshAfterRules=async()=>{await window.loadJobNames();if(window.refreshStatus)await window.refreshStatus();await load();if(window.loadResumes)await window.loadResumes();if(window.loadMails)await window.loadMails();if(window.markSearchStale)window.markSearchStale();if(window.refreshBadges)window.refreshBadges()};
+window.refreshAfterRules=async()=>{await window.loadJobNames();await window.loadPolicyValues();if(window.refreshStatus)await window.refreshStatus();await load();if(window.loadResumes)await window.loadResumes();if(window.loadMails)await window.loadMails();if(window.markSearchStale)window.markSearchStale();if(window.refreshBadges)window.refreshBadges()};
 const H={'X-Requested-By':'recruit-ui'};
 function logIt(r,sel){const l=$(sel||'#log');l.className='log '+(r.ok?'ok':'err');l.textContent=(r.ok?'成功：':'未完成：')+r.message+(r.errors&&r.errors.length?'\n- '+r.errors.join('\n- '):'')}
 async function busy(on){document.querySelectorAll('button').forEach(b=>b.disabled=on)}
 const ALIAS={p7:'p1',p6:'p3',p2:'p4'},SUBS={p1:['p7'],p3:['p6']};
 function showPage(id){const sec=(id==='p7'||id==='p6')?id:null;if(ALIAS[id])id=ALIAS[id];document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.firstChild.textContent;history.replaceState(null,'','#'+id);const H2=window.pageHooks||{};const ps=[id,...(SUBS[id]||[])].map(x=>H2[x]?Promise.resolve(H2[x]()).catch(()=>{}):null);if(sec)Promise.all(ps).then(()=>document.getElementById(sec).scrollIntoView({block:'start'}))}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
-// 開啟網址指定的分頁（#p1～#p12），並載入郵件匣與匯入狀態（左側選單的郵件匣徽章也靠這個）
-function startApp(){showPage(/^#p([1-9]|1[0-2])$/.test(location.hash)?location.hash.slice(1):'p1');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}
+// 開啟網址指定的分頁（#p1～#p13），並載入郵件匣與匯入狀態（左側選單的郵件匣徽章也靠這個）
+async function notifyOnce(){if(sessionStorage.getItem('notified'))return;try{const n=await (await fetch('/api/notify')).json();const parts=[];if(n.unknown)parts.push('有 '+n.unknown+' 封無法判斷郵件');if(n.renewal&&n.renewal.length)parts.push('職缺到期提醒：'+n.renewal.join('；'));if(!parts.length)return;sessionStorage.setItem('notified','1');const tip=el('div',{className:'boottip',style:'left:16px;right:auto;max-width:560px'},el('span',{textContent:parts.join('。')}),el('button',{className:'primary',textContent:'到郵件匣',onclick:()=>{tip.remove();showPage('p3')}}),el('button',{textContent:'知道了',onclick:()=>tip.remove()}));document.body.append(tip)}catch(e){}}
+function startApp(){notifyOnce();showPage(/^#p([1-9]|1[0-3])$/.test(location.hash)?location.hash.slice(1):'p1');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}

@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import type { JobDef } from './lib/jobs.ts';
 import type { JudgeView } from './judge.ts';
 import { parseSalary } from './resumes.ts';
+import { POLICY } from './policy.ts';
 
 export interface Flag { kind: 'commute' | 'available' | 'salary'; level: 'info' | 'warn'; text: string }
 export interface FlagConfig { provisional?: boolean; note?: string; commuteOk: string[]; commuteOkParttime: string[]; northPhrases: string[] }
@@ -51,30 +52,42 @@ export function computeFlags(v: JudgeView, job: JobDef, asOfIso: string, cfg: Fl
   const parttime = job.type === '兼職';
   const ok = parttime ? cfg.commuteOkParttime : cfg.commuteOk;
   const loc = v.residence.trim();
-  const north = cfg.northPhrases.some((p) => `${v.selfIntro} ${v.desiredLocation} ${v.availableDate}`.includes(p));
-  if (!loc) out.push({ kind: 'commute', level: 'warn', text: '居住地未提供，需詢問通勤' });
+  // 人資規則選項（第 4 題）：預設可看自傳；選「不看自傳」時只看希望工作地與可到職日欄位
+  const north = cfg.northPhrases.some((p) => `${POLICY.flags.commuteSelfIntro ? v.selfIntro : ''} ${v.desiredLocation} ${v.availableDate}`.includes(p));
+  // 人資規則選項（第 13 題）：沒寫居住地預設提醒
+  if (!loc) { if (POLICY.flags.noResidence) out.push({ kind: 'commute', level: 'warn', text: '居住地未提供，需詢問通勤' }); }
   else if (!ok.some((a) => place(loc).startsWith(place(a))))
     out.push({ kind: 'commute', level: 'warn', text: `居住地 ${loc}，離工作地點較遠${north ? '（履歷寫可北上／可搬遷）' : '，需詢問通勤'}${parttime ? '；兼職職缺請特別注意' : ''}` });
 
-  const af = availabilityFlag(v.availableDate, new Date(`${asOfIso}T00:00:00Z`));
+  // 人資規則選項（第 13 題）：預設從基準日算；選「從投遞那天算」時用最早的投遞日
+  const base = POLICY.flags.availableBase === 'received' && /^\d{4}-\d{2}-\d{2}/.test(v.firstReceivedAt) ? v.firstReceivedAt.slice(0, 10) : asOfIso;
+  const af0 = availabilityFlag(v.availableDate, new Date(`${base}T00:00:00Z`));
+  const af = af0 && !POLICY.flags.unclearAvailable && af0.text.includes('無法判斷是否超過一個月') ? null : af0;
   // C 打工平台的履歷本來就沒有「可到職日」欄位：沒寫是正常的，不標「未提供」（避免每個人都掛同一個旗標）
   const cOnly = v.channels.length > 0 && v.channels.every((c) => c.startsWith('C'));
   if (af && !(cOnly && !v.availableDate.trim())) out.push(af);
 
   const exp = parseSalary(v.desiredSalary);
+  // 人資規則選項（第 13 題）：面議、沒填預設不提醒；業務「底薪＋獎金」預設拿底薪當月薪比
+  if (POLICY.flags.negotiable && (exp.type === '面議' || exp.type === '未填')) out.push({ kind: 'salary', level: 'info', text: `期望薪資${exp.type === '面議' ? '寫「面議」' : '沒填'}，要問期望薪資` });
+  if (POLICY.flags.salesBase === 'confirm' && job.salary.unit === '底薪') {
+    if (exp.amount !== null) out.push({ kind: 'salary', level: 'info', text: `期望薪資「${v.desiredSalary}」；職缺是底薪加獎金（底薪 ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}），依人資規則選項不直接比較，需確認` });
+    return out;
+  }
   const jobUnit = job.salary.unit === '時薪' ? '時薪' : '月薪'; // 底薪、月薪都以月計
   const range = `${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}`;
   // 年薪、日薪：不靜默略過。年薪以 12 個月概算月薪僅供參考（是否含年終等獎金月數未知），超過上限時提醒；日薪只提醒計薪方式不同
   if (exp.amount !== null && exp.type === '年薪' && jobUnit === '月薪') {
-    const monthly = Math.round(exp.amount / 12);
-    out.push(monthly > job.salary.max
-      ? { kind: 'salary', level: 'warn', text: `期望年薪 ${v.desiredSalary}，以 12 個月概算約月薪 ${monthly.toLocaleString()} 元，超過職缺範圍（${range}）；年薪是否含年終等獎金待確認` }
-      : { kind: 'salary', level: 'info', text: `期望薪資以年薪表示（${v.desiredSalary}，以 12 個月概算約月薪 ${monthly.toLocaleString()} 元），與職缺計薪方式不同（${range}），需確認` });
+    const am = POLICY.flags.annualMonths; // 人資規則選項（第 15 題 J5）：預設 ÷12
+    const monthly = Math.round(exp.amount / am);
+    if (monthly > job.salary.max || POLICY.flags.unitMismatch) out.push(monthly > job.salary.max
+      ? { kind: 'salary', level: 'warn', text: `期望年薪 ${v.desiredSalary}，以 ${am} 個月概算約月薪 ${monthly.toLocaleString()} 元，超過職缺範圍（${range}）；年薪是否含年終等獎金待確認` }
+      : { kind: 'salary', level: 'info', text: `期望薪資以年薪表示（${v.desiredSalary}，以 ${am} 個月概算約月薪 ${monthly.toLocaleString()} 元），與職缺計薪方式不同（${range}），需確認` });
   } else if (exp.amount !== null && (exp.type === '年薪' || exp.type === '日薪')) {
-    out.push({ kind: 'salary', level: 'info', text: `期望薪資「${v.desiredSalary}」與職缺計薪方式不同（${range}），需確認` });
+    if (POLICY.flags.unitMismatch) out.push({ kind: 'salary', level: 'info', text: `期望薪資「${v.desiredSalary}」與職缺計薪方式不同（${range}），需確認` });
   }
   if (exp.amount !== null && (exp.type === '月薪' || exp.type === '時薪')) {
-    if (exp.type !== jobUnit) out.push({ kind: 'salary', level: 'info', text: `期望薪資「${v.desiredSalary}」與職缺計薪方式不同（${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}），需確認` });
+    if (exp.type !== jobUnit) { if (POLICY.flags.unitMismatch) out.push({ kind: 'salary', level: 'info', text: `期望薪資「${v.desiredSalary}」與職缺計薪方式不同（${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}），需確認` }); }
     else if (exp.amount > job.salary.max) out.push({ kind: 'salary', level: 'warn', text: `期望薪資 ${v.desiredSalary}，超過職缺範圍（${job.salary.unit} ${job.salary.min.toLocaleString()}–${job.salary.max.toLocaleString()}）` });
   }
   return out;

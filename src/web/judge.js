@@ -75,7 +75,7 @@
   // 提醒欄：逾期、履歷提醒（紅 ⚠／灰 ⓘ）、夾帶指令、旗標
   function warnCell(c, flags) {
     const td = el('td', {});
-    if (c && c.overdue) td.append(el('div', { className: 'od', textContent: '逾期 ' + c.daysElapsed + ' 天' + (c.overdueBacklog ? '（積件）' : ''), title: c.overdueBacklog ? '上週以前收件、到現在仍未處理的積件' : '本週收件、超過期限未處理' }));
+    if (c && c.overdue) td.append(el('div', { className: 'od', textContent: '逾期 ' + c.daysElapsed + ' ' + (c.dayUnit || '天') + (c.overdueBacklog ? '（積件）' : ''), title: c.overdueBacklog ? '上週以前收件、到現在仍未處理的積件' : '本週收件、超過期限未處理' }));
     if (c && window.warnBtn) { const w = window.warnBtn(c, true); if (w) td.append(el('div', {}, w)); }
     if (c && c.securityFlags && c.securityFlags.length && window.tipBtn) td.append(el('div', {}, window.tipBtn('🛡夾帶指令', 'sec', '夾帶指令（已忽略、未採用，請人工留意）', c.securityFlags)));
     for (const f of flags || []) td.append(el('div', { className: f.level === 'warn' ? 'warn' : 'dim', textContent: '⚑ ' + f.text, style: 'cursor:default' }));
@@ -87,7 +87,8 @@
     if (!c) { td.append(el('span', { className: 'dim', textContent: '—' })); return td; }
     const dec = el('select', {}, ...['', '進面試', '備取', '不適合'].map((v) => new Option(v || '（未決定）', v)));
     dec.value = c.decision || '';
-    const rs = el('input', { value: c.reason || '', placeholder: '理由（必填）' });
+    const rr = (window.POL || {}).reasonRequired || 'all'; // 人資規則選項（第 6 題 a）
+    const rs = el('input', { value: c.reason || '', placeholder: rr === 'all' ? '理由（必填）' : rr === 'unsuitable' ? '理由（不適合必填）' : '理由' });
     const nt = el('input', { value: c.note || '', placeholder: '備註' });
     const rp = el('input', { type: 'checkbox', checked: !!c.repliedAt, title: c.repliedAt || '' });
     const save = el('button', { className: 'primary', textContent: '儲存', onclick: async () => {
@@ -211,13 +212,17 @@
     const recs = data.recommended.filter((r) => (!job || r.targetJob === job) && keep(r.key, (byKey.get(r.key) || {}).channels));
     root.append(el('h2', { textContent: '跨職缺推薦（另列，不計入該職缺的符合人數）' }));
     root.append(el('p', { className: 'msg', textContent: '這些人沒有投該職缺。「建議推薦」＝該職缺的必要條件全部符合；「可能適合」＝沒有未達、但有條件待確認（且至少一條已符合，暫定）。每條都附履歷原文引用。' }));
+    const POL = window.POL || {};
+    const consent = () => POL.consent === 'beforeContact' ? root.append(el('p', { className: 'msg err', textContent: '⚠ 依人資規則選項：主動聯絡這些人之前，請先徵得本人同意。' })) : null;
+    if (POL.crossJob === false) root.append(el('p', { className: 'msg', textContent: '依人資規則選項：不拿應徵者資料比對他沒投的職缺，所以不產生跨職缺推薦。' }));
+    else consent();
     const title = (code) => (data.jobs.find((j) => j.code === code) || {}).title || '';
     // 每條必要條件：狀態、理由，並直接列出第一段原文引用；其餘依據可展開
     const reasonCell = (r) => el('td', {}, ...r.must.map((m) => el('div', { className: 'm' },
       el('span', { textContent: ICON[m.status] + ' ', style: `color:${COLOR[m.status]};font-weight:bold` }), el('b', { textContent: m.label }), el('span', { textContent: '　' + m.reason }),
       ...m.evidence.slice(0, 1).map(htmlLine))),
       window.popOn(el('span', { className: 'poplink', textContent: '▸ 看全部依據與加分' }), () => [el('b', { textContent: r.name + '｜全部依據與加分' }), detail({ rankReason: '', must: r.must, bonus: r.bonus, bonusCount: r.bonusCount, bonusTotal: r.bonusTotal })], true));
-    for (const [tier, label, empty] of [['recommend', '建議推薦（必要條件全符合）', '目前沒有建議推薦'], ['possible', '可能適合（有條件待確認、無未達）', '目前沒有可能適合的人']]) {
+    if (POL.crossJob !== false) for (const [tier, label, empty] of [['recommend', '建議推薦（必要條件全符合）', '目前沒有建議推薦'], ['possible', '可能適合（有條件待確認、無未達）', '目前沒有可能適合的人']]) {
       const list = recs.filter((r) => r.tier === tier);
       root.append(el('h3', { textContent: `${label}：${list.length} 筆` }));
       const tb2 = el('tbody');
@@ -229,7 +234,9 @@
 
     // 人才庫回撈（暫定）：曾標備取／不適合、目前符合其他開放中職缺的人
     const talent = (data.talent || []).filter((r) => (!job || r.targetJob === job) && keep(r.key, (byKey.get(r.key) || {}).channels));
+    if (POL.talentPool === false) { root.append(el('h2', { textContent: '人才庫回撈' }), el('p', { className: 'msg', textContent: '依人資規則選項：備取、不適合的人不再找回來，所以不列人才庫、也不提醒。' })); return; }
     root.append(el('h2', { textContent: `人才庫回撈：${talent.length} 筆` }));
+    consent();
     root.append(el('p', { className: 'msg', textContent: `曾被您標「${(data.talentDecisions || []).join('」或「')}」的人，目前符合其他開放中職缺的全部必要條件（暫定）。在「評分條件設定」重新開放職缺或修改條件時，若有人因此變成符合，也會主動提醒。只提醒，不會改動您先前的決定與理由。` }));
     const tb3 = el('tbody');
     for (const r of talent) tb3.append(el('tr', {}, el('td', { textContent: r.name }),
@@ -243,9 +250,11 @@
   // 面試／備取／不適合：一張表、只看不改；跟上方職缺、判定狀態、搜尋與篩選連動
   function renderDecision(root, job, st, keep) {
     const jrow = new Map(data.jobs.flatMap((j) => j.rows.map((r) => [r.key, r])));
-    const list = [...cand.values()].filter((c) => c.decision === view && (!job || c.jobCode === job) && (!st || (jrow.get(c.key) || {}).status === st) && (!$('#jpc').value || (jrow.has(c.key) && pendKeep(jrow.get(c.key)))) && keep(c.key, c.channels))
+    // 人資規則選項（第 1 題 c）：給主管的面試名單可含「備取」
+    const inView = (c) => c.decision === view || (view === '進面試' && (window.POL || {}).managerBackup && c.decision === '備取');
+    const list = [...cand.values()].filter((c) => inView(c) && (!job || c.jobCode === job) && (!st || (jrow.get(c.key) || {}).status === st) && (!$('#jpc').value || (jrow.has(c.key) && pendKeep(jrow.get(c.key)))) && keep(c.key, c.channels))
       .sort((x, y) => (x.jobCode || '').localeCompare(y.jobCode || '') || ((jrow.get(x.key) || {}).rank ?? 999) - ((jrow.get(y.key) || {}).rank ?? 999) || x.firstReceivedAt.localeCompare(y.firstReceivedAt));
-    const all = [...cand.values()].filter((c) => c.decision === view).length;
+    const all = [...cand.values()].filter(inView).length;
     $('#jcount').textContent = `顯示 ${list.length} / 共 ${all} 位`;
     const label = VIEWS.find((x) => x[0] === view)[1];
     const stTxt = (c) => { const r = jrow.get(c.key); return r ? LABEL[r.status] + (r.rank ? '（第 ' + r.rank + ' 名）' : '') : '未判定'; };
@@ -254,9 +263,11 @@
     let heads, widths, rowOf;
     if (view === '進面試') {
       root.append(el('p', { className: 'msg', textContent: '這張表是給用人主管看的版本：不含電話、Email，也不含任何受保護的個人屬性（系統不保存）。要改決定請點「面試」回到全部再改。' }));
-      heads = ['職缺', '姓名', '判定', '加分', '學歷', '正職年資', '理由', '作品集'];
-      widths = [13, 9, 11, 6, 17, 11, 22, 11];
-      rowOf = (c) => { const r = jrow.get(c.key) || {}, d = res(c); return [c.jobTitle || '未對應職缺', c.name, stTxt(c), r.bonusTotal ? r.bonusCount + '/' + r.bonusTotal : '—', (d.education || []).join('；') || '未提供', d.fulltime || '—', c.reason, (d.portfolioUrls || []).join('\n') || '—']; };
+      // 人資規則選項（第 1 題 c、d）：可加「備取」（另列決定欄）、可不列作品集
+      const bk = !!(window.POL || {}).managerBackup, pf = (window.POL || {}).managerPortfolio !== false;
+      heads = ['職缺', '姓名', ...(bk ? ['決定'] : []), '判定', '加分', '學歷', '正職年資', '理由', ...(pf ? ['作品集'] : [])];
+      widths = [13, 9, ...(bk ? [7] : []), 11, 6, 17, 11, 22, ...(pf ? [11] : [])];
+      rowOf = (c) => { const r = jrow.get(c.key) || {}, d = res(c); return [c.jobTitle || '未對應職缺', c.name, ...(bk ? [c.decision] : []), stTxt(c), r.bonusTotal ? r.bonusCount + '/' + r.bonusTotal : '—', (d.education || []).join('；') || '未提供', d.fulltime || '—', c.reason, ...(pf ? [(d.portfolioUrls || []).join('\n') || '—'] : [])]; };
     } else {
       heads = ['職缺', '姓名／聯絡', '判定', '加分', '理由', '備註', '已回覆'];
       widths = view === '不適合' ? [12, 18, 10, 6, 20, 12, 8, 14] : [13, 20, 11, 6, 24, 16, 10];

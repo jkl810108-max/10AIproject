@@ -29,3 +29,13 @@ export function saveAsOf(asOf: string): void {
   writeFileSync(path, JSON.stringify(raw, null, 2) + '\n');
   reloadReportConfig();
 }
+
+/** 人資規則選項：只改逾期天數、管道指標、樣本門檻，其他設定與說明文字保持原樣。 */
+export function saveReportValues(v: { days: number; metric: ChannelMetric; minSample: number }): void {
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as { overdue?: Record<string, unknown>; report?: Record<string, unknown> } & Record<string, unknown>;
+  raw.overdue = { ...(raw.overdue ?? {}), days: v.days };
+  raw.report = { ...(raw.report ?? {}), metric: v.metric, minSample: v.minSample };
+  writeFileSync(path, JSON.stringify(raw, null, 2) + '\n');
+  reloadReportConfig();
+}
+export function reportConfigPath(): string { return path; }

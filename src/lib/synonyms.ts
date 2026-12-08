@@ -2,6 +2,7 @@
 import { configFile } from './config-dir.ts';
 import { readFileSync } from 'node:fs';
 import { norm } from './match.ts';
+import { POLICY } from '../policy.ts';
 
 export interface SynonymSet { name: string; words: string[] }
 export interface SynonymFile { provisional: boolean; note: string; sets: SynonymSet[] }
@@ -27,6 +28,7 @@ export function setSynonymsPath(p: string | null): void { synPath = p ?? DEFAULT
 
 /** 把規則的每一組詞加上同義詞（不重複）。 */
 export function expandGroups(groups: string[][]): string[][] {
+  if (!POLICY.judge.useSynonyms) return groups.map((g) => [...g]); // 人資規則選項：不使用同義詞表（第 12 題 b）
   return groups.map((g) => {
     const out = [...g];
     const seen = new Set(g.map(norm));

@@ -7,6 +7,7 @@ import { personGroupsOf } from './dupes.ts';
 import type { JudgeOutput, MustResult } from './judge.ts';
 import { JOBS, jobName } from './lib/jobs.ts';
 import type { RulesFile } from './rules.ts';
+import { POLICY } from './policy.ts';
 
 type Row = Record<string, unknown>;
 export interface PastDecision { job: string; decision: string; reason: string }
@@ -35,6 +36,7 @@ function pastDecisions(db: DatabaseSync, decisions: string[]): { root: (k: strin
 
 /** 人才庫名單：曾標備取／不適合、目前符合其他開放中職缺（已關閉的職缺本來就不產生推薦）。 */
 export function talentPool(db: DatabaseSync, rules: RulesFile): TalentRow[] {
+  if (!POLICY.retention.talentPool) return []; // 人資規則選項（第 5 題 c）
   const { root, byRoot } = pastDecisions(db, talentDecisions(rules));
   if (!byRoot.size) return [];
   const recs = db.prepare(`SELECT e.candidate_key k, e.job_code, e.detail, c.name FROM evaluations e JOIN candidates c ON c.candidate_key = e.candidate_key
@@ -53,6 +55,7 @@ export function talentPool(db: DatabaseSync, rules: RulesFile): TalentRow[] {
 
 /** 主動提醒：改條件前後比較，列出「依新條件才變成符合」的備取／不適合者（原應徵職缺或其他職缺）。 */
 export function newlyQualified(db: DatabaseSync, rules: RulesFile, before: JudgeOutput, after: JudgeOutput): TalentAlert[] {
+  if (!POLICY.retention.talentPool) return []; // 人資規則選項（第 5 題 c）
   const { root, byRoot } = pastDecisions(db, talentDecisions(rules));
   if (!byRoot.size) return [];
   const passes = (o: JudgeOutput): Map<string, { key: string; job: string; via: TalentAlert['via'] }> => {

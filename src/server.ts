@@ -21,15 +21,18 @@ import { rescore } from './judge.ts';
 import { loadRules } from './rules.ts';
 import { defaultCtx, getStatus, listBackups, runClear, runImport, runImportInbox, runRestore } from './actions.ts';
 import { importInbox, inboxDirOf } from './pipeline.ts';
-import { candidateKeysOf, carryReview, correctionLog, listDecisions, listFixTargets, recordDecision, saveCorrection, suggestions, undoDecision } from './dupes.ts';
-import type { DecisionInput, FixInput } from './dupes.ts';
+import { candidateKeysOf, carryReview, correctionLog, listDecisions, listFixTargets, recordDecision, saveCorrection, saveCorrections, suggestions, undoDecision } from './dupes.ts';
+import type { DecisionInput, FixBatch, FixInput } from './dupes.ts';
 import type { ActionResult, Ctx } from './actions.ts';
 import { openDb } from './db.ts';
 import { listCandidates, managerList, rejectionDraft, rejectionDrafts, saveReview } from './review.ts';
 import { listResumes } from './resumes.ts';
 import { listMails, mailContent, moveMail } from './mails.ts';
 import type { MailAction } from './mails.ts';
-import { CHANNELS, listManualResumes, saveManualResume, undoManualResume } from './manual-resume.ts';
+import { getPolicyForEdit, previewPolicy, restorePolicy, savePolicy } from './policy-edit.ts';
+import { POLICY } from './policy.ts';
+import { retentionDue } from './retention.ts';
+import { CHANNELS, listManualResumes, returnResume, saveManualResume, undoManualResume, undoReturnResume } from './manual-resume.ts';
 import type { ManualResume } from './manual-resume.ts';
 import type { ReviewInput } from './review.ts';
 
@@ -66,6 +69,8 @@ const WEB_DIR = fileURLToPath(new URL('./web/', import.meta.url));
 const inboxDir = (ctx: Ctx): string => inboxDirOf(ctx.dbPath);
 /** 規則檔的舊版備份與修改紀錄（位於 data/，不會上傳）。 */
 const rulesHistoryDir = (ctx: Ctx): string => join(dirname(ctx.dbPath), 'rules-history');
+/** 人資規則選項的舊版備份與修改紀錄（位於 data/，不會上傳）。 */
+const policyHistoryDir = (ctx: Ctx): string => join(dirname(ctx.dbPath), 'policy-history');
 
 export function createReviewServer(opts: string | Ctx): Server {
   const ctx: Ctx = typeof opts === 'string' ? { ...defaultCtx(), dbPath: opts } : opts;
@@ -120,7 +125,13 @@ export function createReviewServer(opts: string | Ctx): Server {
 
       if (req.method === 'GET' && url.pathname === '/') return send(res, 200, PAGE, 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/boot') return send(res, 200, { boot: BOOT_ID }); // 網頁用來發現系統已重開（程式已更新）
-      if (req.method === 'GET' && url.pathname === '/api/system') return send(res, 200, { db: resolve(ctx.dbPath), inbox: resolve(inboxDir(ctx)), backup: resolve(dirname(ctx.dbPath)), rulesHistory: resolve(rulesHistoryDir(ctx)), asOf: REPORT_CONFIG.asOf, today: dateToIsoTaipei(new Date()).slice(0, 10), backups: listBackups(ctx) });
+      if (req.method === 'GET' && url.pathname === '/api/system') return send(res, 200, { db: resolve(ctx.dbPath), inbox: resolve(inboxDir(ctx)), backup: resolve(dirname(ctx.dbPath)), rulesHistory: resolve(rulesHistoryDir(ctx)), asOf: REPORT_CONFIG.asOf, today: dateToIsoTaipei(new Date()).slice(0, 10), backups: listBackups(ctx), retention: { months: POLICY.retention.months, list: retentionDue(db) } });
+      // 人資規則選項（第 9 題）：打開系統時要不要提醒無法判斷郵件、職缺到期提醒信（預設都不提醒）
+      if (req.method === 'GET' && url.pathname === '/api/notify') {
+        const unknown = POLICY.notify.unknownMail ? listMails(db).inbox.length : 0;
+        const renewal = POLICY.notify.renewal ? (db.prepare("SELECT summary FROM notices WHERE type = 'job_expiry_reminder'").all() as Array<{ summary: string }>).map((r) => r.summary) : [];
+        return send(res, 200, { unknown, renewal });
+      }
       // 基準日（「今天」）：年資、逾期、可到職日旗標、週報預設截止日都以它計算。改了要用信件副本重新匯入（年資在匯入時計算）
       if (req.method === 'POST' && url.pathname === '/api/as-of') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
@@ -153,6 +164,17 @@ export function createReviewServer(opts: string | Ctx): Server {
         importInbox(ctx.dbPath);
         return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已改回無法判斷郵件，履歷資料已重新計算。' : '已轉成履歷，可到「履歷資料表」「履歷覆核」查看。' });
       }
+      // #44 履歷退回無法判斷郵件／改回履歷：同樣在「匯入時」套用，記下後立刻重新計算
+      if (req.method === 'POST' && url.pathname === '/api/resume-return') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as { sha256?: string; reason?: string; action?: string };
+        const r = body.action === 'undo' ? undoReturnResume(db, String(body.sha256 ?? ''), String(body.reason ?? '')) : returnResume(db, String(body.sha256 ?? ''), String(body.reason ?? ''));
+        if (!r.ok) return send(res, 400, r);
+        const root = inboxDirOf(ctx.dbPath);
+        if (!existsSync(root) || !readdirSync(root).length) return send(res, 200, { ok: true, rebuilt: false, message: '已記錄；因為資料不是從網頁匯入的，下次匯入時才會套用。' });
+        importInbox(ctx.dbPath);
+        return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已改回履歷，履歷資料已重新計算。' : '已退回「無法判斷郵件」，履歷資料已重新計算（可在郵件匣按「改回履歷」）。' });
+      }
       if (req.method === 'GET' && url.pathname === '/api/mail-content') {
         const r = mailContent(db, url.searchParams.get('sha') ?? '', inboxDir(ctx));
         return send(res, r.ok ? 200 : 400, r);
@@ -184,7 +206,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
         let r: { ok: true } | { ok: false; error: string };
         let carry: { old: string[]; shas: string[] } | null = null;
-        if (url.pathname === '/api/fix') r = saveCorrection(db, body as unknown as FixInput);
+        if (url.pathname === '/api/fix') r = Array.isArray(body.changes) ? saveCorrections(db, body as unknown as FixBatch) : saveCorrection(db, body as unknown as FixInput);
         else if (body.action === 'undo') r = undoDecision(db, Number(body.id));
         else {
           const inp = body as unknown as DecisionInput;
@@ -232,6 +254,16 @@ export function createReviewServer(opts: string | Ctx): Server {
             : restoreRules(db, body.backup, body.reason, rulesHistoryDir(ctx), ctx.dbPath);
         return send(res, r.ok ? 200 : 400, r);
       }
+      if (req.method === 'GET' && url.pathname === '/api/policy') return send(res, 200, getPolicyForEdit(policyHistoryDir(ctx)));
+      if (req.method === 'POST' && (url.pathname === '/api/policy-preview' || url.pathname === '/api/policy-save' || url.pathname === '/api/policy-restore')) {
+        // 人資規則選項：試算不寫檔（在交易內算完整個還原）；儲存與還原必填原因、先備份，判定類選項會立即重算判定（人工覆核不受影響）
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const body = JSON.parse(await readBody(req)) as { backup?: unknown; reason?: unknown };
+        const r = url.pathname === '/api/policy-preview' ? previewPolicy(db, body)
+          : url.pathname === '/api/policy-save' ? savePolicy(db, body, policyHistoryDir(ctx), ctx.dbPath)
+            : restorePolicy(db, body.backup, body.reason, policyHistoryDir(ctx), ctx.dbPath);
+        return send(res, r.ok ? 200 : 400, r);
+      }
       if (req.method === 'GET' && url.pathname === '/api/candidates') return send(res, 200, listCandidates(db));
       if (req.method === 'GET' && url.pathname === '/manager-list') return send(res, 200, renderManagerList(), 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/rejection-drafts') return send(res, 200, rejectionDrafts(db)); // 只產草稿，系統不寄信
@@ -261,12 +293,13 @@ export function createReviewServer(opts: string | Ctx): Server {
 
   function renderManagerList(): string {
     const rows = managerList(db);
+    const bk = POLICY.review.managerBackup, pf = POLICY.review.managerPortfolio; // 人資規則選項（第 1 題 c、d）
     const cell = (s: string) => `<td>${esc(s)}</td>`;
     return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>面試名單（給用人主管）</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;margin:24px;color:#222}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;font-size:14px;text-align:left;vertical-align:top}th{background:#2f5d8a;color:#fff}.n{color:#666;font-size:13px}</style></head><body>
-<h1>面試名單（給用人主管）</h1><p class="n">只列招募專員已勾選「進面試」者；不含聯絡方式，也不含任何受保護的個人屬性（系統依規定不保存）。</p>
-<table><tr><th>職缺</th><th>姓名</th><th>學歷</th><th>正職年資</th><th>專員理由</th><th>作品集／連結</th></tr>
-${rows.map((r) => `<tr>${cell(r.job)}${cell(r.name)}${cell(r.education)}${cell(r.fulltime)}${cell(r.reason)}${cell(r.links.join('\n'))}</tr>`).join('') || '<tr><td colspan="6">目前沒有勾選進面試的人</td></tr>'}</table></body></html>`;
+<h1>面試名單（給用人主管）</h1><p class="n">只列招募專員已勾選「進面試」${bk ? '或「備取」' : ''}者；不含聯絡方式，也不含任何受保護的個人屬性（系統依規定不保存）。</p>
+<table><tr><th>職缺</th><th>姓名</th>${bk ? '<th>決定</th>' : ''}<th>學歷</th><th>正職年資</th><th>專員理由</th>${pf ? '<th>作品集／連結</th>' : ''}</tr>
+${rows.map((r) => `<tr>${cell(r.job)}${cell(r.name)}${bk ? cell(r.decision) : ''}${cell(r.education)}${cell(r.fulltime)}${cell(r.reason)}${pf ? cell(r.links.join('\n')) : ''}</tr>`).join('') || `<tr><td colspan="${4 + (bk ? 1 : 0) + (pf ? 1 : 0)}">目前沒有勾選進面試的人</td></tr>`}</table></body></html>`;
   }
   return server;
 }
@@ -308,6 +341,7 @@ body{margin:0;background:#f1f5f9;color:#1e293b}
 .tab[data-p="p10"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='7' height='9' rx='1'/><rect x='14' y='3' width='7' height='5' rx='1'/><rect x='14' y='12' width='7' height='9' rx='1'/><rect x='3' y='16' width='7' height='5' rx='1'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='7' height='9' rx='1'/><rect x='14' y='3' width='7' height='5' rx='1'/><rect x='14' y='12' width='7' height='9' rx='1'/><rect x='3' y='16' width='7' height='5' rx='1'/></svg>")}
 .tab[data-p="p5"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v18h18'/><path d='M7 16v-4M12 16V8M17 16v-7'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v18h18'/><path d='M7 16v-4M12 16V8M17 16v-7'/></svg>")}
 .tab[data-p="p8"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/></svg>")}
+.tab[data-p="p13"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z'/></svg>")}
 .tab[data-p="p9"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>")}.tab:hover{background:#273244}.rvcell select,.rvcell input:not([type=checkbox]){width:100%;box-sizing:border-box;margin-bottom:3px}.rvbtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.boottip{position:fixed;right:16px;bottom:16px;z-index:60;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.3);display:flex;gap:10px;align-items:center;font-size:14px}.boottip[hidden]{display:none}.boottip button{padding:3px 10px}.subsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}.advsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}
 .tab.on{background:#2b3b5c;color:#fff;box-shadow:inset 3px 0 0 #5b8cff}
 .main{margin-left:236px;padding:18px 28px 28px}
@@ -325,7 +359,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 @media (max-width:1279px){.grp{display:none}.tab::before{display:none}.side{position:static;width:auto;padding:10px 12px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}.brand{border:0;margin:0;padding:0}.tabs{flex-direction:row;flex-wrap:wrap}.tab{width:auto;padding:7px 12px}.tab.on{box-shadow:inset 0 -3px 0 #3b82f6}.main{margin-left:0;padding:10px 10px 20px}.card{padding:14px 12px}}
 </style></head><body>
 <aside class="side"><div class="brand"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span></div>
-<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝匯入＋無法判斷郵件＋重複與修正、已人工轉成履歷的信、垃圾桶）／履歷（履歷資料表、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料表頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><button class="tab" data-p="p10">儀表板</button><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p11">已人工轉成履歷的信</button><button class="tab" data-p="p12">垃圾桶</button><div class="grp">履歷</div><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><div class="grp">維護</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p9">系統</button></nav></aside>
+<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝匯入＋無法判斷郵件＋重複與修正、已人工轉成履歷的信、垃圾桶）／履歷（履歷資料表、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料表頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><button class="tab" data-p="p10">儀表板</button><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p11">已人工轉成履歷的信</button><button class="tab" data-p="p12">垃圾桶</button><div class="grp">履歷</div><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><div class="grp">維護</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p13">人資規則選項</button><button class="tab" data-p="p9">系統</button></nav></aside>
 <main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
 <div class="card">
 <div id="p1" class="page">
@@ -381,6 +415,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 </div>
 <div id="p5" class="page" hidden></div>
 <div id="p8" class="page" hidden></div>
+<div id="p13" class="page" hidden></div>
 <div id="p10" class="page" hidden></div>
 <div id="p9" class="page" hidden>
 <h1>系統</h1>
@@ -398,6 +433,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <script src="/web/dupes.js"></script>
 <script src="/web/search.js"></script>
 <script src="/web/rules.js"></script>
+<script src="/web/policy.js"></script>
 <script src="/web/system.js"></script>
 <script src="/web/dashboard.js"></script>
 <script src="/web/resumes.js"></script>

@@ -24,6 +24,8 @@ export interface MailRow {
   sha256: string; file: string; kind: string; kindLabel: string; subject: string; from: string; date: string; summary: string; trashedAt: string | null;
   /** 曾人工轉成履歷、後來改回時的標註（最近一次紀錄是「改回」才有）。 */
   undoNote: string | null;
+  /** #44 從履歷退回的信：退回的時間與理由（可「改回履歷」）。 */
+  returnedNote: string | null;
 }
 
 export function listMails(db: DatabaseSync): { inbox: MailRow[]; trash: MailRow[] } {
@@ -37,10 +39,12 @@ export function listMails(db: DatabaseSync): { inbox: MailRow[]; trash: MailRow[
     const l = lastLog.get(sha);
     return l && l.action === 'undo' ? `曾轉成履歷，於 ${(l.logged_at as string).slice(0, 16).replace('T', ' ')} 改回（理由：${l.reason as string}）` : null;
   };
+  const returned = new Map((db.prepare('SELECT sha256, reason, decided_at FROM resume_as_mail').all() as Row[]).map((r) => [r.sha256 as string, `招募專員於 ${(r.decided_at as string).slice(0, 16).replace('T', ' ')} 從履歷退回（理由：${r.reason as string}）`]));
   const all: MailRow[] = rows.map((r) => ({
     sha256: r.sha256 as string, file: r.file as string, kind: r.kind as string, kindLabel: KIND_LABEL[r.kind as string] ?? (r.kind as string),
     subject: (r.subject as string) ?? '', from: (r.from_addr as string) ?? '', date: (r.mail_date as string) ?? '',
     summary: (r.summary as string) ?? '', trashedAt: (r.trashed_at as string) ?? null, undoNote: noteOf(r.sha256 as string),
+    returnedNote: returned.get(r.sha256 as string) ?? null,
   }));
   return { inbox: all.filter((m) => !m.trashedAt), trash: all.filter((m) => m.trashedAt) };
 }

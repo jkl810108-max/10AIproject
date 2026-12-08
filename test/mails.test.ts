@@ -54,7 +54,7 @@ describe('無法判斷郵件頁', () => {
     const html = await (await fetch(base)).text();
     const nav = html.slice(html.indexOf('<nav class="tabs">'), html.indexOf('</nav>'));
     const items = [...nav.matchAll(/<div class="grp">([^<]+)<\/div>|data-p="(p\d+)">([^<]+)/g)].map((m) => m[1] ? '#' + m[1] : m[2] + ' ' + m[3]);
-    assert.deepEqual(items, ['p10 儀表板', '#信件', 'p3 郵件匣', 'p11 已人工轉成履歷的信', 'p12 垃圾桶', '#履歷', 'p1 履歷資料表', 'p4 履歷覆核', 'p5 週報', '#維護', 'p8 評分條件設定', 'p9 系統']);
+    assert.deepEqual(items, ['p10 儀表板', '#信件', 'p3 郵件匣', 'p11 已人工轉成履歷的信', 'p12 垃圾桶', '#履歷', 'p1 履歷資料表', 'p4 履歷覆核', 'p5 週報', '#維護', 'p8 評分條件設定', 'p13 人資規則選項', 'p9 系統']);
     // 郵件匣＝匯入資料 → 無法判斷郵件 → 重複與修正（#p6）
     assert.match(html, /<div id="p3" class="page" hidden>\s*<h1>郵件匣<\/h1>[\s\S]*id="doImport"[\s\S]*<h2>無法判斷郵件[\s\S]*id="mrows"[\s\S]*<div id="p6" class="subsec"><\/div>\s*<\/div>/);
     assert.match(html, /<div id="p11" class="page" hidden>\s*<h1>已人工轉成履歷的信<\/h1>[\s\S]*id="crows"/);

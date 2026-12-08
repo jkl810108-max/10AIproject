@@ -7,7 +7,18 @@ import type { Candidate, SubEntry } from './dedupe.ts';
 import { openDb, writeAll } from './db.ts';
 import { ingestFile } from './ingest.ts';
 import type { IngestResult } from './ingest.ts';
-import { applyManualResumes, loadManualResumes } from './manual-resume.ts';
+import { applyManualResumes, applyReturnedResumes, loadManualResumes, loadReturnedResumes } from './manual-resume.ts';
+import { POLICY } from './policy.ts';
+
+/** 人資規則選項（第 4 題）：選「不存」的欄位在匯入時清空（放在人工修正之後，修正填的也不留）。預設都存。 */
+function applyPrivacy(results: IngestResult[]): void {
+  for (const r of results) {
+    const s = r.submission;
+    if (!s) continue;
+    if (POLICY.privacy.driverLicense === 'drop') s.driverLicense = '';
+    if (POLICY.privacy.autobiography === 'drop') s.autobiography = '';
+  }
+}
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const DB_PATH = join(ROOT, 'data', 'recruit.db');
@@ -23,8 +34,10 @@ export function importDir(dir: string, dbPath: string = DB_PATH): ImportOutcome 
   const files = readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.eml')).sort();
   const db = openDb(dbPath);
   // 人工轉成履歷的信：在去重之前改成履歷
-  const results = applyManualResumes(files.map((f) => ({ path: join(dir, f), res: ingestFile(join(dir, f)) })), loadManualResumes(db));
+  // 人工轉成履歷／退回履歷：都在去重之前套用
+  const results = applyReturnedResumes(applyManualResumes(files.map((f) => ({ path: join(dir, f), res: ingestFile(join(dir, f)) })), loadManualResumes(db)), loadReturnedResumes(db));
   applyCorrections(results, loadCorrections(db)); // 人工修正在去重之前套用
+  applyPrivacy(results);
   const { entries, candidates, links } = dedupe(results, loadDecisions(db));
   writeAll(db, results, entries, candidates, links);
   db.close();
@@ -55,8 +68,9 @@ export function importInbox(dbPath: string = DB_PATH): InboxOutcome {
     }
   }
   const db = openDb(dbPath);
-  const results = applyManualResumes(raw, loadManualResumes(db)); // 人工轉成履歷的信：在去重之前改成履歷
+  const results = applyReturnedResumes(applyManualResumes(raw, loadManualResumes(db)), loadReturnedResumes(db)); // 人工轉成履歷／退回履歷：都在去重之前套用
   applyCorrections(results, loadCorrections(db));
+  applyPrivacy(results);
   const { entries, candidates, links } = dedupe(results, loadDecisions(db));
   writeAll(db, results, entries, candidates, links);
   db.close();

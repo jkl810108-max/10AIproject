@@ -34,14 +34,25 @@
     el('p', { className: 'msg', textContent: '「刪除全部資料」前系統會自動備份。選一個備份還原：還原前會先把目前的資料再備份一次。備份不含信件副本，之後若要重新匯入，請重新上傳原始信件。' }),
     list, restoreLog);
 
+  // 人資規則選項（第 5 題 a）：超過保存期限的人（只提醒，系統不會自己刪）
+  const retBox = el('div', {});
+  const retCard = el('div', { className: 'syscard', hidden: true }, el('h2', { textContent: '超過保存期限的應徵者' }), retBox);
+
   // 放在「刪除全部資料」之前
   const danger = page.querySelector('.dz');
   const before = danger ? danger.closest('.syscard') : null;
+  page.insertBefore(retCard, before);
   page.insertBefore(asOfCard, before);
   page.insertBefore(restoreCard, before);
 
   window.sysExtra = function (j) {
     today = j.today || '';
+    const ret = j.retention || { months: 0, list: [] };
+    retCard.hidden = !ret.months;
+    if (ret.months) retBox.replaceChildren(
+      el('p', { className: 'msg', textContent: '依「人資規則選項」：沒錄取的人資料保存 ' + ret.months + ' 個月。下面是最後一次投遞超過 ' + ret.months + ' 個月、而且沒被標「進面試」的人（以基準日計算）。系統不會自己刪除，請您確認後處理。' }),
+      ret.list.length ? el('div', { className: 'wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...['姓名', '應徵職缺', '最後一次投遞'].map((h) => el('th', { textContent: h })))),
+        el('tbody', {}, ...ret.list.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.last })))))) : el('p', { className: 'dim', textContent: '目前沒有超過期限的人。' }));
     if (!asOf.value) asOf.value = j.asOf || '';
     const bs = Array.isArray(j.backups) ? j.backups : [];
     if (!bs.length) { list.replaceChildren(el('p', { className: 'dim', textContent: '目前沒有備份檔。' })); return; }
