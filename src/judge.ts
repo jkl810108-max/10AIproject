@@ -188,14 +188,14 @@ function evalSchedule(r: MustRule, v: JudgeView, forceManual: boolean): MustResu
   if (!s) return { id: r.id, label: r.label, status: 'pending', reason: `無法從回答判斷排班時數，需詢問（回答：${ans}）`, evidence: [`${q}${esc(ans)}`] };
   const ev = [`${q}${esc(ans)}`, `系統計算：${scheduleCalc(s)}`];
   if (forceManual) return { id: r.id, label: r.label, status: 'pending', reason: `需電話確認（系統計算僅供參考：${scheduleCalc(s)}）`, evidence: ev };
-  // 營業日（暫定，逐字稿：公司週六日未營業，只能週六日排班者為未達）：只算營業日的時數
+  // 營業日（暫定，依職缺說明：公司週六日未營業，只能週六日排班者為未達；2026-12-09 更正：原誤記為訪談逐字稿）：只算營業日的時數
   const bd = r.businessDays?.length ? r.businessDays : null;
   let weekly = s.weekly;
   if (bd) {
     const usable = s.days.filter((d) => bd.includes(d));
     const dayNames = (ds: number[]) => ds.map((d) => '週' + '一二三四五六日'[d]).join('、');
     if (!usable.length) return { id: r.id, label: r.label, status: 'fail', reason: `可排班的日子（${dayNames(s.days)}）都不是營業日（營業日：${dayNames(bd)}）`, evidence: ev };
-    // 平日與週末都有：逐字稿只明訂「僅能週六日」為未達，週末時數要不要扣掉尚未確認 → 照原本算法，只在引用中提醒（待人資確認）
+    // 平日與週末都有：目前只明訂「僅能週六日」為未達（依職缺說明），週末時數要不要扣掉尚未確認 → 照原本算法，只在引用中提醒（待人資確認）
     if (usable.length < s.days.length && POLICY.judge.weekendHours === 'exclude') {
       weekly = Math.round(s.hours * usable.length * 10) / 10; // 人資規則選項（J4）：非營業日的時數不計
       ev.push(`依人資規則選項，非營業日（${dayNames(s.days.filter((d) => !bd.includes(d)))}）的時數不計：只算營業日（${dayNames(usable)}）每週最多 ${weekly} 小時`);

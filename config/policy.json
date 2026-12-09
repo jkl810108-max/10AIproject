@@ -1,10 +1,10 @@
 {
-  "version": 1,
+  "version": 4,
   "provisional": true,
   "note": "【暫定】人資確認問題中尚未定案的做法；預設＝系統原本的做法。請在網頁「人資規則選項」分頁修改（會留修改紀錄、可還原）。婉拒信內文在 rejection-template.txt。",
   "overdue": {
     "unit": "calendar",
-    "stopOn": "decision_or_replied"
+    "stopOn": "replied"
   },
   "recommend": {
     "maxPerPerson": null,
@@ -47,11 +47,6 @@
     "negotiable": false,
     "unitMismatch": true
   },
-  "review": {
-    "reasonRequired": "all",
-    "managerBackup": false,
-    "managerPortfolio": true
-  },
   "privacy": {
     "driverLicense": "keep",
     "autobiography": "keep"
@@ -69,6 +64,11 @@
   "notify": {
     "unknownMail": false,
     "renewal": false
+  },
+  "review": {
+    "reasonRequired": "all",
+    "managerBackup": false,
+    "managerPortfolio": true
   },
   "templates": {
     "rejectionSubject": "應徵結果通知｜{職缺}",

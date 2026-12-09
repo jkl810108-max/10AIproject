@@ -93,6 +93,16 @@ export function normYm(v: string): string | null {
 }
 const eduLines = (v: string): string[] => v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 
+/** 經歷起訖檢查（2026-12-09 驗收第 1 項）：結束早於起始回傳說明，否則 null。「仍在職」、空白或看不懂的寫法不在這裡擋；只寫年份時只比年份。 */
+export function expRangeError(start: string, end: string): string | null {
+  if (!start || !end || ONGOING.test(end.trim())) return null;
+  const s = normYm(start), e = normYm(end);
+  if (!s || !e) return null;
+  const [sy, sm] = s.split('-').map(Number), [ey, em] = e.split('-').map(Number);
+  const early = ey < sy || (ey === sy && sm !== undefined && em !== undefined && em < sm);
+  return early ? `結束年月（${e}）早於起始年月（${s}），請檢查；還在職請寫「仍在職」` : null;
+}
+
 /** 把人工修正套用到解析結果（匯入時、去重之前）。回傳套用的欄位數。 */
 export function applyCorrections(results: IngestResult[], corr: CorrectionMap): number {
   let n = 0;
@@ -459,6 +469,21 @@ export function saveCorrections(db: DatabaseSync, b: FixBatch, now: Date = new D
     const val = (part: string): string => plan.find((p) => p.field === `newexp:${k}:${part}`)?.value ?? '';
     const isCreate = !Object.keys(NEWEXP_PARTS).some((part) => existing.has(`newexp:${k}:${part}`));
     if (isCreate && (!val('start') || !(val('company') || val('title')))) return { ok: false, error: '新增經歷請至少填公司或職稱，以及起始年月' };
+  }
+  // 起訖檢查：新增經歷與修改既有經歷都套用；沒改到的那一端用目前的值（還原的用系統原值）
+  const touched = new Set(plan.map((p) => (EXP_FIELD.test(p.field) || NEWEXP_FIELD.test(p.field) ? p.field.replace(/:[a-z]+$/, '') : '')).filter(Boolean));
+  for (const base of touched) {
+    const eff = (part: string): string => {
+      const f = `${base}:${part}`;
+      const p = plan.find((x) => x.field === f);
+      const prev = db.prepare('SELECT value, original FROM corrections WHERE sha = ? AND field = ?').get(b.sha, f) as Row | undefined;
+      if (p) return p.value || (prev ? ((prev.original as string) ?? '') : p.current);
+      if (base.startsWith('newexp:')) return prev ? ((prev.value as string) ?? '') : '';
+      const x = exps[+base.split(':')[1]];
+      return x ? expValue(x, part) : '';
+    };
+    const err = expRangeError(eff('start'), eff('end'));
+    if (err) return { ok: false, error: err };
   }
   if (plan.some((p) => p.value) && !reason) return { ok: false, error: '請寫修正原因（修正時原因必填）' };
   const at = dateToIsoTaipei(now);

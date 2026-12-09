@@ -35,6 +35,14 @@ const CHANNEL_BY_DOMAIN: Array<[RegExp, 'A' | 'B' | 'C' | 'D']> = [
   [/@bank-a\./, 'A'], [/@bank-b\./, 'B'], [/@parttime-c\./, 'C'], [/@talent-d\./, 'D'],
 ];
 
+/** 寄件者是人力銀行等平台、公司自己的信箱，或 noreply 一類的系統信箱（不是應徵者本人）。「轉成履歷」預填 Email 時不採用這些地址（2026-12-09 驗收第 2 項）。 */
+export function isSystemSender(addr: string): boolean {
+  const a = (addr ?? '').trim().toLowerCase();
+  if (!a || !a.includes('@')) return true;
+  if (a.endsWith(COMPANY_DOMAIN) || CHANNEL_BY_DOMAIN.some(([re]) => re.test(a))) return true;
+  return /^(no-?reply|do-?not-?reply|donotreply|notify|notification|notifications|system|mailer-daemon|postmaster|bounce|service|news(letter)?)([._+-]|@)/.test(a);
+}
+
 interface Forward {
   origAddr: string;
   origDate: string | null;

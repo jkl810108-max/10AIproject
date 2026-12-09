@@ -199,7 +199,8 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   });
   // 最缺人：有設定名額的職缺用「名額－已進面試」最大者；都沒設定時照舊用符合人數最少者推估
   const withQuota = jobs.filter((j) => j.quota !== null);
-  const scarcest = withQuota.length
+  // 2026-12-09 驗收第 7 項：這段期間一封信都沒收到時，不推估最缺人的職缺（也就不會有刊登建議）；有信件的期間照原邏輯
+  const scarcest = !(subs.length + nonResume.length) ? null : withQuota.length
     ? [...withQuota].sort((a, b) => (b.gap as number) - (a.gap as number) || a.pass - b.pass)[0]
     : [...jobs].sort((a, b) => a.pass - b.pass || a.pending - b.pending || b.people - a.people)[0] ?? null;
   const dayUnit = POLICY.overdue.unit === 'workday' ? '個工作天' : '天';
@@ -235,6 +236,11 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
 export function mailLines(r: Report): string[] {
   const o = r.overview;
   const s = r.scarcest;
+  if (!o.mails) {
+    // 本期沒有收到信件：不寫管道比較、最缺人職缺與刊登建議，只留期間與逾期（積件是從全部履歷算的，仍要提醒）
+    return [`上週（${md(r.weekStart)}–${md(r.weekEnd)}）本期沒有收到信件，因此不列最缺人的職缺與刊登建議。`,
+      `截至 ${md(r.asOf)} 有 ${r.overdue.length} 筆履歷收到超過 ${r.overdueDays} ${r.labels.dayUnit}尚未處理${o.overdueBacklog ? `（其中 ${o.overdueBacklog} 筆是上週以前收件的積件）` : ''}。`];
+  }
   const lines = [`上週（${md(r.weekStart)}–${md(r.weekEnd)}）招募信箱共收到 ${o.mails} 封信，其中履歷 ${o.resumes} 封、應徵者 ${o.people} 人（重複投遞已合併計算，少計 ${o.mergedExtra} 封${o.dupPending ? `；另有 ${o.dupPending} 組疑似重複待確認，確認後人數可能再減少` : ""}），非履歷信件 ${o.nonResume} 封不列入統計。`];
   const groups = r.channelGroups.filter((g) => g.type !== '未對應職缺');
   if (groups.length) {
@@ -274,6 +280,7 @@ export function renderManagerHtml(r: Report): string {
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
 <h1>招募週報</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}（統計截止日 ${r.asOf} ${r.labels.week}）　製表日：${r.generatedAt}</p>
 <div class="note">本週報只含彙總數字，不含任何應徵者姓名、聯絡資料，也不含任何受保護的個人屬性（系統依規定不保存）。標示「暫定」的定義尚待招募專員與用人主管確認。</div>
+${r.overview.mails ? '' : '<p class="note"><b>本期沒有收到信件</b>：不列最缺人的職缺與刊登建議。</p>'}
 <h2>重點摘要</h2><ol>${r.email.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>
 <h2>一、收信量與人數</h2><table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
 ${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}${td('逾期未處理（本週收件）', r.overview.overdueWeek, `本週收件、超過 ${r.overdueDays} ${r.labels.dayUnit}未處理`)}${td('逾期積件（上週以前收件）', r.overview.overdueBacklog, `截至 ${r.asOf} 仍未處理`)}</table>

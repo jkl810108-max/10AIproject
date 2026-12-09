@@ -32,6 +32,8 @@
 - **通勤**（2026-12-08 依使用者要求）：A／B 的「通勤」欄、轉成履歷的「通勤／Commute」欄存在 `submissions.commute`（舊資料庫開啟時補欄位），履歷資料表在聯絡資料下方灰色小字、並排比較多一列「通勤（應徵者自填）」；只顯示，不影響判定與旗標。
 - **人數說明**（2026-12-08 依使用者要求）：郵件匣上方寫「應徵 N 筆（同一人投兩個職缺算 2 筆）｜不重複 N 人｜履歷信 N 封」（`/api/status` 的 candidates＝人＋職缺、people＝`personGroupsOf()` 不重複人數、submissions＝履歷信）；儀表板「投遞人數」＝不重複的人。只改文字，不改算法。
 - **驗收修正 F1–F6**（2026-12-08；測試 `test/acceptance-fix.test.ts`）：F1 沒有逐段經歷、只有敘述文字時，正職年資顯示「待確認（經歷為敘述文字，無法逐段計算）」（`tenureText({…, freeText})`，履歷資料表、比較表、主管名單同一個函式；真的沒有正職經歷仍是 0），「修正履歷欄位」可「＋ 新增一段經歷」（`newexp:<序號>:company|title|start|end|type|duties`，匯入時接在系統經歷之後，工作內容預填經歷原文，可刪除）；F2 見旗標；F3 覆核儲存的錯誤寫在該列（`.rvmsg`）並跳出 `window.toast()`，儲存成功後保留捲動位置（`snapScroll`／`restoreScroll`）；F4 週報非履歷信件已有說明的不再重複列；F5 搜尋框的「|」也適用於姓名（`quickSearch`）；F6 進階搜尋「應徵」欄顯示職缺名稱。`startServer()` 啟動時先 `rescore()`（只動 evaluations），程式更新後旗標與判定不必等下次匯入。
+- **人資驗收 7 項**（2026-12-09；測試 `test/acceptance-1209.test.ts`）：經歷起訖由 `dupes.ts` 的 `expRangeError()` 檢查（`saveCorrections` 對新增與修改都套用，沒改到的一端用目前值；前端 `dupes.js` 的 `rangeErr()` 同一規則，「仍在職」不擋）；修正區錯誤一律用 `rowErr()` 寫在該列並把游標移到該欄位（不要再用頁面上方的 `say()` 顯示錯誤）；轉成履歷的 Email 預填用寄件者，`ingest.ts` 的 `isSystemSender()`（平台網域、公司網域、noreply 一類）不帶入；`saveManualResume` 遇到電話或 Email 相同的既有應徵者（`findExistingApplicants()`）先回 `duplicates`，前端確認後帶 `confirmDuplicate` 再送（只提醒，合併與統計規則沒改；是否排除重複待使用者決定）；「正職年資至少」用 common.js 的 `window.checkYears()`（負數提示、不套用）；週報期間 0 封信時 `scarcest` 為 null、`mailLines()` 只寫「本期沒有收到信件」與逾期。
+- **對照訪談逐字稿後的決定**（2026-12-09，使用者逐題決定）：Docker／K8s 維持加分；逾期停止條件改成一定要勾已回覆（`config/policy.json` 的 `overdue.stopOn: replied`，經人資規則選項儲存，使用者的決定，不要改回）；只能週末排班＝未達維持，依據是**職缺說明**（不是訪談逐字稿，逐字稿沒提）；可能適合維持兩層；自薦／內推的自傳與敘述經歷在 `freetext.ts` 的 `scrubSensitive()` 先用 `maskSensitive()` 遮蔽再存；測試職缺 001 影響週報先不處理，等人資。
 - 尚未做：主管自行查詢（待 I31 決定主管能看哪些欄位）。
 
 ## 移植功能的規則（皆為暫定，使用者尚未全部確認；不要自行改動，要改請先問）

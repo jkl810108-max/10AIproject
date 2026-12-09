@@ -69,7 +69,7 @@
 
   async function run() {
     await init();
-    const body = { conditions: cond.value, mode: mode.value, scopes: scopes(), minYears: yrs.value, includeUnknown: unk.checked, channel: ch.value, job: job.value, sort: sort.value, showAll: showAll.checked };
+    const body = { conditions: cond.value, mode: mode.value, scopes: scopes(), minYears: window.checkYears(yrs), includeUnknown: unk.checked, channel: ch.value, job: job.value, sort: sort.value, showAll: showAll.checked };
     const my = ++seq;
     const res = await (await fetch('/api/search', { method: 'POST', headers: H, body: JSON.stringify(body) })).json();
     if (my !== seq) return; // 已經有更新的搜尋送出，丟掉這次較舊的結果

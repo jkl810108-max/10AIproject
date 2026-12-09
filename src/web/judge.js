@@ -327,7 +327,7 @@
   }
 
   // 與「履歷資料表」相同的篩選條件（比對規則共用 window.matchResume）
-  const filters = () => ({ q: $('#jq').value, ch: $('#jch').value, yr: $('#jyr').value, yu: $('#jyu').checked, cs: $('#jcs').value, ck: $('#jcert').value, lk: $('#jlang').value, st: $('#jsal').value, lo: $('#jsmin').value, hi: $('#jsmax').value });
+  const filters = () => ({ q: $('#jq').value, ch: $('#jch').value, yr: window.checkYears($('#jyr')), yu: $('#jyu').checked, cs: $('#jcs').value, ck: $('#jcert').value, lk: $('#jlang').value, st: $('#jsal').value, lo: $('#jsmin').value, hi: $('#jsmax').value });
   function salaryUi() {
     const on = ['月薪', '時薪'].includes($('#jsal').value);
     $('#jsmin').disabled = !on; $('#jsmax').disabled = !on;

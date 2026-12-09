@@ -1,10 +1,21 @@
 // 自薦信（純文字）與內推 Word 履歷：格式不固定，以規則盡量結構化，抓不到的原文保留並警示。
 import type { Submission } from '../types.ts';
+import { maskSensitive } from '../lib/sensitive.ts';
 import { docxToText } from '../lib/text.ts';
 import { blankSubmission, extractUrls, makeExperience, splitCompanyTitle } from './common.ts';
 import type { ExpInput } from './common.ts';
 
 const END_WORDS = /^(現在|至今|迄今|仍在職)$/;
+
+/** 自傳與敘述文字整段保存前，逐行遮蔽敏感欄位（性別、年齡、生日、婚姻、身高體重、國籍等；2026-12-09：原本自薦信最後一段整段存成自傳，沒有遮蔽）。 */
+function scrubSensitive(s: Submission): Submission {
+  for (const k of ['autobiography', 'freeTextExperience'] as const) {
+    const before = s[k] ?? '';
+    const after = before.split('\n').map(maskSensitive).join('\n');
+    if (after !== before) { s[k] = after; if (!s.sensitiveRemoved.includes('自傳／敘述中的敏感欄位（已遮蔽）')) s.sensitiveRemoved.push('自傳／敘述中的敏感欄位（已遮蔽）'); }
+  }
+  return s;
+}
 
 function field(text: string, label: string): string {
   const m = new RegExp(`^${label}[:：]\\s*(.+)$`, 'm').exec(text);
@@ -72,7 +83,7 @@ export function parseSelfPitch(subject: string, body: string): Submission {
     s.freeTextExperience = body.trim();
     s.warnings.push('自薦信經歷為敘述文字，無法逐段結構化，年資需人工確認');
   }
-  return s;
+  return scrubSensitive(s);
 }
 
 /** 內推：信件本文很短，履歷在 Word 附件。 */
@@ -127,7 +138,7 @@ export function parseReferralText(text: string): Submission {
   const ai = toks.indexOf('自傳');
   if (ai >= 0) s.autobiography = toks.slice(ai + 1).join('\n');
   if (!s.experiences.length) s.warnings.push('內推 Word：未解析到工作經歷');
-  return s;
+  return scrubSensitive(s);
 }
 
 /**

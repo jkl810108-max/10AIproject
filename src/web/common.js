@@ -18,6 +18,8 @@ window.fit8=(w)=>{w.classList.add('fit8');const t=w.querySelector('table');if(t)
 document.querySelectorAll('.wrap.fit8').forEach(w=>window.fit8(w));document.addEventListener('toggle',e=>{if(e.target.open)e.target.querySelectorAll('.wrap.fit8').forEach(window.fitWrap)},true);
 // 短暫提示（右下角，約 3 秒消失）：用在操作位置離頁面上方訊息很遠時（F3，2026-12-08）
 window.toast=(t,ok)=>{let b=document.getElementById('toast');if(!b){b=el('div',{id:'toast',className:'toast'});document.body.append(b)}b.textContent=t;b.className='toast '+(ok?'ok':'err');b.hidden=false;clearTimeout(window.toast._t);window.toast._t=setTimeout(()=>{b.hidden=true},3000)};
+// 2026-12-09 驗收第 6 項：「正職年資至少」只接受 0 以上的數字；輸錯時在欄位旁提示（紅框＋說明），這個條件先不套用。履歷資料表、履歷覆核、進階搜尋共用
+window.checkYears=(inp)=>{const v=inp.value.trim();const bad=(v!==''&&!(Number.isFinite(+v)&&+v>=0))||(v===''&&!!(inp.validity&&inp.validity.badInput));const lab=inp.closest('label')||inp;let m=lab.nextElementSibling&&lab.nextElementSibling.classList.contains('yrerr')?lab.nextElementSibling:null;if(bad){if(!m){m=el('span',{className:'err yrerr',style:'font-size:13px;margin-left:4px'});lab.after(m)}m.textContent='正職年資請填 0 以上的數字（這個條件先不套用）';inp.style.borderColor='#b00020';inp.setAttribute('aria-invalid','true')}else{if(m)m.remove();inp.style.borderColor='';inp.removeAttribute('aria-invalid')}return bad?'':v};
 window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.className='fx';const g=document.createElement('colgroup');for(const w of widths){const c=document.createElement('col');c.style.width=w+'%';g.append(c)}t.append(g,...kids);return t};
 const $=(s)=>document.querySelector(s);let data=[];
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))e[a]=v;e.append(...k);return e};

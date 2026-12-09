@@ -7,12 +7,13 @@
 import { readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import type { IngestResult } from './ingest.ts';
+import { isSystemSender } from './ingest.ts';
 import { extractAttachment } from './lib/attachments.ts';
-import { JOBS, matchJob } from './lib/jobs.ts';
+import { JOBS, jobName, matchJob } from './lib/jobs.ts';
 import { parseEml } from './lib/mime.ts';
 import type { ParsedMail } from './lib/mime.ts';
 import { MASK, maskSensitive } from './lib/sensitive.ts';
-import { dateToIsoTaipei, htmlToLines } from './lib/text.ts';
+import { dateToIsoTaipei, htmlToLines, normEmail, normPhone } from './lib/text.ts';
 import { blankSubmission, extractUrls, makeExperience, scanInjection, splitCompanyTitle } from './parsers/common.ts';
 import type { ExpInput } from './parsers/common.ts';
 import type { Channel, Submission } from './types.ts';
@@ -209,7 +210,10 @@ function buildSubmission(t: MailText, manual?: ManualResume): Submission {
     (section === 'exp' ? expLines : restLines).push(k);
   }
   const matchText = (sawExp ? expLines : restLines).join('\n');
-  if (!s.email) s.email = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(text.replace(mail.fromAddr, ''))?.[0] ?? '';
+  // Email 預填（2026-12-09 驗收第 2 項）：寄件者是應徵者本人時用寄件者地址；寄件者是人力銀行等平台、公司或系統信箱時不帶入，
+  // 改從信件內文找（同樣略過平台、公司與系統信箱，例如回信引用的招募信箱）。專員仍可在表單修改。
+  if (!s.email && !isSystemSender(mail.fromAddr)) s.email = mail.fromAddr.trim();
+  if (!s.email) s.email = [...text.matchAll(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g)].map((m) => m[0]).find((a) => a !== mail.fromAddr && !isSystemSender(a)) ?? '';
   if (!s.phone) s.phone = /(?<!\d)(09\d{2}-?\d{3}-?\d{3}|0\d{1,2}-?\d{3,4}-?\d{4})(?!\d)/.exec(text)?.[1] ?? '';
   if (!s.name) {
     const m = /[】\]]\s*([^【】[\]]{2,40}?)\s*$/.exec(mail.subject.trim()) ?? /[－-]\s*(\S{2,20})\s*$/.exec(mail.subject.trim());
@@ -274,10 +278,23 @@ export function applyManualResumes(results: Array<{ path: string; res: IngestRes
   });
 }
 
-type Result = { ok: true } | { ok: false; error: string };
+/** 電話或 Email 與既有應徵者相同的履歷（轉成履歷前提醒用）。 */
+export interface DupHit { name: string; jobTitle: string; channel: string; receivedAt: string; by: string }
+type Result = { ok: true } | { ok: false; error: string; duplicates?: DupHit[] };
 const now8 = (d: Date): string => dateToIsoTaipei(d);
 
-export function saveManualResume(db: DatabaseSync, i: Partial<ManualResume>, now: Date = new Date()): Result {
+/** 2026-12-09 驗收第 2 項：找電話或 Email（正規化後）與這次要轉入的人相同的既有履歷（不含這封信本身）。只提醒，不改合併規則。 */
+export function findExistingApplicants(db: DatabaseSync, sha: string, phone: string, email: string): DupHit[] {
+  const p = normPhone(phone), e = normEmail(email);
+  if (!p && !e) return [];
+  const rows = db.prepare('SELECT s.name, s.phone, s.email, s.job_code, s.channel, s.received_at FROM submissions s JOIN emails m ON m.file = s.file WHERE m.sha256 != ? ORDER BY s.received_at').all(sha) as Row[];
+  return rows.flatMap((r) => {
+    const by = [p && normPhone(r.phone as string) === p ? '電話' : '', e && normEmail(r.email as string) === e ? 'Email' : ''].filter(Boolean);
+    return by.length ? [{ name: r.name as string, jobTitle: jobName(r.job_code as string), channel: r.channel as string, receivedAt: String(r.received_at ?? '').slice(0, 10), by: by.join('、') }] : [];
+  });
+}
+
+export function saveManualResume(db: DatabaseSync, i: Partial<ManualResume> & { confirmDuplicate?: boolean }, now: Date = new Date()): Result {
   const sha = String(i.sha256 ?? '');
   if (!/^[0-9a-f]{64}$/.test(sha)) return { ok: false, error: '信件代碼格式不對' };
   const mail = db.prepare('SELECT kind FROM emails WHERE sha256 = ? LIMIT 1').get(sha) as Row | undefined;
@@ -296,13 +313,16 @@ export function saveManualResume(db: DatabaseSync, i: Partial<ManualResume>, now
   if (!(CHANNELS as string[]).includes(v.channel)) return { ok: false, error: '請選管道' };
   if (!v.reason) return { ok: false, error: '請填理由（為什麼判斷這封是履歷）' };
   if (v.name.length > 60 || v.phone.length > 40 || v.email.length > 200 || v.reason.length > 1000) return { ok: false, error: '內容太長' };
+  // 電話或 Email 與既有應徵者相同：先回給畫面讓專員確認或取消（確認後帶 confirmDuplicate 再送一次）
+  const dups = findExistingApplicants(db, sha, v.phone, v.email);
+  if (dups.length && i.confirmDuplicate !== true) return { ok: false, error: '電話或 Email 與既有應徵者相同，請確認是否仍要轉入', duplicates: dups };
   const at = now8(now);
   db.exec('BEGIN');
   try {
     db.prepare(`INSERT OR REPLACE INTO mail_as_resume (sha256, name, phone, email, job_code, channel, reason, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(sha, v.name, v.phone, v.email, v.jobCode, v.channel, v.reason, at);
     db.prepare('INSERT INTO mail_as_resume_log (sha256, action, detail, reason, logged_at) VALUES (?, ?, ?, ?, ?)')
-      .run(sha, 'convert', JSON.stringify({ name: v.name, phone: v.phone, email: v.email, jobCode: v.jobCode, channel: v.channel }), v.reason, at);
+      .run(sha, 'convert', JSON.stringify({ name: v.name, phone: v.phone, email: v.email, jobCode: v.jobCode, channel: v.channel, ...(dups.length ? { duplicateConfirmed: dups.map((d) => `${d.name}（${d.jobTitle}，${d.by}相同）`) } : {}) }), v.reason, at);
     db.prepare('DELETE FROM mail_trash WHERE sha256 = ?').run(sha); // 從垃圾桶轉入的，一併移出垃圾桶
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
