@@ -390,4 +390,11 @@
   window.reloadJudge = load;
   // 儀表板的卡片與待辦：切到履歷覆核並套用「覆核」篩選（回到全部表格）
   window.openReview = (rv) => { $('#jrv').value = rv || ''; view = ''; if (window.showPage) window.showPage('p4'); };
+  // 履歷資料表右側「所選候選人」的「到履歷覆核處理」：切到本頁並篩出這個人（職缺＋姓名搜尋），在這裡標決定（2026-12-09）
+  window.openReviewFor = (job, name) => {
+    const sel = $('#jjob');
+    if (job && ![...sel.options].some((o) => o.value === job)) sel.add(new Option(window.jobName(job), job)); // 第一次進本頁前選單還沒載入，先放一個，load() 會保留
+    sel.value = job || ''; $('#jq').value = name || ''; $('#jrv').value = ''; $('#jst').value = ''; view = '';
+    if (window.showPage) window.showPage('p4');
+  };
 })();

@@ -362,6 +362,42 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 .filters{background:#f8fafc;border-color:#e2e8f0;border-radius:8px}
 .ops{border-color:#cbd5e1;border-radius:8px}.ops legend{color:#1e293b}
 @media (max-width:1279px){.grp{display:none}.tab::before{display:none}.side{position:static;width:auto;padding:10px 12px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}.brand{border:0;margin:0;padding:0}.tabs{flex-direction:row;flex-wrap:wrap}.tab{width:auto;padding:7px 12px}.tab.on{box-shadow:inset 0 -3px 0 #3b82f6}.main{margin-left:0;padding:10px 10px 20px}.card{padding:14px 12px}}
+/* ---- 森林綠主題（2026-12-09 依使用者要求；參考 recruitment-ui-10-styles.html 的 .theme-forest，只換配色，不改版面結構） ---- */
+:root{--nav:#173c2f;--accent:#236c4d;--accent-d:#1b563d;--surface:#ecf4ed;--paper:#fbfdf9;--hero:#dbeee0;--line:#cbded2;--ink:#213d33;--muted:#4c6658;--soft:#e6f2e9}
+body{background:var(--surface);color:var(--ink)}
+.side{background:var(--nav)}.brand{border-bottom-color:#2d5a49}.brand small{color:#a9c9b7}.logo{background:var(--accent)}.grp{color:#93b8a5}
+.tab{color:#e3f3ea}.tab:hover{background:#21503f}.tab.on{background:#2f6d53;color:#fff;font-weight:700;box-shadow:inset 4px 0 0 #a6e3c2}
+.crumb{color:var(--muted)}.crumb b{color:var(--ink)}
+.card{background:var(--paper);border-color:var(--line);border-radius:15px;box-shadow:0 2px 6px #1a5c3012}
+.card h1{color:var(--ink);background:var(--hero);border-radius:10px;padding:10px 16px;margin:0 0 14px}.card h2{color:var(--ink)}
+th{background:#1f5a41;border-color:#2d6b50}td{border-color:var(--line)}tbody tr:nth-child(even){background:#f3f8f4}
+select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:hover{background:var(--soft)}
+.primary,button.primary{background:var(--accent);border-color:var(--accent);color:#fff}.primary:hover,button.primary:hover{background:var(--accent-d)}
+.bar label{color:var(--ink)}.wrap{border-color:var(--line)}.filters{background:#f2f8f3;border-color:var(--line)}.ops{border-color:var(--line)}.ops legend{color:var(--accent)}
+.poplink{color:var(--accent)}a{color:var(--accent)}.syscard{border-color:var(--line)}.msg{color:var(--muted)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* 履歷資料表＝候選人工作台：上方統計、左側搜尋／篩選／清單、右側所選候選人。右欄只在 1600 以上才並排，1024～1599 放在清單下方，保住 14 欄表格標題全部可見 */
+.rkpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 12px}
+.rkpi{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:9px 14px;min-width:0}
+.rkpi span{display:block;color:var(--muted);font-size:13px}.rkpi strong{display:block;font-size:24px;line-height:1.25;color:var(--ink)}.rkpi small{display:block;color:var(--muted);font-size:11.5px;overflow-wrap:anywhere}
+.wb{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.wbmain,.wbside{min-width:0}
+@media (min-width:1600px){.wb{grid-template-columns:minmax(0,1fr) 330px}.wbside{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
+.rdcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:13.5px}
+.rdcard h3{margin:0 0 2px;font-size:18px;color:var(--ink)}.rdcard .dim{color:var(--muted)}
+.rdsec{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.rdsec h4{margin:0 0 6px;font-size:14px;color:var(--accent)}
+.rdkv{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:3px 8px;margin:0}.rdkv dt{color:var(--muted)}.rdkv dd{margin:0;overflow-wrap:anywhere}
+.rdjob{margin:8px 0;padding:8px 10px;background:#f4f9f5;border:1px solid var(--line);border-radius:8px}.rdjob b{color:var(--ink)}
+.mustl{margin:6px 0 0}.mustl .ev{color:var(--muted);font-size:12px;margin:2px 0 0 4px;border-left:2px solid var(--line);padding-left:6px;overflow-wrap:anywhere}.mustl .ev mark{background:#fff1a8}
+.stp{display:inline-block;padding:0 8px;border-radius:999px;font-size:12px;line-height:20px;font-weight:700;white-space:nowrap}
+.st-pass{background:#d5efdd;color:#17603d}.st-pending{background:#fff1d6;color:#8a5a00}.st-fail{background:#fde4e4;color:#a01818}.st-none{background:#e6ece8;color:#4c6658}
+.rdacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#rtable tbody tr{cursor:pointer}#rtable tbody tr:hover{background:var(--soft)}#rtable tbody tr.sel{background:#d6ecdd;box-shadow:inset 4px 0 0 var(--accent)}
+@media (max-width:1279px){.tab.on{box-shadow:inset 0 -3px 0 #a6e3c2}}
+/* 手機：單欄；導覽改成可橫向滑動的一排；表格的橫向捲動只在表格自己的框內 */
+@media (max-width:760px){.side{flex-direction:column;align-items:stretch;gap:8px;padding:10px;overflow:hidden}.tabs{width:100%;min-width:0;box-sizing:border-box;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}.tab{flex:none;white-space:nowrap}
+.main{padding:8px 8px 20px}.card{padding:12px 10px}.card h1{font-size:20px;padding:8px 12px}.rkpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.rkpi strong{font-size:20px}
+.bar label{display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.bar input,.bar select{max-width:100%}
+.wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}.wrap > table.fx{min-width:720px}#rtable{min-width:980px}}
 </style></head><body>
 <aside class="side"><div class="brand"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span></div>
 <!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝匯入＋無法判斷郵件＋重複與修正、已人工轉成履歷的信、垃圾桶）／履歷（履歷資料表、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料表頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><button class="tab" data-p="p10">儀表板</button><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p11">已人工轉成履歷的信</button><button class="tab" data-p="p12">垃圾桶</button><div class="grp">履歷</div><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><div class="grp">維護</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p13">人資規則選項</button><button class="tab" data-p="p9">系統</button></nav></aside>
@@ -369,6 +405,8 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <div class="card">
 <div id="p1" class="page">
 <h1>履歷資料表</h1>
+<div class="rkpis" id="rkpis" aria-label="統計"></div>
+<div class="wb"><div class="wbmain">
 <div class="bar"><label>職缺 <select id="rjob"><option value="">全部</option></select></label>
 <label>搜尋 <input id="rq" placeholder="姓名、技能或經歷內容" style="width:200px"></label> <a href="#p7" id="radv" title="帶著目前的搜尋詞、管道、年資到本頁下方的「進階搜尋」：可用多個條件並看到命中的原文">進階搜尋 ↓</a><span class="msg" id="rcount"></span></div>
 <div class="msg" style="margin:-6px 0 6px;color:#666">搜尋框與「進階搜尋」用同一套比對：含工作內容；英文以完整單字比對（Java 不會找到 JavaScript，只寫 MySQL 的人要另外搜 MySQL）；可用「|」表示「或」，例如 SQL | MySQL。</div>
@@ -385,6 +423,7 @@ th{background:#1e293b;color:#fff;border-color:#334155}td{border-color:#e2e8f0}tb
 <button id="rreset">重設條件</button>
 </div>
 <div class="wrap fit8" id="rwrap"><table id="rtable" class="fx"><colgroup><col style="width:8%"><col style="width:5.5%"><col style="width:16%"><col style="width:8.5%"><col style="width:6%"><col style="width:6.5%"><col style="width:5.5%"><col style="width:5%"><col style="width:5%"><col style="width:7%"><col style="width:7%"><col style="width:5%"><col style="width:6.5%"><col style="width:5.5%"></colgroup><thead><tr><th>職缺</th><th>姓名</th><th>聯絡資料</th><th>投遞</th><th>學歷</th><th>正職年資</th><th>技能</th><th>證照</th><th>語言</th><th>期望薪資</th><th>可到職日</th><th>作品集</th><th>工作經歷</th><th>提醒</th></tr></thead><tbody id="rrows"></tbody></table></div>
+</div><aside class="wbside" id="rdetail" aria-live="polite" aria-label="所選候選人"></aside></div>
 <div id="p7" class="advsec"></div>
 </div>
 <div id="p3" class="page" hidden>
