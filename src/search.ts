@@ -10,6 +10,7 @@ import type { CondResult } from './lib/match.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
 import { loadRules } from './rules.ts';
 import { monthsText, tenureText } from './lib/exp.ts';
+import { NO_COUNTY, countyOfResidence } from './report.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -20,15 +21,16 @@ CREATE TABLE IF NOT EXISTS search_preset_log (id INTEGER PRIMARY KEY AUTOINCREME
 
 export interface SearchParams {
   conditions: string; mode?: 'all' | 'any'; scopes?: string[]; minYears?: number; includeUnknown?: boolean;
-  channel?: string; job?: string; sort?: 'received' | 'hits' | 'tenure' | 'name'; showAll?: boolean;
+  channel?: string; job?: string; /** 居住縣市（countyOfResidence；認不出＝未填／無法辨識）。 */ county?: string; sort?: 'received' | 'hits' | 'tenure' | 'name'; showAll?: boolean;
 }
 export interface PersonView {
   key: string; /** 此人所有的候選人鍵（每個應徵職缺一個） */ keys: string[]; view: JudgeView; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; months: number; unknown: number; tentative: number;
   judge: Array<{ job: string; status: string; bonus: number }>;
+  /** 居住縣市（此人各份履歷的居住地辨識成縣市）。 */ counties: string[];
 }
 export interface SearchRow {
   key: string; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; fulltime: string; months: number; unknown: number;
-  matchedCount: number; passes: boolean; judge: PersonView['judge'];
+  matchedCount: number; passes: boolean; judge: PersonView['judge']; counties: string[];
   conditions: Array<{ alts: string[]; matched: boolean; hits: Array<{ kw: string[]; field: string; snippet: string }> }>;
 }
 
@@ -48,6 +50,7 @@ export function loadPeople(db: DatabaseSync): PersonView[] {
       firstReceivedAt: vs.map((v) => v.firstReceivedAt).sort()[0], months: (c.fulltime_months as number) ?? 0, unknown: (c.fulltime_unknown_count as number) ?? 0,
       tentative: (c.fulltime_tentative_count as number) ?? 0,
       judge: vs.flatMap((v) => (ev.all(v.key) as Row[]).map((e) => ({ job: e.job_code as string, status: e.status as string, bonus: e.bonus_count as number }))),
+      counties: [...new Set(vs.map((v) => countyOfResidence(cand.get(v.key)?.residence)))],
     };
   });
 }
@@ -55,7 +58,7 @@ export function loadPeople(db: DatabaseSync): PersonView[] {
 const validScopes = (s: string[] | undefined): string[] => { const ok = new Set(SCOPES.map(([k]) => k)); const v = (s ?? []).filter((x) => ok.has(x)); return v.length ? v : DEFAULT_SEARCH_SCOPES; };
 const fulltimeText = (pr: PersonView): string => tenureText({ months: pr.months, unknownCount: pr.unknown, tentativeCount: pr.tentative, freeText: !pr.view.experiences.length && !!(pr.view.freeText ?? '').trim() });
 
-export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number; shown: number; conditions: string[][]; rows: SearchRow[] } {
+export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number; shown: number; conditions: string[][]; rows: SearchRow[]; countyOptions: string[] } {
   const conds = parseConditions(p.conditions);
   const scopes = validScopes(p.scopes);
   const mode = p.mode === 'any' ? 'any' : 'all';
@@ -64,6 +67,7 @@ export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number
   for (const pr of all) {
     if (p.job && !pr.jobs.includes(p.job)) continue;
     if (p.channel && !pr.channels.includes(p.channel)) continue;
+    if (p.county && !pr.counties.includes(p.county)) continue;
     const yrs = Number(p.minYears);
     if (yrs > 0 && !(pr.months >= yrs * 12 || (p.includeUnknown && pr.unknown > 0 && pr.months < yrs * 12))) continue;
     const res: CondResult[] = conds.length ? matchResume(pr.view, conds, scopes).map(asSearch) : [];
@@ -72,14 +76,15 @@ export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number
     if (!passes && !p.showAll) continue;
     rows.push({
       key: pr.key, name: pr.name, jobs: pr.jobs, channels: pr.channels, firstReceivedAt: pr.firstReceivedAt, fulltime: fulltimeText(pr),
-      months: pr.months, unknown: pr.unknown, matchedCount, passes, judge: pr.judge,
+      months: pr.months, unknown: pr.unknown, matchedCount, passes, judge: pr.judge, counties: pr.counties,
       conditions: res.map((r) => ({ alts: r.alts, matched: r.matched, hits: r.hits.slice(0, 3) })),
     });
   }
   const sort = p.sort ?? 'received';
   rows.sort((a, b) => (sort === 'hits' ? b.matchedCount - a.matchedCount || a.firstReceivedAt.localeCompare(b.firstReceivedAt)
     : sort === 'tenure' ? b.months - a.months : sort === 'name' ? a.name.localeCompare(b.name) : a.firstReceivedAt.localeCompare(b.firstReceivedAt)));
-  return { total: all.length, shown: rows.length, conditions: conds, rows };
+  const countyOptions = [...new Set(all.flatMap((x) => x.counties))].sort((a, b) => (a === NO_COUNTY ? 1 : b === NO_COUNTY ? -1 : a.localeCompare(b, 'zh-Hant')));
+  return { total: all.length, shown: rows.length, conditions: conds, rows, countyOptions };
 }
 
 /**

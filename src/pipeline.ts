@@ -9,6 +9,7 @@ import { ingestFile } from './ingest.ts';
 import type { IngestResult } from './ingest.ts';
 import { applyManualResumes, applyReturnedResumes, loadManualResumes, loadReturnedResumes } from './manual-resume.ts';
 import { POLICY } from './policy.ts';
+import { applyTransfers, loadTransfers } from './transfer.ts';
 
 /** 人資規則選項（第 4 題）：選「不存」的欄位在匯入時清空（放在人工修正之後，修正填的也不留）。預設都存。 */
 function applyPrivacy(results: IngestResult[]): void {
@@ -18,6 +19,15 @@ function applyPrivacy(results: IngestResult[]): void {
     if (POLICY.privacy.driverLicense === 'drop') s.driverLicense = '';
     if (POLICY.privacy.autobiography === 'drop') s.autobiography = '';
   }
+}
+
+/** 人才庫轉介：複製來源履歷（已套用人工修正）成目標職缺的應徵；轉介那份自己的人工修正再套一次。 */
+function withTransfers(results: IngestResult[], db: ReturnType<typeof openDb>): IngestResult[] {
+  const list = loadTransfers(db);
+  if (!list.length) return results;
+  const all = applyTransfers(results, list);
+  applyCorrections(all.slice(results.length), loadCorrections(db));
+  return all;
 }
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -35,8 +45,9 @@ export function importDir(dir: string, dbPath: string = DB_PATH): ImportOutcome 
   const db = openDb(dbPath);
   // 人工轉成履歷的信：在去重之前改成履歷
   // 人工轉成履歷／退回履歷：都在去重之前套用
-  const results = applyReturnedResumes(applyManualResumes(files.map((f) => ({ path: join(dir, f), res: ingestFile(join(dir, f)) })), loadManualResumes(db)), loadReturnedResumes(db));
+  let results = applyReturnedResumes(applyManualResumes(files.map((f) => ({ path: join(dir, f), res: ingestFile(join(dir, f)) })), loadManualResumes(db)), loadReturnedResumes(db));
   applyCorrections(results, loadCorrections(db)); // 人工修正在去重之前套用
+  results = withTransfers(results, db);
   applyPrivacy(results);
   const { entries, candidates, links } = dedupe(results, loadDecisions(db));
   writeAll(db, results, entries, candidates, links);
@@ -68,8 +79,9 @@ export function importInbox(dbPath: string = DB_PATH): InboxOutcome {
     }
   }
   const db = openDb(dbPath);
-  const results = applyReturnedResumes(applyManualResumes(raw, loadManualResumes(db)), loadReturnedResumes(db)); // 人工轉成履歷／退回履歷：都在去重之前套用
+  let results = applyReturnedResumes(applyManualResumes(raw, loadManualResumes(db)), loadReturnedResumes(db)); // 人工轉成履歷／退回履歷：都在去重之前套用
   applyCorrections(results, loadCorrections(db));
+  results = withTransfers(results, db);
   applyPrivacy(results);
   const { entries, candidates, links } = dedupe(results, loadDecisions(db));
   writeAll(db, results, entries, candidates, links);

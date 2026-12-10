@@ -32,9 +32,17 @@ export interface JudgeView extends MatchView {
 }
 
 export interface MustResult { id: string; label: string; status: Status; reason: string; evidence: string[] /* 已跳脫的 HTML */ }
-export interface BonusHit { id: string; label: string; evidence: string }
+/** weight：這條加分的權重（評分條件設定，預設 1）。 */
+export interface BonusHit { id: string; label: string; evidence: string; weight?: number }
+/** 加分權重（不設＝1 分）。 */
+export const weightOf = (b: { weight?: number }): number => b.weight ?? 1;
+/** 加分合計（權重相加；權重都是 1 時＝命中條數，排序與原本相同）。 */
+export const scoreOf = (hits: Array<{ weight?: number }>): number => Math.round(hits.reduce((n, b) => n + weightOf(b), 0) * 10) / 10;
+const fmtW = (n: number): string => String(Math.round(n * 10) / 10);
 export interface Judgement {
-  candidateKey: string; jobCode: string; status: Status; must: MustResult[]; bonus: BonusHit[]; bonusTotal: number;
+  candidateKey: string; jobCode: string; status: Status; must: MustResult[]; bonus: BonusHit[];
+  /** score＝命中加分的權重合計；bonusTotal＝全部加分條件的權重合計（權重都是 1 時＝條數）。 */
+  score: number; bonusTotal: number;
   /** 相關年資（明載正職＋正職待確認）；relatedConfirmedMonths 只算明載正職。 */
   relatedMonths: number | null; relatedConfirmedMonths: number | null;
   /** 全部正職年資（與履歷資料表同一個計算函式 tenure()）。 */
@@ -264,7 +272,7 @@ function evalBonus(r: BonusRule, v: JudgeView): BonusHit | null {
 export function judge(v: JudgeView, job: string, rules: JobRules): Judgement {
   if (POLICY.judge.representative !== 'best' || !v.others?.length) return judgeOne(v, job, rules);
   const all = [v, ...v.others].map((x, i) => ({ x, i, j: i === 0 ? judgeOne(v, job, rules) : judgeOne({ ...x, key: v.key, others: undefined }, job, rules) }));
-  const best = [...all].sort((a, b) => STATUS_ORDER[a.j.status] - STATUS_ORDER[b.j.status] || b.j.bonus.length - a.j.bonus.length || a.i - b.i)[0];
+  const best = [...all].sort((a, b) => STATUS_ORDER[a.j.status] - STATUS_ORDER[b.j.status] || b.j.score - a.j.score || a.i - b.i)[0];
   if (best.i === 0) return best.j;
   return { ...best.j, notes: [`依人資規則選項以結果最好的一份判定（${best.x.channels.join('、')}，${best.x.firstReceivedAt.slice(0, 10)}）`] };
 }
@@ -273,7 +281,7 @@ function judgeOne(v: JudgeView, job: string, rules: JobRules): Judgement {
   const must = rules.must.map((r) => evalMust(r, v));
   const st = must.map((m) => m.status);
   const status: Status = st.includes('fail') ? 'fail' : st.includes('pending') ? 'pending' : 'pass';
-  const bonus = rules.bonus.map((b) => evalBonus(b, v)).filter((b): b is BonusHit => !!b);
+  const bonus = rules.bonus.map((b) => { const h = evalBonus(b, v); return h ? (weightOf(b) !== 1 ? { ...h, weight: weightOf(b) } : h) : null; }).filter((b): b is BonusHit => !!b);
   const yearsRule = rules.must.find((r) => r.type === 'years');
   const counted = yearsRule ? relatedItems(yearsRule, v).filter((x) => !x.excluded.length && (x.kind === 'confirmed' || x.kind === 'tentative')) : null;
   const all = tenure(v.experiences); // 與履歷資料表同一個計算函式
@@ -285,7 +293,7 @@ function judgeOne(v: JudgeView, job: string, rules: JobRules): Judgement {
   }
   return {
     notes,
-    candidateKey: v.key, jobCode: job, status, must, bonus, bonusTotal: rules.bonus.length,
+    candidateKey: v.key, jobCode: job, status, must, bonus, score: scoreOf(bonus), bonusTotal: scoreOf(rules.bonus),
     relatedMonths: counted ? monthsUnion(counted.map((x) => x.e)) : null,
     relatedConfirmedMonths: counted ? monthsUnion(counted.filter((x) => x.kind === 'confirmed').map((x) => x.e)) : null,
     allFulltimeMonths: all.months, allTentativeCount: all.tentativeCount,
@@ -304,7 +312,7 @@ const tenureLine = (j: Judgement): string => {
  * 名次（rank）只給「符合」者；待確認者另給「待確認中的順序」（pendingRank），方便安排電話確認，不是名次。
  */
 export function rankJob(rows: Array<{ j: Judgement; v: JudgeView }>): Ranked[] {
-  const sorted = [...rows].sort((a, b) => STATUS_ORDER[a.j.status] - STATUS_ORDER[b.j.status] || b.j.bonus.length - a.j.bonus.length || a.v.firstReceivedAt.localeCompare(b.v.firstReceivedAt));
+  const sorted = [...rows].sort((a, b) => STATUS_ORDER[a.j.status] - STATUS_ORDER[b.j.status] || b.j.score - a.j.score || a.v.firstReceivedAt.localeCompare(b.v.firstReceivedAt));
   let pos = 0, pend = 0;
   return sorted.map(({ j }) => {
     if (j.status === 'pass') pos++;
@@ -312,7 +320,7 @@ export function rankJob(rows: Array<{ j: Judgement; v: JudgeView }>): Ranked[] {
     const order = j.status === 'pass' ? '。排序：分數高者先，同分依投遞時間先到先排' : j.status === 'pending' ? `。條件待確認中排第 ${pend}（同樣依分數高者先、同分先到先排；確認後才會有正式名次）` : '';
     return {
       ...j, rank: j.status === 'pass' ? pos : null, pendingRank: j.status === 'pending' ? pend : null,
-      rankReason: `${STATUS_LABEL[j.status]}；加分 ${j.bonus.length}/${j.bonusTotal} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label).join('、')}）` : ''}${j.notes?.length ? `；提醒：${j.notes.join('；')}` : ''}；${tenureLine(j)}${order}`,
+      rankReason: `${STATUS_LABEL[j.status]}；加分 ${fmtW(j.score)}/${fmtW(j.bonusTotal)} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label + (weightOf(b) !== 1 ? ` ${fmtW(weightOf(b))} 分` : '')).join('、')}）` : ''}${j.notes?.length ? `；提醒：${j.notes.join('；')}` : ''}；${tenureLine(j)}${order}`,
     };
   });
 }
@@ -349,7 +357,7 @@ export function judgeAll(views: JudgeView[], rules: RulesFile): JudgeOutput {
       const tier = recommendTier(j, rules);
       if (!tier) continue;
       const id = personOf(v) + '|' + job, cur = best.get(id);
-      const better = !cur || (tier === 'recommend' && cur.tier !== 'recommend') || (tier === cur.tier && (j.bonus.length > cur.j.bonus.length || (j.bonus.length === cur.j.bonus.length && v.firstReceivedAt < cur.at)));
+      const better = !cur || (tier === 'recommend' && cur.tier !== 'recommend') || (tier === cur.tier && (j.score > cur.j.score || (j.score === cur.j.score && v.firstReceivedAt < cur.at)));
       if (better) best.set(id, { candidateKey: v.key, jobCode: job, tier, j, at: v.firstReceivedAt });
     }
   }
@@ -360,7 +368,7 @@ export function judgeAll(views: JudgeView[], rules: RulesFile): JudgeOutput {
     const pOf = new Map(views.map((v) => [v.key, personOf(v)]));
     const byP = new Map<string, typeof picked>();
     for (const r of picked) { const p = pOf.get(r.candidateKey) ?? r.candidateKey; byP.set(p, [...(byP.get(p) ?? []), r]); }
-    const keep = new Set([...byP.values()].flatMap((list) => [...list].sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'recommend' ? -1 : 1) || b.j.bonus.length - a.j.bonus.length || a.at.localeCompare(b.at)).slice(0, cap)));
+    const keep = new Set([...byP.values()].flatMap((list) => [...list].sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'recommend' ? -1 : 1) || b.j.score - a.j.score || a.at.localeCompare(b.at)).slice(0, cap)));
     picked = picked.filter((r) => keep.has(r));
   }
   const recommended: Recommendation[] = picked.map(({ at: _at, ...r }) => r);
@@ -423,7 +431,7 @@ export function writeEvaluations(db: DatabaseSync, views: JudgeView[], out: Judg
   {
     db.exec('DELETE FROM evaluations'); // 刪除與寫入在同一個交易（由呼叫端開）：失敗就整個還原，不會留下空的判定
     const tenureOf = (j: Judgement) => ({ relatedMonths: j.relatedMonths, relatedConfirmedMonths: j.relatedConfirmedMonths, allFulltimeMonths: j.allFulltimeMonths, allTentativeCount: j.allTentativeCount });
-    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.bonus.length, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, ...tenureOf(e), pendingRank: e.pendingRank, flags: flagsOf(e.candidateKey, e.jobCode), notes: e.notes ?? [] }), rules.version);
-    for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.bonus.length, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, ...tenureOf(r.j), tier: r.tier, flags: flagsOf(r.candidateKey, r.jobCode) }), rules.version);
+    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.score, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, ...tenureOf(e), pendingRank: e.pendingRank, flags: flagsOf(e.candidateKey, e.jobCode), notes: e.notes ?? [] }), rules.version);
+    for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.score, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, ...tenureOf(r.j), tier: r.tier, flags: flagsOf(r.candidateKey, r.jobCode) }), rules.version);
   }
 }

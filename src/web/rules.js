@@ -113,9 +113,10 @@
       }
       if (r.type === 'manual') return [row('要問的問題', textIn(r, 'question')), row('履歷寫到這些字時引用（不改狀態）', groupsIn(r, 'hintGroups', 1, '可留白'))];
     } else {
-      if (r.type === 'keyword') return [row('關鍵字', groupsIn(r, 'groups', 2, '每行一個條件；同義詞用 | 隔開'))];
-      if (r.type === 'toeic') return [row('門檻', '多益至少 ', numIn(r, 'min', { min: 10, step: 5 }), ' 分')];
-      if (r.type === 'weekday_daytime') return [row('說明', el('span', { className: 'dim', textContent: '依 C 打工平台篩選題答案，平日白天有可排班時段就加 1 分' }))];
+      const w = row('權重', numIn(r, 'weight', { min: 0.1, max: 10, step: 0.5, placeholder: '1' }), el('span', { className: 'dim', textContent: '　命中這條加幾分（留白＝1 分）；只影響排序' }));
+      if (r.type === 'keyword') return [row('關鍵字', groupsIn(r, 'groups', 2, '每行一個條件；同義詞用 | 隔開')), w];
+      if (r.type === 'toeic') return [row('門檻', '多益至少 ', numIn(r, 'min', { min: 10, step: 5 }), ' 分'), w];
+      if (r.type === 'weekday_daytime') return [row('說明', el('span', { className: 'dim', textContent: '依 C 打工平台篩選題答案，平日白天有可排班時段就加分' })), w];
     }
     return [row('', el('span', { className: 'err', textContent: '請先選擇類型' }))];
   }
@@ -200,7 +201,8 @@
       changed(); renderJob();
       const ins = body.querySelectorAll('.k-' + kind + ' input[placeholder^="條件名稱"]'); if (ins.length) ins[ins.length - 1].focus();
     };
-    const maxBonus = d.bonus.length;
+    const maxBonus = Math.round(d.bonus.reduce((n, b) => n + (b.weight || 1), 0) * 10) / 10;
+    const weighted = d.bonus.some((b) => b.weight && b.weight !== 1);
     h2 = el('h2', { textContent: heading() });
     body.textContent = '';
     body.append(
@@ -209,24 +211,49 @@
       el('div', { style: BOX + ';background:#f7f9fc' }, el('b', { textContent: '這個職缺怎麼評分：' }),
         el('ul', { style: 'margin:4px 0' },
           el('li', { textContent: '符合＝下面 ' + d.must.length + ' 條必要條件全部符合；有一條履歷沒寫到＝條件待確認（需詢問）；有一條寫了但不符＝未達。不淘汰，都保留紀錄。' }),
-          el('li', { textContent: '加分：下面 ' + maxBonus + ' 條加分條件每命中一條 +1 分（最高 ' + maxBonus + ' 分），只用來排序；分數高者先，同分依投遞時間先到先排。' }),
+          el('li', { textContent: '加分：下面 ' + d.bonus.length + ' 條加分條件' + (weighted ? '每命中一條加該條的權重分數' : '每命中一條 +1 分') + '（最高 ' + maxBonus + ' 分），只用來排序；分數高者先，同分依投遞時間先到先排。' }),
           el('li', { textContent: '關鍵字比對：英文要完整單字相符，全形半形、大小寫視為相同，套用下方的同義詞表；比對技能、證照、工作經歷、學歷、語文、自我推薦、篩選題、作品集連結、自薦內文，不看自傳。' }),
           el('li', { textContent: '投其他職缺的人，若符合這個職缺的必要條件，會列為跨職缺推薦（職缺已關閉就不推薦）。' }))),
       jobBox(j),
       el('div', { className: 'filters', style: d.closed ? 'background:#fff4e5;border-color:#e0b070' : '' },
         el('b', { textContent: '職缺狀態：' }),
         el('label', { style: 'margin:0 12px' }, el('input', { type: 'radio', name: 'jstate', checked: !d.closed, onchange: () => { delete d.closed; changed(); renderJob(); } }), ' 開放中'),
-        el('label', {}, el('input', { type: 'radio', name: 'jstate', checked: !!d.closed, onchange: () => { S.rules[job] = { closed: true, must: d.must, bonus: d.bonus }; changed(); renderJob(); } }), ' 已關閉（招滿或下架）'),
+        el('label', {}, el('input', { type: 'radio', name: 'jstate', checked: !!d.closed, onchange: () => { d.closed = true; changed(); renderJob(); } }), ' 已關閉（招滿或下架）'),
         el('div', { className: 'msg', textContent: d.closed
           ? '已關閉：不再把投其他職缺的人推薦到這個職缺。原本投這個職缺的人仍照常判定、保留紀錄。'
           : '開放中：投其他職缺的人，若符合這個職缺的必要條件，會列在「履歷覆核」下方的跨職缺推薦。' })),
+      reviewBox(d),
       banner,
       el('h3', { textContent: '必要條件（' + d.must.length + ' 條）：全部符合＝符合；有沒寫到的＝條件待確認；寫了但不符＝未達' }),
       el('div', { className: 'k-must' }, ...d.must.map((_, i) => card(d.must, i, 'must'))),
       el('button', { textContent: '＋ 新增必要條件', onclick: () => add('must') }),
-      el('h3', { textContent: '加分條件（' + d.bonus.length + ' 條）：每條 1 分，只用來排序' }),
+      el('h3', { textContent: '加分條件（' + d.bonus.length + ' 條）：每條預設 1 分、可設權重，只用來排序' }),
       el('div', { className: 'k-bonus' }, ...d.bonus.map((_, i) => card(d.bonus, i, 'bonus'))),
       el('button', { textContent: '＋ 新增加分條件', onclick: () => add('bonus') }));
+  }
+
+  // 這個職缺的覆核期限（沒填＝人資規則選項）與履歷覆核時優先顯示的欄位（2026-12-10 依使用者要求）
+  function reviewBox(d) {
+    const od = d.overdue || {};
+    const def = meta.options.overdueDefault;
+    const setOd = (k, v) => { const o = Object.assign({}, d.overdue || {}); if (v === '' || v === undefined) delete o[k]; else o[k] = v; if (Object.keys(o).length) d.overdue = o; else delete d.overdue; changed(); };
+    const days = el('input', { type: 'number', min: 1, max: 60, step: 1, value: od.days ?? '', placeholder: String(def.days), style: 'width:70px', oninput: (e) => setOd('days', e.target.value === '' ? '' : Number(e.target.value)) });
+    const unit = el('select', { onchange: (e) => setOd('unit', e.target.value) }, new Option('（同人資規則選項）', ''), new Option('日曆天', 'calendar'), new Option('工作天（週一到週五）', 'workday'));
+    unit.value = od.unit || '';
+    const rf = d.reviewFields || [];
+    const pick = el('div', {}, ...meta.options.resumeFields.map(([k, t]) => el('label', { style: 'margin-right:12px;white-space:nowrap' }, el('input', { type: 'checkbox', checked: rf.includes(k), onchange: (e) => {
+      const cur = d.reviewFields || [];
+      const next = e.target.checked ? [...cur, k] : cur.filter((x) => x !== k);
+      if (next.length) d.reviewFields = next; else delete d.reviewFields;
+      changed(); order.textContent = orderText();
+    } }), ' ' + t)));
+    const orderText = () => (d.reviewFields && d.reviewFields.length ? '顯示順序（依勾選先後）：' + d.reviewFields.map((k) => (meta.options.resumeFields.find(([x]) => x === k) || [k, k])[1]).join(' → ') : '沒有勾選：履歷覆核照原本的欄位顯示。');
+    const order = el('div', { className: 'dim', textContent: orderText() });
+    return el('fieldset', { style: BOX }, el('legend', { textContent: '覆核期限與覆核優先欄位' }),
+      row('履歷待覆核期限', '收到履歷後超過 ', days, ' ', unit, ' 仍未處理＝逾期',
+        el('div', { className: 'dim', textContent: '留白＝用人資規則選項的設定（目前 ' + def.days + ' 個' + (def.unit === 'workday' ? '工作天' : '日曆天') + '）。履歷覆核的逾期標示、儀表板與週報的逾期人數都照這個職缺的期限算；何時算「已處理」仍依人資規則選項。' })),
+      row('覆核時優先顯示', pick, order,
+        el('div', { className: 'dim', textContent: '勾選的履歷欄位會在履歷覆核的「姓名／聯絡」下方先列出（例如兼職職缺先看可排班時段、居住地、通勤）。只影響顯示，不影響判定。' })));
   }
 
   function addJob() {

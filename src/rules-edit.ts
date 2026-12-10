@@ -12,7 +12,7 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
-import { BONUS_TYPES, MUST_TYPES, getRulesPath, loadRules, validateRules } from './rules.ts';
+import { BONUS_TYPES, MUST_TYPES, RESUME_FIELDS, RESUME_FIELD_KEYS, getRulesPath, loadRules, validateRules } from './rules.ts';
 import type { BonusRule, JobRules, MustRule, RulesFile } from './rules.ts';
 import { judgeAll, loadJudgeViews, rescore } from './judge.ts';
 import type { JudgeOutput } from './judge.ts';
@@ -24,6 +24,8 @@ import { getFlagsPath, loadFlags, reloadFlags } from './flags.ts';
 import type { FlagConfig } from './flags.ts';
 import { DECISIONS } from './review.ts';
 import { importInbox, inboxDirOf } from './pipeline.ts';
+import { REPORT_CONFIG } from './settings.ts';
+import { POLICY } from './policy.ts';
 import { alertText, newlyQualified, talentDecisions } from './talent.ts';
 
 export interface JobCounts { pass: number; pending: number; fail: number; recommend: number; possible: number }
@@ -68,6 +70,9 @@ function cleanBonus(x: Record<string, unknown>): BonusRule {
   const b: BonusRule = { id: str(x.id, 40), label: str(x.label), type };
   if (type === 'keyword') b.groups = groupsOf(x.groups);
   if (type === 'toeic') b.min = num(x.min);
+  // 權重：1 分（預設）不寫進檔案，排序與原本相同
+  const w = num(x.weight);
+  if (w !== undefined && w !== 1) b.weight = w;
   return b;
 }
 
@@ -184,11 +189,20 @@ export function buildSettings(input: RulesEditInput, current: Settings): { ok: t
   if (extra.length) errs.push(`條件裡有不存在的職缺：${extra.join('、')}`);
   const out: Record<string, JobRules> = {};
   for (const c of codes) {
-    const d = (jobsIn as Record<string, { must?: unknown; bonus?: unknown; closed?: unknown }>)[c];
+    const d = (jobsIn as Record<string, { must?: unknown; bonus?: unknown; closed?: unknown; overdue?: unknown; reviewFields?: unknown }>)[c];
     if (!d) { errs.push(`${c}：缺少條件`); continue; }
     const must = Array.isArray(d.must) ? d.must.slice(0, 20).map((x) => cleanMust(obj(x))) : [];
     const bonus = Array.isArray(d.bonus) ? d.bonus.slice(0, 30).map((x) => cleanBonus(obj(x))) : [];
     out[c] = d.closed === true ? { closed: true, must, bonus } : { must, bonus };
+    // 個別職缺的覆核期限（沒填＝用人資規則選項）與覆核優先欄位
+    const od = obj(d.overdue);
+    const days = num(od.days);
+    const unit = od.unit === 'calendar' || od.unit === 'workday' ? od.unit : undefined;
+    if (days !== undefined || unit) out[c].overdue = { ...(days !== undefined ? { days } : {}), ...(unit ? { unit } : {}) };
+    if (Array.isArray(d.reviewFields)) {
+      const rf = [...new Set(d.reviewFields.filter((f): f is string => typeof f === 'string' && RESUME_FIELD_KEYS.includes(f)))].slice(0, 8);
+      if (rf.length) out[c].reviewFields = rf;
+    }
     fillIds(out[c]);
   }
   const maxMust = Math.max(1, ...Object.values(out).map((d) => d.must.length));
@@ -254,6 +268,10 @@ export function diffRules(a: RulesFile, b: RulesFile): string[] {
     if (!a.jobs[code]) continue; // 新職缺在 diffSettings 另外列
     const ca = !!a.jobs[code]?.closed, cb = !!b.jobs[code]?.closed;
     if (ca !== cb) out.push(cb ? `${jobName(code)} 改為已關閉（不再接受其他職缺應徵者的推薦）` : `${jobName(code)} 重新開放（恢復接受跨職缺推薦）`);
+    const odText = (o: JobRules['overdue']): string => (o?.days || o?.unit ? `${o.days ?? '預設天數'} 個${o.unit === 'workday' ? '工作天' : o.unit === 'calendar' ? '日曆天' : '（預設單位）'}` : '用人資規則選項的設定');
+    if (canon(a.jobs[code]?.overdue ?? null) !== canon(b.jobs[code]?.overdue ?? null)) out.push(`${jobName(code)} 覆核期限：${odText(a.jobs[code]?.overdue)} → ${odText(b.jobs[code]?.overdue)}`);
+    const rfText = (x?: string[]): string => (x?.length ? x.map((k) => RESUME_FIELDS.find(([f]) => f === k)?.[1] ?? k).join('、') : '（未指定）');
+    if ((a.jobs[code]?.reviewFields ?? []).join() !== (b.jobs[code]?.reviewFields ?? []).join()) out.push(`${jobName(code)} 覆核優先欄位：${rfText(a.jobs[code]?.reviewFields)} → ${rfText(b.jobs[code]?.reviewFields)}`);
     for (const kind of ['must', 'bonus'] as const) {
       const name = kind === 'must' ? '必要條件' : '加分條件';
       const A = a.jobs[code]?.[kind] ?? [], B = b.jobs[code]?.[kind] ?? [];
@@ -347,7 +365,9 @@ export function formatRules(r: RulesFile): string {
   const head = Object.entries(r).filter(([k]) => k !== 'jobs').map(([k, v]) => `  ${JSON.stringify(k)}: ${k === 'recommend' ? JSON.stringify(v, null, 2).replace(/\n/g, '\n  ') : JSON.stringify(v)}`);
   const jobs = Object.entries(r.jobs).map(([code, d]) => {
     const list = (xs: unknown[]) => (xs.length ? `[\n${xs.map((x) => `        ${JSON.stringify(x).replace(/":/g, '": ').replace(/,"/g, ', "').replace(/^\{/, '{ ').replace(/\}$/, ' }')}`).join(',\n')}\n      ]` : '[]');
-    return `    ${JSON.stringify(code)}: {\n${d.closed ? '      "closed": true,\n' : ''}      "must": ${list(d.must)},\n      "bonus": ${list(d.bonus)}\n    }`;
+    const one = (v: unknown): string => JSON.stringify(v).replace(/":/g, '": ').replace(/,"/g, ', "');
+    const extra = (d.overdue ? `      "overdue": ${one(d.overdue)},\n` : '') + (d.reviewFields ? `      "reviewFields": ${one(d.reviewFields)},\n` : '');
+    return `    ${JSON.stringify(code)}: {\n${d.closed ? '      "closed": true,\n' : ''}${extra}      "must": ${list(d.must)},\n      "bonus": ${list(d.bonus)}\n    }`;
   });
   return `{\n${head.join(',\n')},\n  "jobs": {\n${jobs.join(',\n')}\n  }\n}\n`;
 }
@@ -371,7 +391,7 @@ export function getRulesForEdit(historyDir: string) {
     talentPool: { decisions: talentDecisions(s.rules) },
     synonyms: s.synonyms.sets,
     flags: { commuteOk: s.flags.commuteOk, commuteOkParttime: s.flags.commuteOkParttime, northPhrases: s.flags.northPhrases },
-    options: { decisions: TALENT_OPTIONS, jobTypes: JOB_TYPES, salaryUnits: SALARY_UNITS },
+    options: { decisions: TALENT_OPTIONS, jobTypes: JOB_TYPES, salaryUnits: SALARY_UNITS, resumeFields: RESUME_FIELDS, overdueDefault: { days: REPORT_CONFIG.overdue.days, unit: POLICY.overdue.unit } },
     mustTypes: MUST_TYPES, bonusTypes: BONUS_TYPES,
     history: readLog(historyDir).slice(0, 50),
     usedCodes: [...usedJobCodes(historyDir)],

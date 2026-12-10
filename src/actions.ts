@@ -63,7 +63,7 @@ export function runImport(ctx: Ctx, dir?: string): ActionResult {
  * includeReview=true：連人工覆核紀錄一併清除。
  */
 /** 含應徵者個資的人工表（「刪除全部資料」時清除）。 */
-export const PERSONAL_MANUAL_TABLES = ['manual_review', 'review_log', 'mail_trash', 'mail_as_resume', 'mail_as_resume_log', 'resume_as_mail', 'resume_as_mail_log', 'dup_decisions', 'dup_log', 'corrections', 'correction_log'];
+export const PERSONAL_MANUAL_TABLES = ['manual_review', 'review_log', 'mail_trash', 'mail_as_resume', 'mail_as_resume_log', 'resume_as_mail', 'resume_as_mail_log', 'dup_decisions', 'dup_log', 'corrections', 'correction_log', 'job_transfers', 'job_transfer_log'];
 
 export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
   if (!existsSync(ctx.dbPath)) return fail('資料庫不存在，沒有資料可清除。');

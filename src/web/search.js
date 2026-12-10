@@ -17,6 +17,9 @@
   const yrs = el('input', { type: 'number', min: 0, step: 0.5, style: 'width:64px', oninput: () => auto(500) });
   const unk = el('input', { type: 'checkbox', onchange: () => auto() });
   const ch = el('select', { onchange: () => auto() }, new Option('全部管道', ''));
+  // 居住縣市（2026-12-10）：選項來自搜尋結果的 countyOptions（全部履歷）
+  const county = el('select', { onchange: () => auto() }, new Option('全部', ''));
+  function fillCounty(list) { const v = county.value; county.replaceChildren(new Option('全部', ''), ...list.map((c) => new Option(c, c))); county.value = list.includes(v) ? v : ''; }
   const sort = el('select', { onchange: () => auto() }, new Option('投遞時間（先到先看）', 'received'), new Option('命中條件數', 'hits'), new Option('正職年資', 'tenure'), new Option('姓名', 'name'));
   const showAll = el('input', { type: 'checkbox', onchange: () => auto() });
   const scopeBox = el('details', {}, el('summary', { textContent: '搜尋範圍（預設不含自我推薦、連結）' }));
@@ -31,10 +34,10 @@
   page.append(el('h2', { textContent: '進階搜尋（關鍵字搜尋，多個條件、看命中原文）' }),
     el('p', { className: 'msg', textContent: '不產生分數，也不淘汰任何人；只告訴您每個條件命中了哪個詞、在哪個欄位、原文是什麼。英文要完整單字相符（Java 不會命中 JavaScript）；全形半形、大小寫視為相同。' }),
     el('div', { className: 'filters' },
-      el('div', { className: 'bar' }, el('label', {}, '職缺 ', job), fillBtn, el('label', {}, '', mode), el('label', {}, '管道 ', ch)),
+      el('div', { className: 'bar' }, el('label', {}, '職缺 ', job), fillBtn, el('label', {}, '', mode), el('label', {}, '管道 ', ch), el('label', {}, '居住縣市 ', county)),
       el('div', { className: 'bar' }, el('label', {}, '正職年資至少 ', yrs, ' 年'), el('label', {}, unk, ' 含年資不明者'), el('label', {}, '排序 ', sort), el('label', {}, showAll, ' 顯示全部履歷（看每個人命中哪些）')),
       cond, scopeBox,
-      el('div', { className: 'bar' }, el('span', { className: 'dim', textContent: '職缺、管道、年資、排序、搜尋範圍一改就會自動重新搜尋。' }), msg, goBtn, el('span', { className: 'dim', textContent: '改完搜尋框按「搜尋」（或 Ctrl+Enter）' }))), out);
+      el('div', { className: 'bar' }, el('span', { className: 'dim', textContent: '職缺、管道、居住縣市、年資、排序、搜尋範圍一改就會自動重新搜尋。' }), msg, goBtn, el('span', { className: 'dim', textContent: '改完搜尋框按「搜尋」（或 Ctrl+Enter）' }))), out);
 
   let initP = null;
   const init = () => initP || (initP = doInit()); // 只初始化一次（同時被呼叫也不會重複加選項）
@@ -46,6 +49,8 @@
     scopeBox.append(sc);
     const r = await (await fetch('/api/resumes')).json();
     [...new Set((Array.isArray(r) ? r : []).flatMap((x) => x.channels))].sort().forEach((c) => ch.add(new Option(c, c)));
+    // 居住縣市選單：先用一次不帶條件的搜尋取得全部縣市
+    try { fillCounty((await (await fetch('/api/search', { method: 'POST', headers: H, body: JSON.stringify({ conditions: '' }) })).json()).countyOptions || []); } catch (e) { /* 失敗時搜尋後再補 */ }
   }
   // 「評分條件設定」新增職缺或改名後，重新載入職缺選單（保留目前選的值）
   async function refreshJobs() {
@@ -69,7 +74,7 @@
 
   async function run() {
     await init();
-    const body = { conditions: cond.value, mode: mode.value, scopes: scopes(), minYears: window.checkYears(yrs), includeUnknown: unk.checked, channel: ch.value, job: job.value, sort: sort.value, showAll: showAll.checked };
+    const body = { conditions: cond.value, mode: mode.value, scopes: scopes(), minYears: window.checkYears(yrs), includeUnknown: unk.checked, channel: ch.value, county: county.value, job: job.value, sort: sort.value, showAll: showAll.checked };
     const my = ++seq;
     const res = await (await fetch('/api/search', { method: 'POST', headers: H, body: JSON.stringify(body) })).json();
     if (my !== seq) return; // 已經有更新的搜尋送出，丟掉這次較舊的結果
@@ -91,10 +96,12 @@
     for (const r of last.rows) {
       tb.append(el('tr', {}, el('td', { textContent: r.name + (r.passes ? '' : '（未全中）') }), el('td', { textContent: r.jobs.map((c) => window.jobName(c)).join('、') }), el('td', { textContent: r.channels.join('、') }),
         el('td', { textContent: r.firstReceivedAt.slice(5, 16).replace('T', ' ') }), el('td', { textContent: r.fulltime }), el('td', { textContent: r.judge.map((j) => window.jobName(j.job) + ' ' + (ST[j.status] || j.status)).join('、') }),
-        el('td', { textContent: last.conditions.length ? r.matchedCount + '/' + last.conditions.length : '—' }), el('td', {}, ...(r.conditions.length ? r.conditions.map(hitCell) : [el('span', { className: 'dim', textContent: '（沒有設定條件）' })]))));
+        el('td', { textContent: last.conditions.length ? r.matchedCount + '/' + last.conditions.length : '—' }), el('td', {}, ...(r.conditions.length ? r.conditions.map(hitCell) : [el('span', { className: 'dim', textContent: '（沒有設定條件）' })])),
+        el('td', {}, el('div', { className: 'dim', textContent: (r.counties || []).join('、') }), el('button', { type: 'button', textContent: '轉介…', title: '人才庫轉介：詢問意願草稿、建立其他職缺的應徵紀錄', onclick: () => window.openTransfer({ key: r.key, name: r.name, job: '', applied: r.jobs }) }))));
     }
-    if (!last.rows.length) tb.append(el('tr', {}, el('td', { colSpan: 8, textContent: '沒有符合的人。可以改成「命中任一條件」，或勾「顯示全部履歷」看每個人命中哪些。' })));
-    out.append(el('div', { className: 'wrap' }, window.fxTable([11, 9, 9, 9, 8, 11, 6, 37], el('thead', {}, el('tr', {}, ...['姓名', '應徵', '管道', '首次投遞', '正職年資', '判定', '命中', '命中依據（欄位＋原文）'].map((t) => el('th', { textContent: t })))), tb)));
+    fillCounty(last.countyOptions || []);
+    if (!last.rows.length) tb.append(el('tr', {}, el('td', { colSpan: 9, textContent: '沒有符合的人。可以改成「命中任一條件」，或勾「顯示全部履歷」看每個人命中哪些。' })));
+    out.append(el('div', { className: 'wrap' }, window.fxTable([10, 9, 8, 8, 8, 10, 5, 33, 9], el('thead', {}, el('tr', {}, ...['姓名', '應徵', '管道', '首次投遞', '正職年資', '判定', '命中', '命中依據（欄位＋原文）', '縣市／轉介'].map((t) => el('th', { textContent: t })))), tb)));
   }
 
   // 從「履歷資料表」的「進階搜尋 →」或「評分條件設定」的「到進階搜尋試搜」帶過來：搜尋詞、管道、年資
@@ -102,7 +109,7 @@
     await init();
     job.value = o.job || ''; mode.value = 'all'; showAll.checked = !!o.job;
     cond.value = (o.q || '').trim();
-    ch.value = o.ch || ''; yrs.value = o.yr || ''; unk.checked = !!o.yu;
+    ch.value = o.ch || ''; county.value = o.county || ''; yrs.value = o.yr || ''; unk.checked = !!o.yu;
     scopeBox.querySelectorAll('input').forEach((i) => { i.checked = meta.defaultScopes.includes(i.value); });
     msg.textContent = o.from === 'rules' ? '已帶入「評分條件設定」這條的關鍵字（顯示全部履歷，看每個人命中哪些）。注意：進階搜尋不套用同義詞表、範圍可自選，結果可能與判定不同；判定以「評分條件設定」的試算為準。' : '已帶入「履歷資料表」的搜尋條件；可再加條件（每行一個），改完按「搜尋」。'; msg.className = 'msg ok';
     await run();

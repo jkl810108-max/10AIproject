@@ -5,6 +5,7 @@ import { dateToIsoTaipei } from './lib/text.ts';
 import { tenureText } from './lib/exp.ts';
 import { REPORT_CONFIG } from './settings.ts';
 import { POLICY, fillTemplate, overdueOf } from './policy.ts';
+import { loadRules } from './rules.ts';
 import { rankWarnings } from './lib/warnings.ts';
 
 export const DECISIONS = ['進面試', '備取', '不適合'] as const;
@@ -22,6 +23,7 @@ export interface CandidateRow {
   overdueBacklog: boolean;
   /** 逾期天數的單位（人資規則選項：日曆天＝「天」、工作天＝「個工作天」）。 */
   dayUnit: string;
+  /** 這個職缺的覆核期限（天數；個別職缺可在評分條件設定改）。 */ overdueLimit: number;
   decision: Decision | null; reason: string; note: string; repliedAt: string | null;
   /** 改派職缺前、在原職缺的覆核紀錄（只供查閱，不沿用到新職缺）。 */
   previousReviews: PreviousReview[];
@@ -168,13 +170,14 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
     // 指紋對不到任何人（舊紀錄、或信件內容改過）→ 退回識別碼，且只在識別碼只屬於一個人時採用（共用電話不採用）
     return o.ident === identOf(r.candidate_key as string).toLowerCase() && (identOwners.get(o.ident)?.size ?? 0) === 1;
   }).map((o) => o.p);
+  const rulesJobs = loadRules().jobs;
   return rows.map((r) => {
     // 逾期：與週報同一套算法（人資規則選項：日曆天／工作天、標了決定是否停止提醒；預設＝日曆天、標決定或勾已回覆就停）
-    const od = overdueOf(REPORT_CONFIG.asOf, (r.first_received_at as string).slice(0, 10), { decision: r.decision, replied_at: r.replied_at });
+    const od = overdueOf(REPORT_CONFIG.asOf, (r.first_received_at as string).slice(0, 10), { decision: r.decision, replied_at: r.replied_at }, rulesJobs[r.job_code as string]?.overdue);
     return {
       key: r.candidate_key as string, jobCode: r.job_code as string, jobTitle: jobTitle(r.job_code as string), name: r.name as string,
       phone: r.phone as string, email: r.email as string, channels: arr(r.channels), submissions: r.submission_count as number,
-      firstReceivedAt: r.first_received_at as string, daysElapsed: od.days, dayUnit: POLICY.overdue.unit === 'workday' ? '個工作天' : '天', overdue: od.overdue,
+      firstReceivedAt: r.first_received_at as string, daysElapsed: od.days, dayUnit: od.unit === 'workday' ? '個工作天' : '天', overdueLimit: od.limit, overdue: od.overdue,
       overdueBacklog: od.backlog,
       ...rankWarnings(arr(r.warnings)), securityFlags: arr(r.security_flags),
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,

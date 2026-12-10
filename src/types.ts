@@ -1,4 +1,5 @@
-export type Channel = 'A人力銀行' | 'B人力銀行' | 'C打工平台' | 'D人才網' | '內推' | '自薦';
+/** 人才庫轉介：專員依原履歷為同一人建立的其他職缺應徵（transfer.ts），不是新投遞的信。 */
+export type Channel = 'A人力銀行' | 'B人力銀行' | 'C打工平台' | 'D人才網' | '內推' | '自薦' | '人才庫轉介';
 export type EmploymentType = '正職' | '兼職' | '實習' | '接案/自由工作' | '未知';
 
 export interface Experience {

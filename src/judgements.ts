@@ -1,7 +1,7 @@
 // 判定結果的查詢（給網頁「判定結果」分頁用）：每職缺的排名、必要條件逐條理由與引用、加分、人工標記、跨職缺推薦。
 import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
-import { loadRules } from './rules.ts';
+import { RESUME_FIELDS, loadRules } from './rules.ts';
 import { talentDecisions, talentPool } from './talent.ts';
 import type { TalentRow } from './talent.ts';
 import type { BonusHit, MustResult } from './judge.ts';
@@ -26,7 +26,7 @@ export interface JudgementsOut {
   recommended: RecommendedRow[];
   /** 人才庫回撈：曾標備取／不適合、目前符合其他開放中職缺的人（暫定）。 */
   talent: TalentRow[]; talentDecisions: string[];
-  rules: Record<string, { must: string[]; bonus: string[] }>;
+  rules: Record<string, { must: string[]; bonus: string[]; reviewFields: Array<[string, string]> }>;
 }
 
 export function listJudgements(db: DatabaseSync): JudgementsOut {
@@ -65,6 +65,6 @@ export function listJudgements(db: DatabaseSync): JudgementsOut {
   });
   return {
     rulesVersion: rules.version, note: rules.note, jobs, recommended, talent: talentPool(db, rules), talentDecisions: talentDecisions(rules),
-    rules: Object.fromEntries(Object.entries(rules.jobs).map(([k, v]) => [k, { must: v.must.map((m) => m.label), bonus: v.bonus.map((b) => b.label) }])),
+    rules: Object.fromEntries(Object.entries(rules.jobs).map(([k, v]) => [k, { must: v.must.map((m) => m.label), bonus: v.bonus.map((b) => b.label + (b.weight && b.weight !== 1 ? `（${b.weight} 分）` : '')), reviewFields: (v.reviewFields ?? []).map((f): [string, string] => [f, RESUME_FIELDS.find(([x]) => x === f)?.[1] ?? f]) }])),
   };
 }

@@ -41,7 +41,7 @@ export interface PolicyFile {
   notify: { unknownMail: boolean; renewal: boolean };
   review: { reasonRequired: 'all' | 'unsuitable' | 'none'; managerBackup: boolean; managerPortfolio: boolean };
   /** 範本。婉拒信內文另存在 config/rejection-template.txt（rejectionBody 只在記憶體，不寫進 policy.json）。 */
-  templates: { rejectionSubject: string; managerMail: string; rejectionBody?: string };
+  templates: { rejectionSubject: string; managerMail: string; rejectionBody?: string; inquiryMail: string };
 }
 
 /** 畫面與 API 用的扁平值（含 report.json 的三個值）。 */
@@ -61,13 +61,16 @@ export interface PolicyValues {
   retentionMonths: number; crossJob: boolean; talentPool: boolean; consent: PolicyFile['retention']['consent'];
   aTime: PolicyFile['time']['aSource']; bFill: boolean; notifyUnknown: boolean; notifyRenewal: boolean;
   reasonRequired: PolicyFile['review']['reasonRequired']; managerBackup: boolean; managerPortfolio: boolean;
-  rejectSubject: string; rejectBody: string; managerMail: string;
+  rejectSubject: string; rejectBody: string; managerMail: string; inquiryMail: string;
 }
 
 /** 預設範本（＝原本寫死的內容）。 */
 export const DEFAULT_REJECTION_SUBJECT = '應徵結果通知｜{職缺}';
 export const DEFAULT_MANAGER_MAIL = '收件人：（用人主管）\n主旨：招募週報 {期間}\n\n{重點摘要}\n\n詳細數據見附件「招募週報」。';
 export const REJECTION_VARS = ['姓名', '職缺'];
+/** 人才庫轉介：詢問應徵意願的信件草稿（2026-12-10）。只寫職缺名稱，不替公司做承諾；系統不寄信。 */
+export const DEFAULT_INQUIRY_MAIL = '主旨：{職缺} 職缺應徵意願詢問\n\n{姓名} 您好：\n\n感謝您先前應徵本公司的「{原應徵職缺}」職缺。\n我們目前有「{職缺}」職缺，想請問您是否有意願應徵？\n如有意願，請直接回覆此信告知。\n\n謝謝。';
+export const INQUIRY_VARS = ['姓名', '職缺', '原應徵職缺'];
 export const MANAGER_MAIL_VARS = ['期間', '起日', '迄日', '統計截止日', '製表日', '重點摘要', '收信封數', '履歷封數', '應徵人數', '逾期筆數', '最缺人職缺'];
 /** 範本裡的 {代入欄位}。 */
 export const TEMPLATE_VAR = /\{([^{}\n]{1,10})\}/g;
@@ -87,7 +90,7 @@ export const DEFAULT_POLICY: PolicyFile = {
   time: { aSource: 'applied', bFill: true },
   notify: { unknownMail: false, renewal: false },
   review: { reasonRequired: 'all', managerBackup: false, managerPortfolio: true },
-  templates: { rejectionSubject: DEFAULT_REJECTION_SUBJECT, managerMail: DEFAULT_MANAGER_MAIL },
+  templates: { rejectionSubject: DEFAULT_REJECTION_SUBJECT, managerMail: DEFAULT_MANAGER_MAIL, inquiryMail: DEFAULT_INQUIRY_MAIL },
 };
 
 /** 會改變判定（evaluations 表）的選項：存檔後要重算判定。其餘在讀取時計算。 */
@@ -157,6 +160,7 @@ export const OPTIONS: OptionDef[] = [
   { key: 'unitMismatch', group: '旗標', q: '第 13 題', label: '期望薪資的算法和職缺不同（例如寫時薪、職缺是月薪）', kind: 'select', choices: [['true', '提醒「要確認」'], ['false', '不提醒']], help: '' },
   { key: 'rejectSubject', group: '範本', q: '第 6 題 b', label: '婉拒信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
   { key: 'rejectBody', group: '範本', q: '第 6 題 b', label: '婉拒信內文', kind: 'text', rows: 11, vars: REJECTION_VARS, help: '系統只產生草稿、不寄信。請勿寫入公司尚未同意的對外承諾（例如「資料會保留」「之後有職缺會再聯絡」）。' },
+  { key: 'inquiryMail', group: '範本', q: '人才庫轉介', label: '詢問應徵意願的信（人才庫轉介草稿）', kind: 'text', rows: 9, vars: INQUIRY_VARS, help: '在履歷覆核的人才庫、進階搜尋的結果按「詢問意願草稿」時使用。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾。' },
   { key: 'managerMail', group: '範本', q: '第 17 題 d', label: '給主管的信（週報草稿）', kind: 'text', rows: 7, vars: MANAGER_MAIL_VARS, help: '{重點摘要}＝系統依數字產生的 3–5 行（已編號）。最上方「【草稿｜…系統不會自動寄送】」固定保留。給主管的信不可放姓名。' },
 ];
 
@@ -222,7 +226,7 @@ export function policyValues(f: PolicyFile = POLICY): PolicyValues {
     retentionMonths: f.retention.months, crossJob: f.retention.crossJob, talentPool: f.retention.talentPool, consent: f.retention.consent,
     aTime: f.time.aSource, bFill: f.time.bFill, notifyUnknown: f.notify.unknownMail, notifyRenewal: f.notify.renewal,
     reasonRequired: f.review.reasonRequired, managerBackup: f.review.managerBackup, managerPortfolio: f.review.managerPortfolio,
-    rejectSubject: f.templates.rejectionSubject, rejectBody: f.templates.rejectionBody ?? DEFAULT_REJECTION_BODY, managerMail: f.templates.managerMail,
+    rejectSubject: f.templates.rejectionSubject, rejectBody: f.templates.rejectionBody ?? DEFAULT_REJECTION_BODY, managerMail: f.templates.managerMail, inquiryMail: f.templates.inquiryMail,
   };
 }
 export const defaultValues = (): PolicyValues => ({ ...policyValues(DEFAULT_POLICY), overdueDays: 3, metric: 'pass_rate', minSample: 5, rejectBody: DEFAULT_REJECTION_BODY });
@@ -245,7 +249,7 @@ export function toFile(v: PolicyValues, base: PolicyFile): PolicyFile {
     time: { aSource: v.aTime, bFill: v.bFill },
     notify: { unknownMail: v.notifyUnknown, renewal: v.notifyRenewal },
     review: { reasonRequired: v.reasonRequired, managerBackup: v.managerBackup, managerPortfolio: v.managerPortfolio },
-    templates: { rejectionSubject: v.rejectSubject, managerMail: v.managerMail, rejectionBody: v.rejectBody },
+    templates: { rejectionSubject: v.rejectSubject, managerMail: v.managerMail, rejectionBody: v.rejectBody, inquiryMail: v.inquiryMail },
   };
 }
 
@@ -329,10 +333,13 @@ export const handled = (m: { decision?: unknown; replied_at?: unknown } | undefi
   !!m && (!!m.replied_at || (POLICY.overdue.stopOn !== 'replied' && !!m.decision));
 
 /** 逾期：經過天數超過設定、而且還沒處理；backlog＝收件日在本週之前（積件）。 */
-export function overdueOf(asOf: string, first: string, m: { decision?: unknown; replied_at?: unknown } | undefined): { days: number; overdue: boolean; backlog: boolean } {
-  const days = elapsedDays(asOf, first);
-  const overdue = days > REPORT_CONFIG.overdue.days && !handled(m);
-  return { days, overdue, backlog: overdue && first < reportWeek(asOf).weekStart };
+export function overdueOf(asOf: string, first: string, m: { decision?: unknown; replied_at?: unknown } | undefined, job?: { days?: number; unit?: PolicyFile['overdue']['unit'] } | null, defDays: number = REPORT_CONFIG.overdue.days): { days: number; overdue: boolean; backlog: boolean; limit: number; unit: PolicyFile['overdue']['unit'] } {
+  // 個別職缺的覆核期限（評分條件設定）優先；沒設＝人資規則選項的天數與單位
+  const unit = job?.unit ?? POLICY.overdue.unit;
+  const limit = job?.days ?? defDays;
+  const days = elapsedDays(asOf, first, unit);
+  const overdue = days > limit && !handled(m);
+  return { days, overdue, backlog: overdue && first < reportWeek(asOf).weekStart, limit, unit };
 }
 
 /** 管道名稱（內推、自薦可設定合併）。 */

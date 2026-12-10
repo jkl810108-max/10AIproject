@@ -13,10 +13,47 @@ async function loadResumes(){const [j]=await Promise.all([fetch('/api/resumes').
 if(!Object.keys(window.jobNames||{}).length&&window.loadJobNames)await window.loadJobNames();
 const jm=new Map(Object.entries(window.jobNames||{}));rdata.forEach(d=>d.jobs.forEach(j=>{if(!jm.has(j.code))jm.set(j.code,j.title)}));
 [...jm].sort((a,b)=>a[0]<b[0]?-1:1).forEach(([c,t])=>sel.add(new Option(t,c)));sel.value=[...sel.options].some(o=>o.value===cur)?cur:'';const cc=$('#rch'),cv=cc.value;cc.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.channels))].sort().forEach(x=>cc.add(new Option(x,x)));cc.value=cv;renderResumes()}
+// ---- 欄位設定與排序（2026-12-10 依使用者要求）：可選要顯示的欄位、調整順序、點欄位標題排序，並存成「常用檢視」 ----
+// 預設＝原本的 14 欄與順序（不排序＝原本的順序）；設定存在資料庫的 table_views（/api/views），換連接埠也不會不見。
+const salaryKey=(d)=>d.salaryAmount==null?null:d.salaryAmount;
+const COLS=[
+{id:'job',label:'職缺',w:8,sort:d=>d.jobs.map(j=>j.title).join('、'),cell:(d)=>el('td',{className:'jobs',textContent:d.jobs.map(j=>j.title).join('\n')})},
+{id:'name',label:'姓名',w:5.5,sort:d=>d.name,cell:(d)=>{const c=el('td',{},d.name);if(d.sameNameHints.length)c.append(el('div',{className:'warn'},more('👥 同名不同人',d.sameNameHints)));return c}},
+{id:'contact',label:'聯絡資料',w:16,sort:d=>d.phone||d.email,cell:(d)=>el('td',{style:'overflow-wrap:anywhere'},el('div',{textContent:d.phone+(d.residence?' · '+d.residence:''),title:d.phone+(d.residence?' · '+d.residence:'')}),el('div',{className:'sub',textContent:d.email}),d.commute?el('div',{className:'sub',textContent:'通勤：'+d.commute,title:'應徵者自填的通勤時間（只顯示，不影響判定）：'+d.commute}):'')},
+{id:'ship',label:'投遞',w:8.5,sort:d=>d.firstReceivedAt,cell:(d)=>el('td',{},cellPop(d.firstReceivedAt.slice(5,10)+' · '+d.channels.join('、')+(d.submissions>1?' · '+d.submissions+'次':''),'投遞紀錄（'+d.submissions+' 次）',d.submissionDetails.map(x=>x.receivedAt.slice(0,16).replace('T',' ')+'｜'+x.channel+'｜'+x.jobTitle+(x.forwardedBy?'｜'+x.forwardedBy:'')+(x.receivedAtSource&&x.receivedAtSource!=='mail'?'｜時間來源：'+x.receivedAtSource:''))))},
+{id:'edu',label:'學歷',w:6,sort:d=>d.education[0]||'',cell:(d)=>el('td',{},d.education.length?cellPop(d.education[0]+(d.education.length>1?' 等'+d.education.length+'項':''),'學歷',d.education):none())},
+{id:'ft',label:'正職年資',w:6.5,sort:d=>d.fulltimeMonths,cell:(d,x)=>el('td',{},ftCell(d.fulltime||'—',x.ftLines))},
+{id:'skills',label:'技能',w:5.5,sort:d=>d.skills,cell:(d)=>el('td',{},d.skills?cellPop(d.skills,'技能',splitList(d.skills)):none())},
+{id:'certs',label:'證照',w:5,sort:d=>d.certs,cell:(d)=>el('td',{},d.certs?cellPop(d.certs,'證照',splitList(d.certs)):none())},
+{id:'lang',label:'語言',w:5,sort:d=>d.languages,cell:(d)=>el('td',{},d.languages?cellPop(d.languages,'語言',splitList(d.languages)):none())},
+{id:'salary',label:'期望薪資',w:7,sort:salaryKey,cell:(d)=>el('td',{textContent:d.desiredSalary})},
+{id:'avail',label:'可到職日',w:7,sort:d=>d.availableDate,cell:(d)=>el('td',{textContent:d.availableDate})},
+{id:'portfolio',label:'作品集',w:5,sort:d=>d.portfolioUrls.length,cell:(d)=>el('td',{},d.portfolioUrls.length?more(d.portfolioUrls[0],d.portfolioUrls):none())},
+{id:'exp',label:'工作經歷',w:6.5,sort:d=>d.experiences.length,cell:(d,x)=>el('td',{},x.ex)},
+{id:'warn',label:'提醒',w:5.5,sort:d=>d.warnAction*100+d.warnings.length,cell:(d)=>el('td',{},warnBtn(d,false),d.securityFlags.length?tipBtn(' 🛡夾帶指令','sec','夾帶指令（已忽略、未採用，請人工留意）',d.securityFlags):'')},
+// 以下預設不顯示，可在「欄位與檢視」勾選
+{id:'residence',label:'居住地',w:7,sort:d=>d.residence,cell:(d)=>el('td',{textContent:d.residence||'—'})},
+{id:'commute',label:'通勤',w:6,sort:d=>d.commute,cell:(d)=>el('td',{textContent:d.commute||'—',title:'應徵者自填（只顯示，不影響判定）'})},
+{id:'screening',label:'可排班時段',w:9,sort:d=>d.screeningAnswer,cell:(d)=>el('td',{},d.screeningAnswer?cellPop(d.screeningAnswer,'可排班時段（篩選題答案）',[d.screeningAnswer]):none())},
+{id:'dloc',label:'希望地點',w:7,sort:d=>d.desiredLocation,cell:(d)=>el('td',{textContent:d.desiredLocation||'—'})},
+{id:'status',label:'就業狀態',w:6,sort:d=>d.employmentStatus,cell:(d)=>el('td',{textContent:d.employmentStatus||'—'})},
+];
+const DEFAULT_COLS=COLS.slice(0,14).map(c=>c.id);
+const FIDS=['rjob','rch','ryr','ryu','rcs','rcert','rlang','rsal','rsmin','rsmax','rexp','rwarn','rq'];
+let tcfg={cols:DEFAULT_COLS.slice(),sort:null};
+const colOf=(id)=>COLS.find(c=>c.id===id);
+function cmpVal(a,b){const na=a===null||a===undefined||a==='',nb=b===null||b===undefined||b==='';if(na||nb)return na&&nb?0:na?1:-1;return typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b),'zh-Hant')}
+function renderHead(){const t=$('#rtable');const cols=tcfg.cols.map(colOf).filter(Boolean);const tot=cols.reduce((n,c)=>n+c.w,0)||1;
+t.querySelector('colgroup').replaceChildren(...cols.map(c=>el('col',{style:'width:'+(c.w/tot*100).toFixed(2)+'%'})));
+t.querySelector('thead tr').replaceChildren(...cols.map(c=>{const on=tcfg.sort&&tcfg.sort.key===c.id;const th=el('th',{textContent:c.label+(on?(tcfg.sort.dir==='asc'?' ▲':' ▼'):''),title:'點一下依「'+c.label+'」排序，再點一下反向，第三下取消排序',style:'cursor:pointer'});
+th.onclick=()=>{const s=tcfg.sort;tcfg.sort=!s||s.key!==c.id?{key:c.id,dir:'asc'}:s.dir==='asc'?{key:c.id,dir:'desc'}:null;renderResumes()};return th}));
+$('#rtable').style.minWidth=cols.length>14?(cols.length*70)+'px':''}
 async function renderResumes(){const tok=++rtok;const qk=await window.quickKeys($('#rq').value);if(tok!==rtok)return;const job=$('#rjob').value;const tb=$('#rrows');tb.replaceChildren();let n=0;
 const f={qKeys:qk,q:$('#rq').value,ch:$('#rch').value,yr:window.checkYears($('#ryr')),yu:$('#ryu').checked,cs:$('#rcs').value,ck:$('#rcert').value,lk:$('#rlang').value,st:$('#rsal').value,lo:$('#rsmin').value,hi:$('#rsmax').value};
 const wf=$('#rwarn').value,xf=$('#rexp').value;
-for(const d of rdata){if(job&&!d.jobs.some(j=>j.code===job))continue;
+renderHead();const cols=tcfg.cols.map(colOf).filter(Boolean);
+let list=rdata;if(tcfg.sort){const c=colOf(tcfg.sort.key);if(c){const k=tcfg.sort.dir==='desc'?-1:1;list=rdata.map((d,i)=>({d,i,v:c.sort(d)})).sort((a,b)=>{const na=a.v===null||a.v===undefined||a.v==='',nb=b.v===null||b.v===undefined||b.v==='';if(na!==nb)return na?1:-1;return k*cmpVal(a.v,b.v)||a.i-b.i}).map(x=>x.d)}}
+for(const d of list){if(job&&!d.jobs.some(j=>j.code===job))continue;
 if(wf==='any'&&!d.warnings.length)continue;if(wf==='act'&&!d.warnAction)continue;if(wf==='info'&&(d.warnAction||!d.warnings.length))continue;if(wf==='none'&&d.warnings.length)continue;if(xf==='none'&&d.experiences.length)continue;if(xf==='has'&&!d.experiences.length)continue;
 if(!window.matchResume(d,f))continue;n++;
 const expLines=d.experiences.map(x=>x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'+(x.duties?'：'+x.duties:''));
@@ -27,16 +64,37 @@ const exBody=[...(d.experiences.length?expLines:(d.freeTextExperience?[d.freeTex
 const ex=exPrev?cellPop(exPrev,'工作經歷'+(d.experiences.length?'（'+d.experiences.length+' 段）':''),exBody):none();
 if(d.otherExperienceNotes.length)ex.append(el('div',{className:'n',textContent:'有非正職備註'}));
 const ftLines=[...d.experiences.map(x=>(x.type==='正職'?'計入':(/待確認/.test(x.type)?'暫計入（正職待確認）':'不計'))+'｜'+x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'),...(d.experiences.length?[]:[d.freeTextExperience?'經歷為敘述文字，無法逐段計算，年資需人工確認':'沒有工作經歷資料']),...noteLines,'規則：只計正職；重疊月份只算一次；在職至今算到基準日。'];
-const nameCell=el('td',{},d.name);if(d.sameNameHints.length)nameCell.append(el('div',{className:'warn'},more('👥 同名不同人',d.sameNameHints)));
-const ship=cellPop(d.firstReceivedAt.slice(5,10)+' · '+d.channels.join('、')+(d.submissions>1?' · '+d.submissions+'次':''),'投遞紀錄（'+d.submissions+' 次）',d.submissionDetails.map(x=>x.receivedAt.slice(0,16).replace('T',' ')+'｜'+x.channel+'｜'+x.jobTitle+(x.forwardedBy?'｜'+x.forwardedBy:'')+(x.receivedAtSource&&x.receivedAtSource!=='mail'?'｜時間來源：'+x.receivedAtSource:'')));
-const tr=el('tr',{tabIndex:0,ariaSelected:String(d.key===selKey),className:d.key===selKey?'sel':''},el('td',{className:'jobs',textContent:d.jobs.map(j=>j.title).join('\n')}),nameCell,el('td',{style:'overflow-wrap:anywhere'},el('div',{textContent:d.phone+(d.residence?' · '+d.residence:''),title:d.phone+(d.residence?' · '+d.residence:'')}),el('div',{className:'sub',textContent:d.email}),d.commute?el('div',{className:'sub',textContent:'通勤：'+d.commute,title:'應徵者自填的通勤時間（只顯示，不影響判定）：'+d.commute}):''),el('td',{},ship),
-el('td',{},d.education.length?cellPop(d.education[0]+(d.education.length>1?' 等'+d.education.length+'項':''),'學歷',d.education):none()),el('td',{},ftCell(d.fulltime||'—',ftLines)),
-el('td',{},d.skills?cellPop(d.skills,'技能',splitList(d.skills)):none()),el('td',{},d.certs?cellPop(d.certs,'證照',splitList(d.certs)):none()),el('td',{},d.languages?cellPop(d.languages,'語言',splitList(d.languages)):none()),
-el('td',{textContent:d.desiredSalary}),el('td',{textContent:d.availableDate}),el('td',{},d.portfolioUrls.length?more(d.portfolioUrls[0],d.portfolioUrls):none()),el('td',{},ex),
-el('td',{},warnBtn(d,false),d.securityFlags.length?tipBtn(' 🛡夾帶指令','sec','夾帶指令（已忽略、未採用，請人工留意）',d.securityFlags):''));
+const ctx={ex,ftLines};
+const tr=el('tr',{tabIndex:0,ariaSelected:String(d.key===selKey),className:d.key===selKey?'sel':''},...cols.map(c=>c.cell(d,ctx)));
 tr.dataset.k=d.key;tr.onclick=(e)=>{if(e.target.closest('button,a,input,select,textarea,.poplink,.tipbtn,.warn,[role=button]'))return;pick(d,tr,true)};tr.onkeydown=(e)=>{if(e.key==='Enter'&&e.target===tr)pick(d,tr,true)};tb.append(tr)}
 const curTr=[...tb.querySelectorAll('tr')].find(x=>x.dataset.k===selKey);const cur=curTr&&rdata.find(x=>x.key===selKey);if(!cur){const first=tb.querySelector('tr');const fd=first&&rdata.find(x=>x.key===first.dataset.k);if(fd)pick(fd,first,false);else showDetail(null)}else showDetail(cur);
 $('#rcount').textContent='符合 '+n+' / 共 '+rdata.length+' 位（同一人投多個職缺或多個管道已合併為一列；點紅色 ⚠（需要處理）或灰色 ⓘ（僅供參考）可看提醒內容，再點一次關閉）';fitRows()}
+// 「欄位與檢視」對話框：勾選欄位、上下移動調整順序；常用檢視（欄位＋排序＋篩選）可套用、另存、刪除
+const VH={'X-Requested-By':'recruit-ui','Content-Type':'application/json'};
+let views=[];
+async function loadViews(){try{views=(await (await fetch('/api/views')).json()).views||[]}catch(e){views=[]}fillViewSel()}
+function fillViewSel(){const s=$('#rview');if(!s)return;const v=s.value;s.replaceChildren(new Option('（預設檢視）',''),...views.map(x=>new Option(x.name,x.name)));s.value=views.some(x=>x.name===v)?v:''}
+function currentSettings(){const filters={};for(const id of FIDS){const e=$('#'+id);if(!e)continue;const v=e.type==='checkbox'?e.checked:e.value;if(v!==''&&v!==false)filters[id]=v}return{columns:tcfg.cols.slice(),sort:tcfg.sort,filters}}
+function applySettings(st){tcfg.cols=(st&&st.columns||DEFAULT_COLS).filter(id=>colOf(id));if(!tcfg.cols.length)tcfg.cols=DEFAULT_COLS.slice();tcfg.sort=st&&st.sort&&colOf(st.sort.key)?st.sort:null;
+for(const id of FIDS){const e=$('#'+id);if(!e)continue;const v=st&&st.filters?st.filters[id]:undefined;if(e.type==='checkbox')e.checked=!!v;else e.value=v===undefined?'':String(v);if(e.tagName==='SELECT'&&e.value!==(v===undefined?'':String(v)))e.value=''}salaryUi();renderResumes()}
+function openColumns(){const dlg=el('dialog',{className:'xfer'});const close=()=>{dlg.close();dlg.remove()};let order=tcfg.cols.slice();const on=new Set(order);const all=[...order,...COLS.map(c=>c.id).filter(id=>!on.has(id))];
+const list=el('div');const draw=()=>{list.replaceChildren(...all.map((id,i)=>{const c=colOf(id);const cb=el('input',{type:'checkbox',checked:on.has(id),onchange:(e)=>{if(e.target.checked)on.add(id);else on.delete(id)}});
+const mv=(k)=>{const j=i+k;if(j<0||j>=all.length)return;[all[i],all[j]]=[all[j],all[i]];draw()};
+return el('div',{style:'display:flex;align-items:center;gap:6px;padding:2px 0'},el('label',{style:'flex:1;margin:0;color:inherit;display:flex;gap:6px;align-items:center'},cb,c.label+(DEFAULT_COLS.includes(id)?'':'（預設不顯示）')),el('button',{type:'button',textContent:'↑',disabled:i===0,onclick:()=>mv(-1)}),el('button',{type:'button',textContent:'↓',disabled:i===all.length-1,onclick:()=>mv(1)}))}))};draw();
+const msg=el('div',{className:'msg'});
+const apply=()=>{const cols=all.filter(id=>on.has(id));if(!cols.length){msg.className='msg err';msg.textContent='至少要顯示一個欄位';return false}tcfg.cols=cols;renderResumes();return true};
+const name=el('input',{placeholder:'例如：兼職客服先看排班',style:'width:100%;box-sizing:border-box',value:$('#rview').value||''});
+const save=async()=>{if(!apply())return;if(!name.value.trim()){msg.className='msg err';msg.textContent='請填檢視名稱';name.focus();return}
+if(views.some(v=>v.name===name.value.trim())&&!confirm('已有同名的檢視「'+name.value.trim()+'」，要覆蓋嗎？'))return;
+const r=await (await fetch('/api/views',{method:'POST',headers:VH,body:JSON.stringify({name:name.value.trim(),settings:currentSettings()})})).json();if(!r.ok){msg.className='msg err';msg.textContent=r.error;return}
+views=r.views;fillViewSel();$('#rview').value=name.value.trim();close();if(window.toast)window.toast('已儲存常用檢視「'+name.value.trim()+'」')};
+const del=async()=>{const v=$('#rview').value;if(!v){msg.className='msg err';msg.textContent='目前套用的是預設檢視，沒有可刪除的';return}if(!confirm('刪除常用檢視「'+v+'」？'))return;
+const r=await (await fetch('/api/views',{method:'POST',headers:VH,body:JSON.stringify({action:'delete',name:v})})).json();if(!r.ok){msg.className='msg err';msg.textContent=r.error;return}views=r.views;fillViewSel();close()};
+dlg.append(el('h3',{textContent:'履歷資料表：欄位與常用檢視'}),el('div',{className:'dim',textContent:'勾選要顯示的欄位，用 ↑↓ 調整順序。排序：直接點表格的欄位標題。常用檢視會一起記住欄位、排序與目前的篩選條件。'}),
+el('fieldset',{},el('legend',{textContent:'欄位'}),list,el('div',{className:'row'},el('button',{type:'button',className:'primary',textContent:'套用',onclick:()=>{if(apply())close()}}),el('button',{type:'button',textContent:'恢復預設欄位',onclick:()=>{all.splice(0,all.length,...DEFAULT_COLS,...COLS.map(c=>c.id).filter(id=>!DEFAULT_COLS.includes(id)));on.clear();DEFAULT_COLS.forEach(id=>on.add(id));draw()}}))),
+el('fieldset',{},el('legend',{textContent:'存成常用檢視'}),el('label',{},'檢視名稱'),name,el('div',{className:'row'},el('button',{type:'button',textContent:'儲存（欄位＋排序＋篩選）',onclick:save}),el('button',{type:'button',className:'clr',textContent:'刪除目前套用的檢視',onclick:del}))),
+msg,el('div',{className:'row'},el('button',{type:'button',textContent:'關閉',onclick:close})));
+dlg.addEventListener('cancel',(e)=>{e.preventDefault();close()});document.body.append(dlg);dlg.showModal()}
 // ---- 候選人工作台：統計與所選候選人（2026-12-09） ----
 async function loadSide(){try{const [jg,cs,db]=await Promise.all([fetch('/api/judgements').then(r=>r.json()),fetch('/api/candidates').then(r=>r.json()),fetch('/api/dashboard?scope=all').then(r=>r.json())]);
 const jr=new Map();for(const job of (jg.jobs||[]))for(const r of (job.rows||[]))jr.set(r.key,{...r,jobTitle:job.title});
@@ -79,6 +137,9 @@ for(const id of ['ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).oninput=render
 let rqT;$('#rq').oninput=()=>{clearTimeout(rqT);rqT=setTimeout(renderResumes,250)};
 $('#radv').onclick=(e)=>{e.preventDefault();showPage('p7');window.openAdvancedSearch({q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked})};
 $('#rreset').onclick=()=>{for(const id of ['rjob','rch','rcs','rsal','rq','ryr','rcert','rlang','rsmin','rsmax','rwarn','rexp'])$('#'+id).value='';$('#ryu').checked=false;salaryUi();renderResumes()};
+$('#rcols').onclick=openColumns;
+$('#rview').onchange=()=>{const v=views.find(x=>x.name===$('#rview').value);applySettings(v?v.settings:null)};
 window.loadResumes=loadResumes;
+loadViews();
 loadResumes();
 })();

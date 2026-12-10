@@ -10,7 +10,8 @@ import { dateToIsoTaipei } from './lib/text.ts';
 import { pendingSuggestionCount, personGroupsOf } from './dupes.ts';
 import type { ChannelMetric } from './settings.ts';
 import { loadRules } from './rules.ts';
-import { MANAGER_MAIL_VARS, POLICY, channelName, elapsedDays, fillTemplate, handled, reportWeek } from './policy.ts';
+import { MANAGER_MAIL_VARS, POLICY, channelName, fillTemplate, handled, overdueOf, reportWeek } from './policy.ts';
+import { countyOf } from './flags.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -22,7 +23,12 @@ export const METRIC_LABEL: Record<ChannelMetric, string> = {
 export interface ReportOptions {
   metric?: ChannelMetric; minSample?: number; overdueDays?: number; asOf?: string; /** 製表時間（預設現在）。 */ now?: Date;
   /** 自訂統計期間（YYYY-MM-DD，含首尾）；不給＝統計截止日前 7 天。儀表板「全部」用整段期間。 */ from?: string; to?: string;
+  /** 儀表板篩選（2026-12-10）：只算符合條件的投遞；不給＝全部（週報不用）。 */ filter?: ReportFilter;
 }
+/** 篩選：職缺代碼、居住縣市（countyOf，認不出＝NO_COUNTY）、管道（channelName 之後的名稱）、進度（人資覆核決定；todo＝尚未覆核）。 */
+export interface ReportFilter { job?: string; county?: string; channel?: string; progress?: 'todo' | '進面試' | '備取' | '不適合' }
+export const NO_COUNTY = '未填／無法辨識';
+export const countyOfResidence = (r: unknown): string => countyOf(String(r ?? '')) ?? NO_COUNTY;
 
 export interface ChannelStat {
   name: string; mails: number; resumes: number; pass: number; pending: number; fail: number; unscored: number;
@@ -31,6 +37,7 @@ export interface ChannelStat {
 export interface JobStat {
   code: string; title: string; people: number; pass: number; pending: number; fail: number; recommendedIn: number;
   interview: number; backup: number; unsuitable: number; overdue: number;
+  /** 已勾「已回覆」的人（人＋職缺）。 */ replied: number;
   passNames: string[];
   /** 未達者姓名：只在人資規則選項「未達列姓名」打開時才有；只給專員畫面，主管版一律不列。 */
   failNames: string[];
@@ -47,7 +54,7 @@ export interface JobStat {
  */
 export interface ChannelGroup { type: string; jobs: string[]; channels: ChannelStat[]; best: ChannelStat | null; note: string }
 /** week：本週收件；backlog：上週以前收件、截至統計截止日仍未處理的積件。 */
-export interface OverdueItem { name: string; jobCode: string; status: string; received: string; days: number; week: 'week' | 'backlog' }
+export interface OverdueItem { name: string; jobCode: string; status: string; received: string; days: number; week: 'week' | 'backlog'; /** 該職缺的覆核期限與單位 */ limit: number; unit: 'calendar' | 'workday' }
 export interface NoticeItem { type: string; summary: string; sender: string; date: string }
 
 export interface Report {
@@ -64,6 +71,8 @@ export interface Report {
   jobLegend: Array<{ code: string; title: string; type: string; closed: boolean }>;
   /** 依人資規則選項產生的顯示文字：統計期間說明、管道分組說明、可約的意思、逾期天數單位。 */
   labels: { week: string; group: string; available: string; dayUnit: string };
+  /** 有個別覆核期限的職缺（評分條件設定）；其餘職缺用 overdueDays。 */
+  overdueJobs: Array<{ code: string; title: string; days: number; unit: 'calendar' | 'workday' }>;
 }
 
 const day = (iso: string): string => iso.slice(0, 10);
@@ -86,7 +95,23 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
 
   // 人資規則選項（第 7 題）：同事轉寄的履歷預設依原始投遞時間歸週；可改用轉寄時間（信件日期）
   const weekTime = (s: Row): string => (POLICY.report.forwardTime === 'forwarded' && String(s.forwarded_by ?? '').startsWith('同事轉寄') && s.mail_date ? s.mail_date : s.received_at) as string;
-  const subs = all('SELECT s.id, s.candidate_key, s.channel, s.job_code, s.received_at, s.mail_date, s.forwarded_by FROM submissions s').filter((s) => inWeek(weekTime(s)));
+  const manual = new Map(all('SELECT * FROM manual_review').map((m) => [m.candidate_key as string, m]));
+  // 儀表板篩選：職缺、居住縣市、管道看每封投遞；進度看該候選人（人＋職缺）的覆核決定
+  const f = o.filter;
+  const subOk = (s: Row): boolean => {
+    if (!f) return true;
+    if (f.job && s.job_code !== f.job) return false;
+    if (f.channel && channelName(s.channel as string) !== f.channel) return false;
+    if (f.county && countyOfResidence(s.residence) !== f.county) return false;
+    if (f.progress) {
+      const d = (manual.get(s.candidate_key as string)?.decision as string | null | undefined) ?? null;
+      if (f.progress === 'todo' ? !!d : d !== f.progress) return false;
+    }
+    return true;
+  };
+  const allSubs = all('SELECT s.id, s.candidate_key, s.channel, s.job_code, s.received_at, s.mail_date, s.forwarded_by, s.residence FROM submissions s');
+  const keyOk = new Set(allSubs.filter(subOk).map((s) => s.candidate_key as string));
+  const subs = allSubs.filter((s) => inWeek(weekTime(s)) && subOk(s));
   const weekKeys = new Set(subs.map((s) => s.candidate_key as string));
   const cands = all('SELECT * FROM candidates').filter((c) => weekKeys.has(c.candidate_key as string));
   const evals = new Map(all("SELECT candidate_key, status, detail FROM evaluations WHERE kind = 'applied'").map((e) => [e.candidate_key as string, e]));
@@ -97,14 +122,13 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   const pk = (k: string): string => personOf.get(k) ?? k;
   const weekPersons = new Set([...weekKeys].map(pk));
   const recs = all(`SELECT candidate_key, job_code FROM evaluations WHERE kind = 'recommended' AND status ${POLICY.recommend.reportTiers === 'both' ? "IN ('pass','pending')" : "= 'pass'"}`).filter((r) => weekPersons.has(pk(r.candidate_key as string)));
-  const manual = new Map(all('SELECT * FROM manual_review').map((m) => [m.candidate_key as string, m]));
   const candByKey = new Map(all('SELECT * FROM candidates').map((c) => [c.candidate_key as string, c]));
   const rules = loadRules();
 
-  // 非履歷信件（以信件日期歸屬本週）
-  const emails = all('SELECT file, kind, mail_date, subject, from_addr FROM emails').filter((e) => inWeek(e.mail_date as string));
+  // 非履歷信件（以信件日期歸屬本週）；儀表板篩選時無從歸屬職缺／縣市／管道，不列
+  const emails = f ? [] : all('SELECT file, kind, mail_date, subject, from_addr FROM emails').filter((e) => inWeek(e.mail_date as string));
   const nonResume = emails.filter((e) => e.kind !== 'resume');
-  const noticeRows = all('SELECT n.*, e.mail_date FROM notices n JOIN emails e ON e.file = n.file').filter((n) => inWeek(n.mail_date as string));
+  const noticeRows = f ? [] : all('SELECT n.*, e.mail_date FROM notices n JOIN emails e ON e.file = n.file').filter((n) => inWeek(n.mail_date as string));
   const noticed = new Set(noticeRows.map((n) => n.file as string));
   const notices = noticeRows
     .map((n): NoticeItem => ({ type: n.type as string, summary: n.summary as string, sender: n.sender_name as string, date: (n.mail_date as string).slice(0, 16).replace('T', ' ') }));
@@ -162,17 +186,20 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   for (const c of all('SELECT candidate_key, name, job_code, first_received_at FROM candidates')) {
     const first = day((c.first_received_at as string) ?? '');
     if (!first || first > weekEnd) continue; // 統計截止日之後才收到的不算
+    if (f && !keyOk.has(c.candidate_key as string)) continue; // 儀表板篩選
     const m = manual.get(c.candidate_key as string);
     if (handled(m)) continue; // 人資規則選項：標決定或勾已回覆（預設）／一定要勾已回覆
-    const days = elapsedDays(asOf, first); // 日曆天（預設）／工作天
-    if (days > overdueDays) overdue.push({ name: c.name as string, jobCode: c.job_code as string, status: status(c.candidate_key as string) ?? '未評分', received: (c.first_received_at as string).slice(0, 16).replace('T', ' '), days, week: first >= weekStart ? 'week' : 'backlog' });
+    // 日曆天（預設）／工作天；個別職缺有設覆核期限時用該職缺的（與履歷覆核同一個 overdueOf）
+    const od = overdueOf(asOf, first, m, rules.jobs[c.job_code as string]?.overdue, overdueDays);
+    const days = od.days;
+    if (od.overdue) overdue.push({ limit: od.limit, unit: od.unit, name: c.name as string, jobCode: c.job_code as string, status: status(c.candidate_key as string) ?? '未評分', received: (c.first_received_at as string).slice(0, 16).replace('T', ' '), days, week: first >= weekStart ? 'week' : 'backlog' });
   }
   overdue.sort((a, b) => b.days - a.days);
 
   // 各職缺（人數去重；跨職缺推薦另列）
   // 人資規則選項：已關閉職缺可排除；「可約」＝系統判定符合（預設）或專員標了進面試；名額
   const quota = POLICY.report.quota;
-  const jobs: JobStat[] = JOBS.filter((j) => !(POLICY.report.excludeClosed && rules.jobs[j.code]?.closed)).map((j) => {
+  const jobs: JobStat[] = JOBS.filter((j) => !(POLICY.report.excludeClosed && rules.jobs[j.code]?.closed) && !(f?.job && j.code !== f.job)).map((j) => {
     const mine = cands.filter((c) => c.job_code === j.code);
     const st = (s: string) => mine.filter((c) => status(c.candidate_key as string) === s);
     const avail = POLICY.report.available === 'interview' ? mine.filter((c) => manual.get(c.candidate_key as string)?.decision === '進面試') : st('pass');
@@ -190,7 +217,7 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
     });
     return {
       code: j.code, title: j.title, people: mine.length, pass: avail.length, pending: st('pending').length, fail: st('fail').length, recommendedIn: recList.length,
-      interview: dec('進面試'), backup: dec('備取'), unsuitable: dec('不適合'), overdue: overdue.filter((x) => x.jobCode === j.code).length,
+      interview: dec('進面試'), backup: dec('備取'), unsuitable: dec('不適合'), replied: mine.filter((c) => !!manual.get(c.candidate_key as string)?.replied_at).length, overdue: overdue.filter((x) => x.jobCode === j.code).length,
       passNames: avail.map((c) => c.name as string), failNames: POLICY.report.failNames ? st('fail').map((c) => c.name as string) : [], recommendedList: recList, passByChannel: Object.fromEntries(passChs),
       byChannel: [...chs.entries()].sort((a, b) => b[1] - a[1]), pendingReasons: [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2),
       policyPending: POLICY.judge.manualMode === 'resume' ? [] : [...reasons.keys()].filter((l) => (rules.jobs[j.code]?.must ?? []).some((m) => m.type === 'manual' && m.label === l)),
@@ -217,10 +244,14 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
     provisional: [
       `管道品質：${METRIC_LABEL[metric]}；${mode === 'all' ? '全部職缺一起比較' : mode === 'job' ? '每個職缺分開比較' : '依職缺類型（全職／兼職）分組比較，不跨類型排名'}；履歷少於 ${minSample} 封的管道不參與，同組不足 2 個管道時寫「資料不足」（暫定，待 H27）`,
       withQuota.length ? '最缺人職缺：有設定名額的職缺中，「名額－已進面試人數」最多者（名額依人資規則選項，暫定）' : '最缺人職缺：符合人數最少者，同數再比條件待確認人數；各職缺名額尚未設定，只是推估，不代表名額缺口（暫定，待 H26）',
-      `逾期：超過 ${overdueDays} 個${dayUnit === '天' ? '日曆天' : '工作天（週一到週五）'}、${POLICY.overdue.stopOn === 'replied' ? '未勾已回覆（標了決定仍算）' : '未標決定且未勾已回覆'}；含上週以前收件的積件（暫定，待 G24、G25：日曆天或工作天、沒有寄件紀錄時如何確認已回覆、已決定但未回覆是否仍算逾期）`,
+      `逾期：超過 ${overdueDays} 個${dayUnit === '天' ? '日曆天' : '工作天（週一到週五）'}、${POLICY.overdue.stopOn === 'replied' ? '未勾已回覆（標了決定仍算）' : '未標決定且未勾已回覆'}${odJobsText(rules)}；含上週以前收件的積件（暫定，待 G24、G25：日曆天或工作天、沒有寄件紀錄時如何確認已回覆、已決定但未回覆是否仍算逾期）`,
       `統計期間：統計截止日 ${asOf} 的${POLICY.report.week === 'monSun' && !o.from ? '上一個週一到週日' : '前 7 天'}（${weekStart}～${weekEnd}）；製表日 ${generatedAt}；預設截止日＝設定的基準日（暫定，可在週報頁改）`,
     ],
     email: [],
+    overdueJobs: JOBS.filter((j) => rules.jobs[j.code]?.overdue?.days || rules.jobs[j.code]?.overdue?.unit).map((j) => {
+      const x = overdueOf(asOf, asOf, undefined, rules.jobs[j.code]?.overdue, overdueDays);
+      return { code: j.code, title: j.title, days: x.limit, unit: x.unit };
+    }),
     jobLegend: JOBS.map((j) => ({ code: j.code, title: j.title, type: j.type || '未設定', closed: !!rules.jobs[j.code]?.closed })),
     labels: {
       week: POLICY.report.week === 'monSun' && !o.from ? '上一個週一到週日' : '前 7 天',
@@ -230,6 +261,15 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   };
   r.email = mailLines(r);
   return r;
+}
+
+/** 個別職缺的覆核期限說明（評分條件設定）；沒有就空字串。 */
+function odJobsText(rules: ReturnType<typeof loadRules>): string {
+  const xs = JOBS.filter((j) => rules.jobs[j.code]?.overdue?.days || rules.jobs[j.code]?.overdue?.unit).map((j) => {
+    const x = overdueOf('2000-01-01', '2000-01-01', undefined, rules.jobs[j.code]?.overdue);
+    return `${j.title} ${x.limit} 個${x.unit === 'workday' ? '工作天' : '日曆天'}`;
+  });
+  return xs.length ? `（個別職缺另有期限：${xs.join('、')}）` : '';
 }
 
 /** 給主管的信：3–5 行，每行有數據；只引用該職缺自己的管道數據。 */

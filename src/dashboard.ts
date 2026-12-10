@@ -5,10 +5,13 @@ import type { DatabaseSync } from 'node:sqlite';
 import { listMails } from './mails.ts';
 import { POLICY } from './policy.ts';
 import { retentionDue } from './retention.ts';
-import { buildReport, type ChannelGroup } from './report.ts';
+import { NO_COUNTY, buildReport, countyOfResidence, type ChannelGroup, type ReportFilter } from './report.ts';
+import { channelName } from './policy.ts';
 import { loadRules } from './rules.ts';
 
-export type DashScope = 'all' | 'week';
+export type DashScope = 'all' | 'week' | 'range';
+/** 招募區間成效（2026-12-10）：自訂期間＋篩選。「這段期間收到的履歷」為同一批，後續判定與覆核決定算到現在的狀態。 */
+export interface DashOptions { from?: string; to?: string; filter?: ReportFilter }
 export interface DashJob {
   code: string; title: string; closed: boolean; people: number;
   pass: number; pending: number; fail: number; unscored: number;
@@ -16,6 +19,11 @@ export interface DashJob {
 }
 export interface Dashboard {
   scope: DashScope; asOf: string; from: string | null; to: string | null;
+  filter: ReportFilter; filtered: boolean;
+  /** 這批履歷（期間＋篩選）的後續：投遞封數、人＋職缺、符合必要條件、條件待確認、未達、進面試、備取、不適合、尚未覆核、已回覆。 */
+  cohort: { resumes: number; applications: number; pass: number; pending: number; fail: number; unscored: number; interview: number; backup: number; unsuitable: number; undecided: number; replied: number };
+  /** 篩選選單的選項（全部資料）。 */
+  options: { counties: string[]; channels: string[] };
   kpi: { people: number; resumes: number; pass: number; undecided: number; overdue: number; overdueWeek: number; overdueBacklog: number };
   jobs: DashJob[];
   /** 目前狀態（全部資料），不受期間切換影響。 */
@@ -25,12 +33,19 @@ export interface Dashboard {
 
 const ALL = { from: '0000-01-01', to: '9999-12-31' };
 
-export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all'): Dashboard {
+export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all', opt: DashOptions = {}): Dashboard {
+  const filter: ReportFilter = Object.fromEntries(Object.entries(opt.filter ?? {}).filter(([, v]) => v)) as ReportFilter;
+  const filtered = Object.keys(filter).length > 0;
+  const fo = filtered ? { filter } : {};
+  // 待辦一律是全部資料的目前狀態（不受期間與篩選影響）
   const all = buildReport(db, ALL);
-  const rep = scope === 'week' ? buildReport(db) : all;
+  const rep = scope === 'week' ? buildReport(db, fo) : scope === 'range' ? buildReport(db, { from: opt.from ?? ALL.from, to: opt.to ?? ALL.to, ...fo }) : filtered ? buildReport(db, { ...ALL, ...fo }) : all;
   // 逾期分「本週收件」與「上週以前的積件」：用週報預設期間（基準日前 7 天）分，與週報一致
-  const wk = scope === 'week' ? rep : buildReport(db);
+  const wk = scope === 'week' ? rep : buildReport(db, fo);
   const od = { overdueWeek: wk.overview.overdueWeek, overdueBacklog: wk.overview.overdueBacklog };
+  // 待辦不受篩選影響：有篩選時另用未篩選的週報期間分本週／積件
+  const wkAll = filtered ? buildReport(db) : wk;
+  const odAll = { overdueWeek: wkAll.overview.overdueWeek, overdueBacklog: wkAll.overview.overdueBacklog };
   const rules = loadRules();
   const jobs = rep.jobs.map((j): DashJob => ({
     code: j.code, title: j.title, closed: !!rules.jobs[j.code]?.closed, people: j.people,
@@ -39,8 +54,18 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all'): Dash
   }));
   const undecidedOf = (js: Array<{ people: number; interview: number; backup: number; unsuitable: number }>): number =>
     js.reduce((n, j) => n + j.people - j.interview - j.backup - j.unsuitable, 0);
+  // 這批履歷的後續：與各職缺漏斗同一份數字加總（人＋職缺）
+  const sum = (k: keyof DashJob): number => jobs.reduce((n, j) => n + (j[k] as number), 0);
+  const subs = db.prepare('SELECT channel, residence FROM submissions').all() as Array<{ channel: string; residence: string | null }>;
+  const counties = [...new Set(subs.map((s) => countyOfResidence(s.residence)))].sort((a, b) => (a === NO_COUNTY ? 1 : b === NO_COUNTY ? -1 : a.localeCompare(b, 'zh-Hant')));
   return {
-    scope, asOf: rep.asOf, from: scope === 'week' ? rep.weekStart : null, to: scope === 'week' ? rep.weekEnd : null,
+    scope, asOf: rep.asOf, from: scope === 'all' ? null : rep.weekStart, to: scope === 'all' ? null : rep.weekEnd,
+    filter, filtered,
+    cohort: {
+      resumes: rep.overview.resumes, applications: sum('people'), pass: sum('pass'), pending: sum('pending'), fail: sum('fail'), unscored: sum('unscored'),
+      interview: sum('interview'), backup: sum('backup'), unsuitable: sum('unsuitable'), undecided: undecidedOf(jobs), replied: rep.jobs.reduce((n, j) => n + j.replied, 0),
+    },
+    options: { counties, channels: [...new Set(subs.map((s) => channelName(s.channel)))].sort() },
     kpi: {
       people: rep.overview.people, resumes: rep.overview.resumes,
       pass: jobs.reduce((n, j) => n + j.pass, 0), // 各職缺合計：同一人投兩個職缺都符合，各算 1
@@ -48,10 +73,11 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all'): Dash
     },
     jobs,
     todo: {
-      overdue: all.overdue.length, ...od, undecided: undecidedOf(all.jobs), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length,
+      overdue: all.overdue.length, ...odAll, undecided: undecidedOf(all.jobs), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length,
       // 人資規則選項（第 5 題 a）：有設保存期限才列
       ...(POLICY.retention.months ? { retention: { months: POLICY.retention.months, count: retentionDue(db).length } } : {}),
     },
     channelGroups: rep.channelGroups, minSample: rep.minSample, metricLabel: rep.metricLabel, overdueDays: rep.overdueDays,
   };
 }
+
