@@ -32,9 +32,20 @@ else if (cmd === 'serve') {
     console.log(`操作中心已啟動：${url}　（只限本機；關閉此視窗或按 Ctrl+C 結束）`);
     if (open) openBrowser(url);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
-    console.log(`連接埠 ${port} 已被使用，系統可能已經在執行中：請直接開啟 ${url}`);
-    if (open) openBrowser(url);
-    process.exitCode = 1;
+    // Windows 上另一個程式已占用連接埠時，常回報 EACCES（Node 以獨占方式綁定），不一定是 EADDRINUSE（2026-12-10 修正：原本直接崩潰）
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== 'EADDRINUSE' && code !== 'EACCES') throw e;
+    let ours = false;
+    try { ours = (await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(3000) })).ok; } catch { /* 沒有回應＝不是本系統 */ }
+    if (ours) {
+      console.log(`系統已經在執行中（可能是另一個視窗或背景程式），直接開啟 ${url}`);
+      console.log('這個視窗可以關閉，不影響已在執行的系統。');
+      if (open) openBrowser(url);
+      process.exitCode = 1; // 讓啟動檔停在這裡顯示訊息，不印「系統已結束」
+    } else {
+      console.log(`[錯誤] 無法使用連接埠 ${port}：被其他程式占用，或被 Windows 保留。`);
+      console.log('請先關閉其他「履歷篩選系統」視窗後再試；仍不行請重新開機，或把維護人員找來看這個視窗。');
+      process.exitCode = 1;
+    }
   }
 } else console.log(`用法：node src/cli.ts <${cmds.join('|')}> [參數]`);
