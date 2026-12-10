@@ -38,6 +38,11 @@ import type { ReviewInput } from './review.ts';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** 本系統的識別字（/api/ping）；cli.ts 與使用說明.html 用來分辨連接埠上是不是本系統。 */
+export const APP_ID = 'recruit-screening-local';
+/** 預設連接埠與 3000 被占用時依序改用的範圍（cli.ts、使用說明.html 的檢查範圍要一致）。 */
+export const PORT_FALLBACK = 10;
+
 function send(res: ServerResponse, code: number, body: unknown, type = 'application/json; charset=utf-8'): void {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(typeof body === 'string' ? body : JSON.stringify(body));
@@ -86,6 +91,12 @@ export function createReviewServer(opts: string | Ctx): Server {
         return req.headers['x-requested-by'] === 'recruit-ui' && !(origin && !okHosts.some((h) => origin === `http://${h}`));
       };
 
+      // 辨識用：啟動程式與使用說明.html 用它確認某個連接埠上跑的是不是本系統（3000 被別的程式占用時會改用 3001～3010）。
+      // 只回系統名稱、不含任何資料，所以允許使用說明（file:// 開啟）跨來源讀取（2026-12-10）
+      if (req.method === 'GET' && url.pathname === '/api/ping') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({ app: APP_ID }));
+      }
       if (req.method === 'GET' && url.pathname === '/api/status') return send(res, 200, getStatus(ctx));
       if (req.method === 'POST' && url.pathname === '/api/mail-upload') {
         // 把使用者在網頁選的外部資料夾裡的 .eml 逐封複製進專案（data/inbox/<批次>/），之後從專案內的副本匯入
@@ -398,8 +409,12 @@ select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:ho
 .main{padding:8px 8px 20px}.card{padding:12px 10px}.card h1{font-size:20px;padding:8px 12px}.rkpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.rkpi strong{font-size:20px}
 .bar label{display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.bar input,.bar select{max-width:100%}
 .wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}.wrap > table.fx{min-width:720px}#rtable{min-width:980px}}
+/* 釘選上方選單（2026-12-10 依使用者要求）：只在選單改成上方一排（寬度小於 1280）時出現；釘選後選單固定在頂端。層級低於彈出視窗（.pop 50），不會蓋住提示 */
+.pinbtn{display:none}
+@media (max-width:1279px){.brand{flex:none}.pinbtn{display:inline-flex;align-items:center;gap:4px;margin-left:10px;background:transparent;color:#e3f3ea;border:1px solid #3d6e5a;border-radius:8px;padding:4px 10px;font-size:13px;white-space:nowrap;cursor:pointer}.pinbtn:hover{background:#21503f}.pinbtn[aria-pressed="true"]{background:#2f6d53;color:#fff;border-color:#a6e3c2}
+body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}html:has(body.pinned){scroll-padding-top:130px}}
 </style></head><body>
-<aside class="side"><div class="brand"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span></div>
+<aside class="side"><div class="brand"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span><button type="button" class="pinbtn" id="pinbtn" aria-pressed="false" title="選單在上方時，讓選單固定在畫面頂端，往下捲也看得到">📌 釘選選單</button></div>
 <!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝匯入＋無法判斷郵件＋重複與修正、已人工轉成履歷的信、垃圾桶）／履歷（履歷資料表、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料表頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><button class="tab" data-p="p10">儀表板</button><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p11">已人工轉成履歷的信</button><button class="tab" data-p="p12">垃圾桶</button><div class="grp">履歷</div><button class="tab" data-p="p1">履歷資料表</button><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><div class="grp">維護</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p13">人資規則選項</button><button class="tab" data-p="p9">系統</button></nav></aside>
 <main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
 <div class="card">

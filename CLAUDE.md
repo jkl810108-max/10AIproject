@@ -7,7 +7,7 @@
 7 個職缺（J01–J07，可在「評分條件設定」新增）；管道有 A/B 人力銀行、C 打工平台、D 人才網、內推 Word、自薦。範例信 105 封皆為虛構，「今天」設定為 2026-10-05（**唯一來源**是 `config/report.json` 的 `asOf`；程式一律用 `exp.ts` 的 `asOf()`／`asOfMonth()`，不可再寫死日期；系統分頁可改、`POST /api/as-of` 改完重算，2026-12-07 HR-11）。
 
 ## 指令
-- 啟動網頁：`node src/cli.ts serve`（加 `--open` 自動開瀏覽器）；給使用者的雙擊啟動檔是 `啟動系統.bat`，說明頁是 `使用說明.html`（bat 須維持 UTF-8 無 BOM、CRLF 換行；`.gitattributes` 設 `*.bat -text`，讓 GitHub 上與下載 ZIP 的版本也是 CRLF）
+- 啟動網頁：`node src/cli.ts serve`（加 `--open` 自動開瀏覽器）；給使用者的雙擊啟動檔是 `啟動系統.bat`，說明頁是 `使用說明.html`（bat 須維持 CRLF 換行；`.gitattributes` 設 `*.bat -text`，讓 GitHub 上與下載 ZIP 的版本也是 CRLF。**bat 只能寫英文（ASCII）**：cmd 在 chcp 65001 下讀 UTF-8 批次檔，goto 之後會把中文行切斷當指令執行（2026-12-10 實測重現），所有中文訊息放 `src/launcher/*.txt`（UTF-8 無 BOM），用 `type` 顯示，標題與說明檔名也用 `for /f` 從檔案讀。沒有 Node／版本太舊：開下載頁與說明、10 秒後自動關窗；第一次安裝套件後直接啟動；`cli.ts serve` 遇到系統已在執行時結束代碼 3，bat 8 秒後自動關窗——不要讓使用者手動關掉重開）。**連接埠**（2026-12-10 依使用者要求）：`serve` 先用 `/api/ping`（只回 `APP_ID`、不含資料，允許跨來源讓 `使用說明.html` 讀）在 3000～3010 找已在執行的本系統，有就開它、不多開；沒有才用第一個能綁的連接埠（`canBind()` 試綁，3000 被別的程式占用就改 3001…，`PORT_FALLBACK`＝10），全被占用才報錯。使用說明的「開啟系統」按鈕同樣在 3000～3010 找。Host／Origin 檢查依實際連接埠，換埠後照常保護
 - 終端機匯入：`node src/cli.ts import <資料夾>`
 - 型別檢查：`npx tsc --noEmit`
 - 測試：`node --test test/` 或 `npm test`（`test/*.test.ts`，Node 24 也能跑）；沒有範例信時相關測試要乾淨略過、不可失敗。**測試一律讀 `test/fixtures/config/` 的固定設定**（`src/lib/config-dir.ts` 依 `NODE_TEST_CONTEXT` 切換；也可用 `RECRUIT_CONFIG_DIR`），使用者在網頁改正式 config 不會讓測試失敗；要改測試的預期設定就改 fixtures（2026-12-07）

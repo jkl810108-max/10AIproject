@@ -136,11 +136,11 @@
   <li>如果 Windows 跳出藍色視窗「<b>Windows 已保護您的電腦</b>」：按左邊的文字 <span class="b">其他資訊</span>，再按出現的 <span class="b">仍要執行</span>。
     <div class="win"><div class="t">Windows 已保護您的電腦</div><div class="c">Microsoft Defender SmartScreen 已防止某個無法辨識的應用程式啟動…<br><u style="color:#0b6bcb">其他資訊</u> ◀ 先按這裡
       <div class="act"><span class="wb pick">仍要執行</span><span class="wb">不要執行</span></div></div></div></li>
-  <li>會出現一個<b>黑色視窗</b>。第一次會自動安裝必要的套件（<b>需要網路，約 1 分鐘</b>），請耐心等。</li>
+  <li>會出現一個<b>黑色視窗</b>。第一次會自動安裝必要的套件（<b>需要網路，約 1 分鐘</b>），請耐心等；裝完會<b>直接啟動</b>，不用關掉重開。</li>
   <li>完成後瀏覽器會<b>自動打開系統網頁</b>（網址 <code>http://127.0.0.1:3000</code>）。看到左邊深色的選單就成功了。</li>
   <li>第一次打開時系統是空的，請到「郵件匣」匯入履歷信（見<a href="#p-mail">四之 2</a>）。</li>
 </ol>
-<div class="tip">如果黑色視窗寫「這台電腦還沒有安裝 Node.js」或「需要更新」，代表步驟 A 還沒完成：它會自動幫您打開下載頁。裝好之後，<b>先把這個黑色視窗關掉</b>，再重新雙擊 <code>啟動系統.bat</code>。</div>
+<div class="tip">如果黑色視窗寫「這台電腦還沒有安裝 Node.js」或「需要更新」，代表步驟 A 還沒完成：它會自動幫您打開下載頁與這份說明，<b>黑色視窗 10 秒後會自己關閉</b>。照步驟 A 裝好 Node.js 後，再雙擊一次 <code>啟動系統.bat</code> 就好。</div>
 
 <!-- ============================================================ 二、每天 -->
 <h2 id="daily">二、每天怎麼開、怎麼關、怎麼重開</h2>
@@ -155,11 +155,23 @@
 <h3 id="restart">重開系統（重新啟動 <code>啟動系統.bat</code>）</h3>
 <p>什麼時候要重開：系統沒有反應、網頁打不開、拿到新版的系統檔案、或有人請您「重開一次」。</p>
 <ol class="steps">
-  <li>先把<b>所有</b>標題是「履歷篩選系統（本機）」的黑色視窗關掉（看一下工作列，有時候藏在後面）。</li>
+  <li>先把<b>所有</b>標題是「履歷篩選系統（本機）」的黑色視窗關掉（看一下工作列，有時候藏在後面）。<br>
+    <span class="note">找不到黑色視窗、但系統網頁還打得開：表示系統在背景執行，請用「工作管理員」→「詳細資料」結束 <code>node.exe</code>（見下方說明）。</span></li>
   <li>等 2～3 秒，再雙擊一次 <code>啟動系統.bat</code>。</li>
   <li>瀏覽器若原本就開著系統網頁，右下角會出現「系統已更新」，按 <span class="b blue">重新整理</span> 即可；沒有出現就自己按瀏覽器的重新整理（<kbd>F5</kbd>）。</li>
 </ol>
-<div class="warn">如果黑色視窗寫「<b>連接埠 3000 已被使用</b>」：表示舊的系統還在跑。直接按本頁上方「開啟系統」就能用；如果還是打不開，把所有黑色視窗關掉再試；仍不行就重新開機後再雙擊 <code>啟動系統.bat</code>。</div>
+<div class="warn" id="port">雙擊後黑色視窗可能出現這些訊息：
+  <ul>
+    <li>寫「<b>系統已經在執行中</b>」：系統早就開著（另一個黑色視窗，或在背景執行）。瀏覽器會自動打開，直接用就好；這個新的黑色視窗幾秒後會自己關閉，不影響系統。</li>
+    <li>寫「<b>連接埠 3000 被其他程式占用，這次改用 3001</b>」：電腦上別的程式剛好用了 3000，系統自動換到 3001（最多到 3010），瀏覽器會自動打開正確的網址，<b>不用處理</b>。網址不是 3000 時：存成書籤的 3000 網址打不開，請按本頁上方「開啟系統」（會自動找到正確網址）；「釘選選單」等網頁小設定要重按一次。資料是同一份，不受影響。</li>
+    <li>寫「<b>連接埠 3000～3010 都被其他程式占用</b>」（很少見）：請依序：
+      <ol>
+        <li>關掉所有標題是「履歷篩選系統（本機）」的黑色視窗。</li>
+        <li>工作列上找不到黑色視窗時，系統可能在背景執行：按 <kbd>Ctrl</kbd>＋<kbd>Shift</kbd>＋<kbd>Esc</kbd> 開「工作管理員」→ <span class="b">詳細資料</span> → 找 <code>node.exe</code> → 按 <span class="b">結束工作</span>。</li>
+        <li>再雙擊 <code>啟動系統.bat</code>。</li>
+        <li>仍不行就重新開機後再試。</li>
+      </ol></li>
+  </ul></div>
 
 <!-- ============================================================ 三、畫面 -->
 <h2 id="screen">三、認識畫面</h2>
@@ -169,7 +181,7 @@
     <b>信件</b>（<span class="menu">郵件匣</span> <span class="menu">已人工轉成履歷的信</span> <span class="menu">垃圾桶</span>）、
     <b>履歷</b>（<span class="menu">履歷資料表</span> <span class="menu">履歷覆核</span> <span class="menu">週報</span>）、
     <b>維護</b>（<span class="menu">評分條件設定</span> <span class="menu">人資規則選項</span> <span class="menu">系統</span>）。
-    視窗比較窄時，選單會改排在畫面最上面一排。</li>
+    視窗比較窄（或瀏覽器放大）時，選單會改排在畫面最上面一排；這時名稱旁會有 <span class="b">📌 釘選選單</span>，按下去選單會固定在畫面頂端，往下捲也看得到，再按一次取消（會記住您的選擇）。</li>
   <li><b>頁面標題＝選單名稱</b>：點左側哪一項，頁面最上方的大標題就是同一個名字（例如點「週報」，標題就是「週報」），不會找錯頁。</li>
   <li><b>表格一次顯示約 8 列</b>：郵件匣、垃圾桶、履歷資料表、履歷覆核、週報等表格，超過 8 列時<b>在表格裡面往下捲</b>（滑鼠移到表格上滾動滾輪，或拉表格右邊的捲軸），標題列會固定在上方。信件的主旨、摘要太長時只顯示 3 行，<b>滑鼠移上去停一下</b>就會看到全文。</li>
   <li><b>通勤提醒</b>：居住地在通勤範圍外會標「離工作地點較遠」；只寫鄉鎮（例如只寫「板橋」）或看不出縣市時，標「<b>通勤待確認</b>」，請打電話問。「新北板橋」「Zhonghe, New Taipei」這類寫法系統都認得。履歷有寫通勤時間的，<span class="menu">履歷資料表</span> 聯絡資料下方會用灰色小字顯示「通勤：捷運約 35 分鐘」，並排比較表也有一列「通勤」（應徵者自己填的，只供參考，不影響判定）。</li>
@@ -256,7 +268,14 @@
 <div class="card">
 <p><b>用途：</b>所有已匯入的履歷，同一個人投好幾個職缺會合成一列。一次顯示約 8 筆，其餘在表格裡往下捲。</p>
 <ol class="steps">
-  <li>點左側 <span class="menu">履歷資料表</span>。</li>
+  <li>點左側 <span class="menu">履歷資料表</span>。最上方 4 張數字卡：<b>候選人數</b>（不重複的人）、<b>符合必要條件</b>、<b>條件待確認</b>、<b>尚未覆核（人資）</b>，數字和儀表板相同。</li>
+  <li><b>看某個人的詳細資料</b>：點表格裡那一列（或用鍵盤選到後按 <kbd>Enter</kbd>）。螢幕夠寬時，右側會顯示，螢幕較窄時則在表格下方：
+    <ul>
+      <li><b>履歷摘要</b>（聯絡、學歷、正職年資、技能、期望薪資、工作經歷……）</li>
+      <li>每個職缺的<b>必要條件判定與原文證據</b>（命中的字會標黃色）</li>
+      <li><b>覆核狀態</b>（決定、理由、是否逾期）</li>
+    </ul>
+    要標決定，按 <span class="b blue">到履歷覆核處理</span>，會跳到「履歷覆核」並只顯示這個人。這一塊只是查看，不會改到資料。</li>
   <li>用上方的選單篩選：<b>職缺、管道、正職年資至少幾年、證照、語言、期望薪資、工作經歷、提醒</b>。例如「提醒」選「有紅色 ⚠（需要處理）」可以只看要處理的人。</li>
   <li>搜尋框輸入關鍵字（例如 <code>Java</code>、姓名）可以直接找人。想同時找好幾個人，姓名之間用「<code>|</code>」隔開，例如 <code>王小明 | 李小華</code>（符號前後有沒有空格都可以）。</li>
   <li>「正職年資」顯示 <b>待確認（經歷為敘述文字，無法逐段計算）</b>：系統讀不出一段一段的經歷，請到 <span class="menu">郵件匣</span> 下方「修正履歷欄位」補上（見上一節「補上工作經歷」）。</li>
@@ -280,7 +299,7 @@
   <li>點左側 <span class="menu">履歷覆核</span>。可以先在「職缺」選單只看一個職缺。</li>
   <li>看每一列：「必要條件／理由」寫系統怎麼判的；想看每一條的原文依據，點 <b>看逐條理由</b>；想看這個職缺的規則，點表格標題旁的 <b>▸ 看這個職缺的規則</b>。</li>
   <li>在最右邊「覆核」欄（分兩行）：<b>第一行</b>左邊選決定 <b>進面試／備取／不適合</b>，右邊填<b>理由</b>（必填）。</li>
-  <li><b>第二行</b>：需要的話寫備註；已經回覆應徵者了，勾 <b>☑ 已回覆</b>；最後按同一行的 <span class="b blue">儲存</span>。標「不適合」並儲存後，這一行會多一個 <span class="b">婉拒信草稿</span>。</li>
+  <li><b>第二行</b>：需要的話寫備註；已經回覆應徵者了，勾 <b>☑ 已回覆</b>（<b>注意：只標決定、沒勾已回覆，超過 3 天仍會列為逾期</b>，逾期提醒要勾了已回覆才會停）；最後按同一行的 <span class="b blue">儲存</span>。標「不適合」並儲存後，這一行會多一個 <span class="b">婉拒信草稿</span>。</li>
   <li>存好後畫面下方會跳出綠色「<b>已儲存：姓名</b>」，畫面停在原位置，可以接著處理下一位。沒存成功（例如理由沒填）時，<b>紅字會出現在這一列下方</b>，畫面下方也會跳出紅色提示，游標會停在理由框。</li>
   <li>每個職缺的表一次顯示約 8 位，其餘在表格裡往下捲。</li>
 </ol>
@@ -383,19 +402,21 @@
 <!-- ============================================================ 七、FAQ -->
 <h2 id="faq">七、常見問題</h2>
 <details><summary>雙擊後顯示「這台電腦還沒有安裝 Node.js」或「需要更新」</summary>
-  <p>照<a href="#install">第一章步驟 A</a> 安裝 Node.js（26 版以上）。裝好後<b>先關掉原本的黑色視窗</b>，再重新雙擊 <code>啟動系統.bat</code>。</p></details>
+  <p>照<a href="#install">第一章步驟 A</a> 安裝 Node.js（26 版以上）。原本的黑色視窗 10 秒後會自己關閉；裝好後再雙擊一次 <code>啟動系統.bat</code>。</p></details>
 <details><summary>雙擊 啟動系統.bat 後黑色視窗一閃就不見</summary>
   <p>請確認已經把 .zip <b>解壓縮</b>（見步驟 B），並且是在解壓縮後的資料夾裡雙擊。仍然一樣的話，重新開機後再試一次。</p></details>
 <details><summary>套件安裝失敗</summary>
   <p>第一次啟動需要網路。請確認網路正常後再雙擊一次。公司網路若有限制，請洽 IT 人員協助執行 <code>npm ci</code>。</p></details>
-<details><summary>顯示「連接埠 3000 已被使用」</summary>
-  <p>系統已經在另一個黑色視窗執行中，直接按本頁上方的「開啟系統」即可。要重開請看<a href="#restart">第二章「重開系統」</a>。</p></details>
+<details><summary>顯示「系統已經在執行中」「改用 3001」或「連接埠都被其他程式占用」</summary>
+  <p>「系統已經在執行中」：系統早就開著，瀏覽器會自動打開，直接用即可；新出現的黑色視窗幾秒後會自己關閉。</p>
+  <p>「改用 3001」：別的程式占用了 3000，系統自動換位置，不用處理；之後要再打開系統，按本頁上方「開啟系統」最保險（會自動找到正確網址）。</p>
+  <p>「連接埠 3000～3010 都被其他程式占用」：關掉所有「履歷篩選系統（本機）」黑色視窗；找不到黑色視窗時，用「工作管理員」→「詳細資料」結束 <code>node.exe</code>；再雙擊 <code>啟動系統.bat</code>，仍不行就重新開機。詳見<a href="#restart">第二章「重開系統」</a>。</p></details>
 <details><summary>瀏覽器沒有自動打開，或顯示「無法連線」</summary>
-  <p>確認黑色視窗還開著，然後在瀏覽器網址列輸入 <code>http://127.0.0.1:3000</code>。黑色視窗已經關了的話，重新雙擊 <code>啟動系統.bat</code>。</p></details>
+  <p>確認黑色視窗還開著，然後按本頁上方的「開啟系統」（或在瀏覽器網址列輸入 <code>http://127.0.0.1:3000</code>；系統若改用了其他連接埠，網址以黑色視窗寫的為準）。黑色視窗已經關了的話，重新雙擊 <code>啟動系統.bat</code>。</p></details>
 <details><summary>網頁右下角出現「系統已更新」</summary>
   <p>系統剛被重開或更新過，按「重新整理」即可，不用另開分頁。</p></details>
-<details><summary>黑色視窗裡有亂碼</summary>
-  <p>是 Windows 黑色視窗的字型問題，不影響系統，網頁畫面會正常顯示中文。</p></details>
+<details><summary>黑色視窗裡有亂碼，或出現「is not recognized as an internal or external command」</summary>
+  <p>舊版啟動檔在部分電腦上會把中文訊息切斷，出現亂碼和英文錯誤，系統也可能開不起來。<b>新版（2026-12-10 之後）已修正</b>。如果還看到，代表拿到的是舊版，請向提供系統的人索取最新版，解壓縮後再雙擊 <code>啟動系統.bat</code>。</p></details>
 <details><summary>剛拿到的系統裡沒有任何履歷</summary>
   <p>正常。為了保護個資，履歷資料不會跟著系統一起給，請到「郵件匣」自己匯入 .eml 信件。</p></details>
 <details><summary>標決定時按「儲存」出現紅字</summary>
@@ -421,11 +442,18 @@
 <script>
   // 檢查本機系統是否已在執行（只連 127.0.0.1，不連任何外部網站）
   const st = document.getElementById('st'), txt = document.getElementById('stText'), btn = document.getElementById('openBtn');
+  // 3000 被別的程式占用時系統會改用 3001～3010，所以依序找；用 /api/ping 認出本系統（只回系統名稱，不含資料）
+  async function ours(p) {
+    try { const r = await fetch('http://127.0.0.1:' + p + '/api/ping', { cache: 'no-store' }); return r.ok && (await r.json()).app === 'recruit-screening-local'; } catch { return false; }
+  }
   async function check() {
-    try {
-      await fetch('http://127.0.0.1:3000/', { mode: 'no-cors', cache: 'no-store' });
-      st.className = 'card status on'; txt.textContent = '系統正在執行中。'; btn.setAttribute('aria-disabled', 'false');
-    } catch {
+    const ports = Array.from({ length: 11 }, (_, i) => 3000 + i);
+    const hits = await Promise.all(ports.map(ours));
+    const p = ports[hits.indexOf(true)];
+    if (p) {
+      const url = 'http://127.0.0.1:' + p + '/';
+      st.className = 'card status on'; txt.textContent = '系統正在執行中' + (p !== 3000 ? '（這次在 ' + url + '）' : '') + '。'; btn.href = url; btn.setAttribute('aria-disabled', 'false');
+    } else {
       st.className = 'card status off'; txt.textContent = '系統尚未啟動：請雙擊資料夾裡的「啟動系統.bat」（見下方第一、二章）。'; btn.setAttribute('aria-disabled', 'true');
     }
   }
