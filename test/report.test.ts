@@ -177,9 +177,10 @@ describe('網頁 API', () => {
     const html = await (await fetch(`${base}/report-manager.html`)).text();
     assert.match(html, /<h1>招募週報<\/h1>/);
     assert.doesNotMatch(html, /主管版/);
-    // 一～三節以圖表呈現（內嵌 SVG、不連外），數字明細表收在圖下
-    assert.match(html, /一、收信量與人數<\/h2><svg class="chart"/);
-    assert.match(html, /三、各職缺<\/h2><div class="legend">[\s\S]*?<svg class="chart"/);
+    // 一＝圓餅圖、二／三＝每個管道／職缺一張環形圖（內嵌 SVG、不連外），數字明細表收在圖下
+    assert.match(html, /一、收信量與人數<\/h2><div class="ov"><svg class="ring"/);
+    assert.match(html, /二、各管道[\s\S]*?<div class="rings"><div class="rcard">/);
+    assert.match(html, /三、各職缺<\/h2><div class="legend">[\s\S]*?<div class="rings"><div class="rcard">/);
     assert.ok((html.match(/<summary>數字明細<\/summary><table>/g) ?? []).length >= 3);
     assert.doesNotMatch(html, /<script|https?:\/\//);
     assert.ok(!html.includes('乙一'));
