@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS search_preset_log (id INTEGER PRIMARY KEY AUTOINCREME
 export interface SearchParams {
   conditions: string; mode?: 'all' | 'any'; scopes?: string[]; minYears?: number; includeUnknown?: boolean;
   channel?: string; job?: string; /** 居住縣市（countyOfResidence；認不出＝未填／無法辨識）。 */ county?: string; sort?: 'received' | 'hits' | 'tenure' | 'name'; showAll?: boolean;
+  /** 也比對姓名（履歷資料庫的搜尋框，2026-12-11 兩個搜尋合併）：條件的任一寫法出現在姓名裡就算命中。 */ withName?: boolean;
 }
 export interface PersonView {
   key: string; /** 此人所有的候選人鍵（每個應徵職缺一個） */ keys: string[]; view: JudgeView; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; months: number; unknown: number; tentative: number;
@@ -29,7 +30,7 @@ export interface PersonView {
   /** 居住縣市（此人各份履歷的居住地辨識成縣市）。 */ counties: string[];
 }
 export interface SearchRow {
-  key: string; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; fulltime: string; months: number; unknown: number;
+  key: string; /** 此人所有的候選人鍵（前端依鍵對回履歷資料庫的列） */ keys: string[]; name: string; jobs: string[]; channels: string[]; firstReceivedAt: string; fulltime: string; months: number; unknown: number;
   matchedCount: number; passes: boolean; judge: PersonView['judge']; counties: string[];
   conditions: Array<{ alts: string[]; matched: boolean; hits: Array<{ kw: string[]; field: string; snippet: string }> }>;
 }
@@ -55,6 +56,7 @@ export function loadPeople(db: DatabaseSync): PersonView[] {
   });
 }
 
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);
 const validScopes = (s: string[] | undefined): string[] => { const ok = new Set(SCOPES.map(([k]) => k)); const v = (s ?? []).filter((x) => ok.has(x)); return v.length ? v : DEFAULT_SEARCH_SCOPES; };
 const fulltimeText = (pr: PersonView): string => tenureText({ months: pr.months, unknownCount: pr.unknown, tentativeCount: pr.tentative, freeText: !pr.view.experiences.length && !!(pr.view.freeText ?? '').trim() });
 
@@ -71,11 +73,18 @@ export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number
     const yrs = Number(p.minYears);
     if (yrs > 0 && !(pr.months >= yrs * 12 || (p.includeUnknown && pr.unknown > 0 && pr.months < yrs * 12))) continue;
     const res: CondResult[] = conds.length ? matchResume(pr.view, conds, scopes).map(asSearch) : [];
+    if (p.withName) {
+      const nm = norm(pr.name);
+      res.forEach((r, i) => {
+        const a = conds[i].find((x) => !!norm(x) && nm.includes(norm(x)));
+        if (a) res[i] = { ...r, matched: true, hits: [{ kw: [a], field: '姓名', snippet: '<mark>' + esc(pr.name) + '</mark>' } as CondResult['hits'][number], ...r.hits] };
+      });
+    }
     const matchedCount = res.filter((r) => r.matched).length;
     const passes = !conds.length || (mode === 'all' ? matchedCount === conds.length : matchedCount > 0);
     if (!passes && !p.showAll) continue;
     rows.push({
-      key: pr.key, name: pr.name, jobs: pr.jobs, channels: pr.channels, firstReceivedAt: pr.firstReceivedAt, fulltime: fulltimeText(pr),
+      key: pr.key, keys: pr.keys, name: pr.name, jobs: pr.jobs, channels: pr.channels, firstReceivedAt: pr.firstReceivedAt, fulltime: fulltimeText(pr),
       months: pr.months, unknown: pr.unknown, matchedCount, passes, judge: pr.judge, counties: pr.counties,
       conditions: res.map((r) => ({ alts: r.alts, matched: r.matched, hits: r.hits.slice(0, 3) })),
     });
@@ -88,7 +97,7 @@ export function searchPeople(db: DatabaseSync, p: SearchParams): { total: number
 }
 
 /**
- * 「履歷資料表」與「判定結果」上方的搜尋框：與「進階搜尋」用同一套比對（預設搜尋範圍、含工作內容、
+ * 「履歷資料庫」與「判定結果」上方的搜尋框：與「進階搜尋」用同一套比對（預設搜尋範圍、含工作內容、
  * 英文以完整單字比對、全形半形與大小寫視為相同、可用「|」或「或」表示任一），另外也比對姓名。
  * 回傳命中者的所有候選人鍵，讓前端依鍵篩選。
  */

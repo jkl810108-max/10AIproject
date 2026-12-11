@@ -67,7 +67,7 @@ export function monthsText(m: number): string {
   return `${y ? `${y}年` : ''}${r || !y ? `${r}個月` : ''}`;
 }
 
-// ---------------------------------------------------------------- 正職年資（履歷資料表、判定、主管名單、搜尋共用同一套）
+// ---------------------------------------------------------------- 正職年資（履歷資料庫、判定、主管名單、搜尋共用同一套）
 /** 年資計算需要的經歷欄位（Experience 與判定用的 JudgeExp 都符合）。 */
 export interface TenureExp {
   start: string | null; months: number | null; employmentType: string; typeBasis: string; precision: string; notes: string[];
@@ -77,7 +77,7 @@ export interface TenureExp {
 
 /**
  * 人資規則選項（第 11 題 e）：只寫年份的經歷。預設不推算（原樣回傳）；選「推算」時，起＝該年 1 月、訖＝結束年 12 月（仍在職算到基準日、
- * 不超過基準日），回傳月份精度的副本並標 estimated。年資、判定、履歷資料表都經過這裡，算法一致。
+ * 不超過基準日），回傳月份精度的副本並標 estimated。年資、判定、履歷資料庫都經過這裡，算法一致。
  */
 export function effExp<T extends TenureExp>(e: T): T & { estimated?: boolean } {
   if (POLICY.tenure.yearOnly === 'unknown' || e.precision !== 'year' || !/^\d{4}/.test(e.start ?? '')) return e;

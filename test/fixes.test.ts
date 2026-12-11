@@ -160,8 +160,33 @@ describe('週報：製表日＝實際產生日；統計期間依統計截止日'
 describe('婉拒草稿：複製全部預設只複製尚未回覆的人', () => {
   it('「不適合」表上方的按鈕寫明「尚未回覆」，並可勾「含已回覆」；預設略過已回覆者', async () => {
     const js = await (await fetch(`${base}/web/judge.js`)).text();
-    assert.match(js, /textContent: '複製全部草稿（尚未回覆）'/);
+    assert.match(js, /textContent: '複製全部' \+ MAIL\[v\] \+ '草稿（尚未回覆）'/);
     assert.match(js, /el\('label', \{\}, incl, ' 含已回覆'\)/);
     assert.match(js, /incl\.checked \|\| !c\.repliedAt/);
+  });
+});
+
+describe('面試邀約信、備取通知信草稿（2026-12-11 依使用者要求，和婉拒信一樣只產草稿）', () => {
+  it('只有標了該決定的人才有草稿；代入姓名與職缺、標示草稿、不寄信；決定改了就換成對應的信', async () => {
+    const k = withDb((db) => (db.prepare('SELECT candidate_key k FROM candidates ORDER BY candidate_key LIMIT 1').get() as { k: string }).k);
+    const get = async (d: string) => (await fetch(`${base}/api/decision-draft?decision=${encodeURIComponent(d)}&key=${encodeURIComponent(k)}`)).json() as Promise<{ ok: boolean; subject?: string; body?: string }>;
+    withDb((db) => saveReview(db, { key: k, decision: '進面試', reason: '測試' }));
+    const iv = await get('進面試');
+    assert.ok(iv.ok);
+    assert.match(iv.subject ?? '', /^面試邀約｜/);
+    assert.match(iv.body ?? '', /^【草稿｜請您確認後自行寄出，系統不會自動寄送】/);
+    assert.match(iv.body ?? '', /面試時間：（請填寫）/);
+    assert.doesNotMatch(iv.body ?? '', /\{姓名\}|\{職缺\}/, '欄位都已代入');
+    assert.equal((await get('備取')).ok, false, '標進面試的人沒有備取通知信');
+    const all = (await (await fetch(`${base}/api/decision-drafts?decision=${encodeURIComponent('進面試')}`)).json()) as Array<{ key: string }>;
+    assert.ok(all.some((x) => x.key === k));
+    withDb((db) => saveReview(db, { key: k, decision: '備取', reason: '測試' }));
+    const bk = await get('備取');
+    assert.ok(bk.ok);
+    assert.match(bk.subject ?? '', /^應徵進度通知｜/);
+    assert.match(bk.body ?? '', /備取人選/);
+    assert.equal((await get('進面試')).ok, false);
+    assert.equal((await get('亂寫')).ok, false);
+    withDb((db) => saveReview(db, { key: k, decision: null, reason: '' }));
   });
 });

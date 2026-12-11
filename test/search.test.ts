@@ -182,6 +182,20 @@ describe('履歷資料表／判定結果的搜尋框（與進階搜尋同一套�
       assert.deepEqual(quickSearch(db, 'Spring Boot').keys.sort(), ka);
     });
   });
+  it('履歷資料庫的多行關鍵字框（2026-12-11 兩個搜尋合併）：withName 也比對姓名、回傳此人所有候選人鍵，結果與快速搜尋一致', () => {
+    withDb((db) => {
+      const r = searchPeople(db, { conditions: '乙', withName: true, showAll: true });
+      const b = r.rows.find((x) => x.name === '乙');
+      assert.ok(b && b.passes && b.matchedCount === 1);
+      assert.equal(b.conditions[0].hits[0].field, '姓名');
+      assert.equal(b.conditions[0].hits[0].snippet, '<mark>乙</mark>');
+      assert.ok(r.rows.filter((x) => x.name !== '乙').every((x) => !x.passes), '其他人沒命中');
+      assert.equal(searchPeople(db, { conditions: '乙' }).shown, 0, '不帶 withName 時照舊不比對姓名');
+      const a = searchPeople(db, { conditions: 'Spring Boot', withName: true }).rows.find((x) => x.name === '甲');
+      assert.deepEqual(a?.keys.slice().sort(), quickSearch(db, 'Spring Boot').keys.sort(), '兩個應徵職缺的鍵都回傳，前端依鍵對回表格的列');
+      for (const q of ['Java', 'Vue | Oracle', '乙']) assert.deepEqual(searchPeople(db, { conditions: q, withName: true }).rows.map((x) => x.name).sort(), quick(q), q);
+    });
+  });
   it('並排比較可用任一個候選人鍵（履歷資料表傳的是第一個應徵職缺的鍵）', () => {
     withDb((db) => {
       const ka = (db.prepare("SELECT candidate_key k FROM candidates WHERE name = '甲' ORDER BY job_code DESC").all() as Array<{ k: string }>).map((x) => x.k);
@@ -225,7 +239,8 @@ describe('網頁 API', () => {
     assert.equal((await post('/api/compare', { keys: ['x'] })).status, 400);
     const m = (await (await fetch(`${base}/api/search-presets`)).json()) as { scopes: unknown[]; jobs: unknown[] };
     assert.ok(m.scopes.length > 5 && m.jobs.length === 7);
-    assert.equal((await fetch(`${base}/web/search.js`)).status, 200);
+    assert.equal((await fetch(`${base}/web/resumes.js`)).status, 200);
+    assert.equal((await fetch(`${base}/web/search.js`)).status, 404, '進階搜尋已併入履歷資料庫（2026-12-11），search.js 已刪除');
     assert.equal(((await (await fetch(`${base}/api/quick-search?q=Spring%20Boot`)).json()) as { keys: string[] }).keys.length, 2);
     assert.match(((await (await fetch(`${base}/api/search-fill?job=J02`)).json()) as { conditions: string }).conditions, /Vue/);
   });

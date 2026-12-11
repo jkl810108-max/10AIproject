@@ -1,7 +1,8 @@
-// 「履歷覆核」分頁（2026-12-07 依使用者要求，原「判定結果」與「履歷覆核」整合成一張表）：每職缺的符合／待確認／未達、加分、逐條理由與原文引用，
-// 同一列直接標決定（進面試／備取／不適合）、理由、備註、已回覆；跨職缺推薦、人才庫；勾選 2–4 位可並排比較。
-// 上方「面試／備取／不適合」三個按鈕：點一下只顯示該決定的一張表（只看不改，跟上方搜尋與篩選連動），再點一下回到全部。
-// 面試表＝給主管看的版本（不含電話、Email）；不適合表每列有婉拒信草稿、表上方可複製全部草稿（系統不寄信）。
+// 「履歷覆核」分頁（p4）與「面試」（p14）「備取」（p15）「不適合」（p16）三個分頁（2026-12-11 依使用者要求拆開）：
+// 履歷覆核只列「尚未覆核」且系統判定為「符合」或「條件待確認」的人（未達不列，可在履歷資料庫查），同組依投遞先後排；
+// 標了決定就移到該決定的分頁（三頁每列沒有決定欄；改決定用上方批次列：勾選 → 標為其他決定或退回履歷覆核）。面試頁依加分高到低排（同分先投遞者先），
+// 並排比較（生成比較圖）在面試頁；「給主管的名單」切換成不含電話、Email 的版本。不適合頁有婉拒信草稿（系統不寄信）。
+// 跨職缺推薦、人才庫回撈、系統排序對照仍在履歷覆核。
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -10,10 +11,14 @@
   const COLOR = { pass: '#1b7a2b', pending: '#a15c00', fail: '#b00020' };
   const ICON = { pass: '✔', pending: '？', fail: '✘' };
   let data = null;
-  let byKey = new Map(); // 候選人鍵（職缺:電話）→ 履歷資料表那一列（同一套篩選條件）
+  let byKey = new Map(); // 候選人鍵（職缺:電話）→ 履歷資料庫那一列（同一套篩選條件）
   let cand = new Map(); // 候選人鍵 → 覆核資料（決定、理由、備註、已回覆、逾期、提醒、聯絡資料）
-  let view = ''; // ''＝全部；'進面試'／'備取'／'不適合'＝只顯示該決定的一張表
-  const VIEWS = [['進面試', '面試'], ['備取', '備取'], ['不適合', '不適合']];
+  let cur = 'p4'; // 目前顯示的分頁：p4＝履歷覆核；p14／p15／p16＝面試／備取／不適合
+  const DEC = { p14: '進面試', p15: '備取', p16: '不適合' };
+  const DEC_LABEL = { 進面試: '面試', 備取: '備取', 不適合: '不適合' };
+  // 各頁的信件草稿（2026-12-11 依使用者要求：面試、備取頁也有，和不適合的婉拒信一樣；範本在人資規則選項→範本）
+  const MAIL = { 進面試: '面試邀約信', 備取: '備取通知信', 不適合: '婉拒信' };
+  const PG = {}; // 三個決定分頁的元件（職缺選單、搜尋框、表格區…）
   const H = { 'X-Requested-By': 'recruit-ui', 'Content-Type': 'application/json' };
   // 並排比較的勾選：以「人」為單位（同一人在不同職缺表格勾哪一個都算同一位），鍵用此人第一個應徵職缺的候選人鍵
   const pick = new Map();
@@ -37,55 +42,37 @@
     return box;
   }
 
-  // 系統排序與人資決定對照（2026-12-10）：檢查排序實不實用；只看，不改任何決定
-  function rankCmpBtn() {
-    return window.popOn(el('button', { type: 'button', textContent: '系統排序 vs 人資決定', title: '比較系統排的順序和人資實際的決定（點一下開，再點一下關閉）' }), async () => {
-      let d;
-      try { d = await (await fetch('/api/rank-compare')).json(); } catch (e) { return [el('p', { className: 'err', textContent: '讀取失敗：' + e })]; }
-      const pos = (x) => (x === null ? '—' : '第 ' + x);
-      const rows = d.jobs.filter((j) => j.total).map((j) => el('tr', {},
-        el('td', { textContent: j.title }), el('td', { textContent: j.decided + ' / ' + j.total }),
-        el('td', { textContent: j.interview ? j.topHit + ' / ' + j.interview : '—', title: '系統前 N 名（N＝進面試人數）裡，人資也選進面試的人數' }),
-        el('td', { textContent: pos(j.avgPos.interview) }), el('td', { textContent: pos(j.avgPos.backup) }), el('td', { textContent: pos(j.avgPos.unsuitable) })));
-      const mis = d.jobs.flatMap((j) => j.mismatches.map((m) => el('li', { textContent: j.title + '｜' + m.name + '（系統第 ' + m.pos + '，' + m.status + '；人資：' + m.decision + '）：' + m.why })));
-      return [el('b', { textContent: '系統排序與人資決定對照' }),
-        el('div', { className: 'dim', style: 'margin:4px 0', textContent: '系統順序＝本頁「名次」排序（符合 → 條件待確認 → 未達；同層加分高者先、同分先到先排）。「前 N 名命中」：N＝人資選進面試的人數，看系統前 N 名裡有幾位人資也選了進面試；平均位置越小＝系統排得越前面。只供參考，不改任何決定。' }),
-        el('table', {}, el('thead', {}, el('tr', {}, ...['職缺', '已覆核 / 全部', '前 N 名命中', '進面試平均位置', '備取平均位置', '不適合平均位置'].map((t) => el('th', { textContent: t })))), el('tbody', {}, ...rows)),
-        el('b', { style: 'display:block;margin-top:8px', textContent: '排序與決定對不上的人（' + mis.length + '）' }),
-        mis.length ? el('ul', { style: 'margin:4px 0' }, ...mis) : el('div', { className: 'dim', textContent: '沒有。' })];
-    }, true);
-  }
-
-  function say(t, ok) { const m = $('#jmsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); }
+  function say(t, ok) { const m = cur === 'p4' ? $('#jmsg') : PG[cur].msg; m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); }
   // 儲存後重畫表格時保留捲動位置（整頁與每張表格內的捲軸）
-  function snapScroll() { return { y: window.scrollY, wraps: [...document.querySelectorAll('#p4main .wrap')].map((w) => w.scrollTop) }; }
+  const wrapsOf = () => [...document.querySelectorAll('#' + cur + ' .wrap')];
+  function snapScroll() { return { y: window.scrollY, wraps: wrapsOf().map((w) => w.scrollTop) }; }
   function restoreScroll(k) {
-    const ws = [...document.querySelectorAll('#p4main .wrap')];
+    const ws = wrapsOf();
     ws.forEach((w, i) => { if (window.fitWrap) window.fitWrap(w); if (k.wraps[i] !== undefined) w.scrollTop = k.wraps[i]; });
     window.scrollTo(0, k.y);
   }
-  // 覆核篩選：尚未決定／逾期未回覆／進面試／備取／不適合
+  // 覆核篩選（履歷覆核只列尚未覆核的人）：逾期全部／本週收件／積件
   function reviewKeep(c) {
     const v = $('#jrv').value;
     if (!v) return true;
     if (!c) return false;
-    if (v === 'todo') return !c.decision;
     if (v === 'od') return !!c.overdue;
     if (v === 'odw') return !!c.overdue && !c.overdueBacklog;
     if (v === 'odb') return !!c.overdueBacklog;
-    return c.decision === v;
+    return true;
   }
   // 待確認條件篩選：只留卡在選定那一條必要條件（條件待確認）的人
   // 只算判定是「條件待確認」的人（已經未達的不用再電話確認）
-  function pendKeep(r) { const v = $('#jpc').value; return !v || (r.status === 'pending' && r.must.some((m) => m.status === 'pending' && m.label === v)); }
-  // 排序「建議先處理」：尚未覆核的符合 → 條件待確認 → 未達，已覆核的最後；同組維持原順序（名次、待確認順序、投遞先後）
+  // （2026-12-11 依使用者要求拿掉待確認條件、搜尋與灰色篩選框；履歷覆核只剩職缺、判定、逾期三個篩選）
+  // 履歷覆核的順序：符合 → 條件待確認，同組依投遞先後（加分只用在面試頁的排序，2026-12-11 依使用者要求）
+  const firstAt = (r) => r.firstReceivedAt || '';
   function sortRows(rows) {
-    if ($('#jsort').value !== 'todo') return rows;
-    const g = (r) => { const c = cand.get(r.key); if (c && c.decision) return 3; return { pass: 0, pending: 1, fail: 2 }[r.status] ?? 2; };
-    return rows.map((r, i) => [r, i]).sort((a, b) => g(a[0]) - g(b[0]) || a[1] - b[1]).map((x) => x[0]);
+    const g = (r) => (r.status === 'pass' ? 0 : 1);
+    return rows.map((r, i) => [r, i]).sort((a, b) => g(a[0]) - g(b[0]) || firstAt(a[0]).localeCompare(firstAt(b[0])) || a[1] - b[1]).map((x) => x[0]);
   }
   // 判定欄：狀態標籤；條件待確認者列出卡在哪幾條（通常要電話確認）
   function statusCell(r) {
+    if (r.noMust) return el('td', {}, badge('pending'), el('div', { className: 'pendc', textContent: '尚未設定必要條件', title: '這個職缺還沒有設定必要條件，請到「評分條件設定」設定，或由人資自行確認' }));
     const td = el('td', {}, badge(r.status));
     const p = r.must.filter((m) => m.status === 'pending').map((m) => m.label);
     if (r.status === 'pending' && p.length) td.append(el('div', { className: 'pendc', textContent: '需確認：' + p.join('、'), title: '履歷沒有這幾條的證據，可電話確認後再覆核' }));
@@ -108,8 +95,8 @@
       return el('div', { title: s || '未提供' }, el('b', { textContent: t + '：' }), s ? (s.length > 60 ? s.slice(0, 60) + '…' : s) : el('span', { className: 'dim', textContent: '未提供' }));
     }));
   }
-  function nameCell(r, c) {
-    const td = el('td', {}, pickBox(r), r.name + (r.submissions > 1 ? `（${r.submissions} 次投遞）` : ''));
+  function nameCell(r, c, pickable) {
+    const td = el('td', {}, ...(pickable ? [pickBox(r)] : []), r.name + (r.submissions > 1 ? `（${r.submissions} 次投遞）` : ''));
     if (c) td.append(el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') }));
     td.append(priorityFields(r));
     for (const p of (c && c.previousReviews) || []) td.append(el('div', { className: 'prevrv', textContent: '↪ 原職缺 ' + p.jobTitle + ' 的覆核紀錄（已改派，僅供查閱）：' + (p.decision || '未決定') + (p.reason ? '｜' + p.reason : '') + (p.note ? '｜備註：' + p.note : '') + (p.updatedAt ? '｜' + p.updatedAt.slice(0, 16).replace('T', ' ') : '') }));
@@ -124,48 +111,121 @@
     for (const f of flags || []) td.append(el('div', { className: f.level === 'warn' ? 'warn' : 'dim', textContent: '⚑ ' + f.text, style: 'cursor:default' }));
     return td;
   }
-  // 覆核欄：決定、理由（必填）、備註、已回覆、儲存；標「不適合」者可展開婉拒信草稿（系統不寄信）
-  function reviewCell(c, cols) {
-    const td = el('td', { className: 'rvcell' });
-    if (!c) { td.append(el('span', { className: 'dim', textContent: '—' })); return td; }
-    const dec = el('select', {}, ...['', '進面試', '備取', '不適合'].map((v) => new Option(v || '（未決定）', v)));
-    dec.value = c.decision || '';
-    const rr = (window.POL || {}).reasonRequired || 'all'; // 人資規則選項（第 6 題 a）
-    const rs = el('input', { value: c.reason || '', placeholder: rr === 'all' ? '理由（必填）' : rr === 'unsuitable' ? '理由（不適合必填）' : '理由' });
-    const nt = el('input', { value: c.note || '', placeholder: '備註' });
-    const rp = el('input', { type: 'checkbox', checked: !!c.repliedAt, title: c.repliedAt || '' });
-    // F3（2026-12-08）：錯誤訊息顯示在這一列（並捲到看得見）；儲存成功後畫面停在原位置，並跳出「已儲存」提示
-    const cellMsg = el('div', { className: 'msg err rvmsg', hidden: true });
-    const save = el('button', { className: 'primary', textContent: '儲存', onclick: async () => {
-      const r = await fetch('/api/review', { method: 'POST', headers: H, body: JSON.stringify({ key: c.key, decision: dec.value || null, reason: rs.value, note: nt.value, replied: rp.checked }) });
-      const j = await r.json();
-      if (!j.ok) {
-        cellMsg.textContent = j.error; cellMsg.hidden = false;
-        cellMsg.scrollIntoView({ block: 'nearest' });
-        if (/理由/.test(j.error)) rs.focus();
-        if (window.toast) window.toast(c.name + '：' + j.error, false);
-        return;
-      }
-      cellMsg.hidden = true;
-      say('已儲存：' + c.name, true);
-      if (window.refreshBadges) window.refreshBadges();
-      const keep = snapScroll();
-      await load();
-      restoreScroll(keep);
-      if (window.toast) window.toast('已儲存：' + c.name, true);
-    } });
-    // 兩行排版（2026-12-08 依使用者要求，列高變矮）：決定＋理由／備註＋已回覆＋儲存
-    const line2 = el('div', { className: 'rvline' }, nt, el('label', {}, rp, ' 已回覆'), save);
-    if (c.decision === '不適合') line2.append(draftBtn(c));
-    td.append(el('div', { className: 'rvline' }, dec, rs), line2, cellMsg);
+  // 面試／備取／不適合頁的「覆核（人資）：決定」欄已依使用者要求刪除（2026-12-11）：改決定用上方批次列，不能勾已回覆；備註在「各階段備註」欄，不適合頁的婉拒信草稿按鈕也在那一欄。
+  // 各階段備註（面試／備取／不適合頁）：最上面是這個階段的「備註」按鈕（跳出視窗編輯、單獨儲存，寫過的以灰字顯示），下面唯讀列出覆核備註與其他階段的備註
+  function stageNotesCell(c, stage) {
+    const ls = [];
+    const td = el('td', {}, el('div', { style: 'margin-bottom:4px' }, ...noteBtn(c, stage)));
+    const rv = [c.reason, c.note].filter(Boolean).join('｜');
+    if (rv) ls.push(['覆核', rv]);
+    for (const d of ['進面試', '備取', '不適合']) if (d !== stage && (c.stageNotes || {})[d]) ls.push([DEC_LABEL[d], c.stageNotes[d]]);
+    td.append(...ls.map(([t, v]) => el('div', { style: 'margin-bottom:3px' }, el('b', { textContent: t + '：' }), v)));
     return td;
   }
 
+  // 履歷覆核的批次標決定（2026-12-11）：勾選多位，一次標進面試／備取／不適合（各列備註框的內容一起存）
+  // 每個分頁各自的勾選（履歷覆核、面試、備取、不適合；2026-12-11 依使用者要求三個決定分頁也能批次改決定或退回履歷覆核）
+  const BATCH = { p4: new Set(), p14: new Set(), p15: new Set(), p16: new Set() };
+  const bset = () => BATCH[cur];
+  const RECPICK = new Map(); // 跨職缺推薦的勾選：「候選人鍵|推薦職缺」→ { key, jobCode, name }
+  let shownKeys = [];
+  function batchBox(c) {
+    const cb = el('input', { type: 'checkbox', checked: bset().has(c.key), title: '勾選後可一次標決定', style: 'margin:0 4px 0 0;vertical-align:-2px' });
+    cb.onchange = () => { if (cb.checked) bset().add(c.key); else bset().delete(c.key); batchMsg(); };
+    return cb;
+  }
+  // 履歷覆核的「備註」（2026-12-11 依使用者要求）：在「必要條件／理由」欄點「備註」，跳出視窗編輯並單獨儲存（不必標決定）。
+  // 用 <dialog>（不用 popOn），點到別處不會關掉、打的字不會不見。存的是覆核備註（reason 欄）。
+  // stage（面試／備取／不適合頁）＝編輯這個階段的備註（stageNotes），不給＝覆核備註
+  function noteBtn(c, stage) {
+    if (!c) return [];
+    const lb = stage ? DEC_LABEL[stage] + '備註' : '備註';
+    const b = el('button', { type: 'button', textContent: lb, title: '點一下編輯這個人的' + lb, style: (stage ? '' : 'margin-left:8px;') + 'padding:1px 10px', onclick: () => noteDialog(c, stage) });
+    const t = ((stage ? (c.stageNotes || {})[stage] : c.reason) || '').trim();
+    return t ? [b, el('div', { className: 'dim', title: t, style: 'font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', textContent: lb + '：' + (t.length > 30 ? t.slice(0, 30) + '…' : t) })] : [b];
+  }
+  let noteCss = false;
+  function noteDialog(c, stage) {
+    const lb = stage ? DEC_LABEL[stage] + '備註' : '備註';
+    if (!noteCss) {
+      noteCss = true;
+      document.head.append(el('style', { textContent: [
+        'dialog.jnote{border:1px solid var(--line,#cbded2);border-radius:10px;padding:16px 18px;max-width:560px;width:calc(100% - 40px);background:var(--paper,#fbfdf9)}',
+        'dialog.jnote::backdrop{background:rgba(23,60,47,.35)}',
+        'dialog.jnote h3{margin:0 0 10px}',
+        'dialog.jnote textarea{width:100%;box-sizing:border-box;font:inherit;min-height:120px}',
+        'dialog.jnote .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}',
+      ].join(' ') }));
+    }
+    const dlg = el('dialog', { className: 'jnote' });
+    const ta = el('textarea', { value: (stage ? (c.stageNotes || {})[stage] : c.reason) || '', placeholder: '寫下這個人的' + lb + '（可不填）', maxLength: 2000 });
+    const err = el('div', { className: 'msg err', hidden: true });
+    const close = () => { dlg.close(); dlg.remove(); };
+    const save = el('button', { type: 'button', className: 'primary', textContent: '儲存', onclick: async () => {
+      save.disabled = true;
+      let j;
+      try { j = await (await fetch('/api/review', { method: 'POST', headers: H, body: JSON.stringify(stage ? { key: c.key, stageNotes: { [stage]: ta.value } } : { key: c.key, reason: ta.value }) })).json(); } catch (e) { j = { ok: false, error: '儲存失敗：' + e }; }
+      save.disabled = false;
+      if (!j.ok) { err.textContent = j.error; err.hidden = false; ta.focus(); return; }
+      close();
+      const keep = snapScroll();
+      await load();
+      restoreScroll(keep);
+      if (window.toast) window.toast('已儲存' + lb + '：' + c.name, true);
+    } });
+    dlg.append(el('h3', { textContent: lb + '｜' + c.name }), ta,
+      ...(!stage && c.note ? [el('div', { className: 'dim', style: 'font-size:12px;margin-top:6px', textContent: '系統註記（不可編輯）：' + c.note })] : []),
+      err, el('div', { className: 'row' }, el('button', { type: 'button', textContent: '取消', onclick: close }), save));
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); }); // Esc＝取消
+    document.body.append(dlg);
+    dlg.showModal();
+    ta.focus();
+  }
+
+  // 表頭「#」的方框：一次勾選／取消這張表目前顯示的全部
+  function allBox(keys) {
+    const cb = el('input', { type: 'checkbox', title: '勾選／取消這張表目前顯示的全部', style: 'margin:0 4px 0 0;vertical-align:-2px' });
+    cb.checked = keys.length > 0 && keys.every((k) => bset().has(k));
+    cb.indeterminate = !cb.checked && keys.some((k) => bset().has(k));
+    cb.disabled = !keys.length;
+    cb.onchange = () => { keys.forEach((k) => (cb.checked ? bset().add(k) : bset().delete(k))); render(); };
+    return cb;
+  }
+  function batchMsg() {
+    const m = document.querySelector('#' + cur + ' .jbmsg'); if (!m) return;
+    m.className = 'msg jbmsg'; m.textContent = ''; // 只用來顯示錯誤（class 要保留 jbmsg，下次才找得到）
+    document.querySelectorAll('#' + cur + ' .jbatch button[data-dec]').forEach((b) => { b.disabled = !bset().size; });
+    if (cur === 'p14') pickMsg();
+  }
+  // decision＝null：退回履歷覆核（拿掉決定，回到尚未覆核）
+  async function batchSave(decision) {
+    const keys = [...bset()].filter((k) => cand.has(k));
+    if (!keys.length) return;
+    const names = keys.map((k) => cand.get(k).name);
+    const what = decision ? '標為「' + decision + '」' : '退回履歷覆核（拿掉決定）';
+    if (!confirm('將下列 ' + keys.length + ' 位' + what + '？\n' + names.join('、'))) return;
+    const items = keys.map((k) => ({ key: k, decision })); // 備註在「備註」視窗另存，這裡不動
+    const j = await (await fetch('/api/review-batch', { method: 'POST', headers: H, body: JSON.stringify({ items }) })).json();
+    if (!j.ok) { const m = document.querySelector('#' + cur + ' .jbmsg'); m.className = 'msg err jbmsg'; m.textContent = j.error; if (window.toast) window.toast(j.error, false); return; }
+    bset().clear();
+    if (window.refreshBadges) window.refreshBadges();
+    await load();
+    if (window.toast) window.toast('已將 ' + keys.length + ' 位' + what, true);
+  }
+
+  // 面試頁的並排比較改用「#」欄的勾選（2026-12-11：原本姓名旁另有一個方框，兩個方框容易勾錯，比較圖就不會產生）；以「人」為單位去重
+  function cmpPicked() {
+    const m = new Map();
+    for (const k of BATCH.p14) { const c = cand.get(k); if (c && c.decision === '進面試') m.set(personKey(k), c.name); }
+    return m;
+  }
   function pickMsg(t, ok) {
-    const m = $('#jpicked');
+    if (!PG.p14) return;
+    const m = PG.p14.picked;
     if (t) { m.className = 'msg ' + (ok ? 'ok' : 'err'); m.textContent = t; return; }
+    const pk = cmpPicked();
     m.className = 'msg';
-    m.textContent = pick.size ? '已勾選 ' + pick.size + ' 位：' + [...pick.values()].join('、') : '勾選姓名旁的方框（2–4 位）可並排比較';
+    m.textContent = pk.size ? '已勾選 ' + pk.size + ' 位：' + [...pk.values()].join('、') + (pk.size > 4 ? '（比較圖最多 4 位）' : '') : '勾選「#」欄的方框（2–4 位）可並排比較';
   }
   function pickBox(r) {
     const pk = personKey(r.key);
@@ -174,7 +234,7 @@
       if (cb.checked) { if (pick.size >= 4) { cb.checked = false; pickMsg('最多勾選 4 位', false); return; } pick.set(pk, r.name); } else pick.delete(pk);
       pickMsg();
       // 同一人出現在其他職缺表格時，勾選狀態一起更新
-      document.querySelectorAll('#p4body input[data-pk]').forEach((x) => { if (x.dataset.pk === pk) x.checked = pick.has(pk); });
+      document.querySelectorAll('#p14 input[data-pk]').forEach((x) => { if (x.dataset.pk === pk) x.checked = pick.has(pk); });
     };
     cb.dataset.pk = pk;
     return cb;
@@ -191,78 +251,72 @@
     cmp.append(el('h2', { textContent: '並排比較（有差異的項目標成淡黃色）' }), el('div', { className: 'wrap', style: 'max-height:none' }, window.fxTable([18, ...j.cols.map(() => 82 / j.cols.length)], el('thead', {}, head), el('tbody', {}, ...body))));
   }
   // 按鈕列位置不動：比較表出現或消失後，把畫面捲回原處
-  function keepBar(f) { const b = $('#jcmpbar'), y = b.getBoundingClientRect().top; return Promise.resolve(f()).then(() => window.scrollBy(0, b.getBoundingClientRect().top - y)); }
+  function keepBar(f) { const b = PG.p14.cmpbar, y = b.getBoundingClientRect().top; return Promise.resolve(f()).then(() => window.scrollBy(0, b.getBoundingClientRect().top - y)); }
 
   // 「並排比較」按鈕：點一下產生比較表，再點一下收起（按鈕文字跟著變）
   const CMP_ON = '生成比較圖', CMP_OFF = '收起比較圖';
-  function hideCompare() { $('#jcmpout').replaceChildren(); $('#jcmp').textContent = CMP_ON; }
+  function hideCompare() { PG.p14.cmpout.replaceChildren(); PG.p14.cmp.textContent = CMP_ON; }
   function toggleCompare() {
-    if ($('#jcmpout').children.length) { keepBar(hideCompare); return; }
-    if (pick.size < 2) { pickMsg('請勾選 2 到 4 位', false); return; }
-    keepBar(() => renderCompare($('#jcmpout'), [...pick.keys()], $('#jq').value).then(() => { if ($('#jcmpout').children.length) $('#jcmp').textContent = CMP_OFF; }));
+    const o = PG.p14.cmpout;
+    if (o.children.length) { keepBar(hideCompare); return; }
+    const pk = cmpPicked();
+    if (pk.size < 2 || pk.size > 4) { pickMsg(pk.size > 4 ? '比較圖最多 4 位，目前勾了 ' + pk.size + ' 位' : '請在「#」欄勾選 2 到 4 位', false); return; }
+    keepBar(() => renderCompare(o, [...pk.keys()], PG.p14.q.value).then(() => { if (o.children.length) PG.p14.cmp.textContent = CMP_OFF; }));
   }
 
   let rtok = 0;
   async function render() {
-    const tok = ++rtok;
-    const qKeys = await window.quickKeys($('#jq').value); // 搜尋框與「進階搜尋」同一套比對（伺服器端）
-    if (tok !== rtok) return; // 打字很快時，只畫最後一次
+    if (cur !== 'p4') return renderDecision();
+    ++rtok;
     const root = $('#p4body');
     root.replaceChildren();
+    shownKeys = [];
     if (!data) return;
     const job = $('#jjob').value, st = $('#jst').value;
-    const f = filters(), ch = f.ch, active = Object.entries(f).some(([k, v]) => k !== 'yu' && String(v).trim());
-    f.qKeys = qKeys;
-    f.ch = ''; // 管道看這個職缺本身的投遞管道（r.channels），不看此人其他職缺的
-    const keep = (key, channels) => {
-      if (ch && !(channels || []).includes(ch)) return false;
-      const d = byKey.get(key);
-      return d ? window.matchResume(d, f) : !active;
-    };
-    $('#jrv').disabled = !!view;
-    $('#jcmpbar').hidden = !!view; $('#jcmpout').hidden = !!view; // 三張單一表沒有勾選框，不顯示並排比較
-    document.querySelectorAll('#jviews button').forEach((b) => b.classList.toggle('primary', b.dataset.v === view));
-    if (view) { renderDecision(root, job, st, keep); return; }
     let shown = 0, total = 0;
-    root.append(el('p', { className: 'msg', textContent: `規則版本 ${data.rulesVersion}（暫定）。「判定」是系統依必要條件算的：符合／條件待確認（履歷缺少證據，例如出差、駕照要電話確認）／未達；「覆核」是人資的決定，還沒標的就是「尚未覆核」。加分條件每條預設 1 分（可在評分條件設定改權重），只用來排序，分數高者先，同分依投遞時間先到先排。履歷沒寫＝待確認；不產生淘汰，未達也保留紀錄。篩選條件只影響「顯示哪些人」，不改變判定與名次。` }));
     for (const j of data.jobs) {
       if (job && j.code !== job) continue;
       total += j.rows.length;
-      const rows = sortRows(j.rows.filter((r) => (!st || r.status === st) && pendKeep(r) && keep(r.key, r.channels) && reviewKeep(cand.get(r.key))));
+      const todo = j.rows.filter((r) => r.status !== 'fail' && !(cand.get(r.key) || {}).decision);
+      total += todo.length - j.rows.length;
+      const rows = sortRows(todo.filter((r) => (!st || r.status === st) && reviewKeep(cand.get(r.key))));
       shown += rows.length;
-      if (!rows.length && $('#jpc').value) continue; // 用「待確認條件」篩選時，沒有人的職缺不列（只看要打電話的人）
       const head = el('h2', { textContent: j.title });
       if (j.closed) head.append(el('span', { className: 'warn', style: 'font-size:13px;cursor:default', textContent: '［已關閉：不接受其他職缺的推薦］' }));
-      head.append(el('small', { textContent: `　符合 ${j.counts.pass}｜條件待確認 ${j.counts.pending}｜未達 ${j.counts.fail}` + (rows.length !== j.rows.length ? `｜篩選後顯示 ${rows.length} 位` : '') + '　' }));
+      const nP = todo.filter((r) => r.status === 'pass').length;
+      head.append(el('small', { textContent: `　尚未覆核：符合 ${nP}｜條件待確認 ${todo.length - nP}` + (rows.length !== todo.length ? `｜篩選後顯示 ${rows.length} 位` : '') + '　' }));
       const rule = data.rules[j.code];
       head.append(window.popOn(el('span', { className: 'poplink', textContent: '▸ 看這個職缺的規則', style: 'font-weight:normal;font-size:12px' }),
         () => [el('b', { textContent: j.title + '｜評分規則' }), el('div', { textContent: '必要：' + rule.must.join('；') }), el('div', { textContent: '加分：' + (rule.bonus.join('；') || '—') })]));
       root.append(head);
       const tb = el('tbody');
-      for (const r of rows) {
+      rows.forEach((r, i) => {
         const c = cand.get(r.key);
-        const rk = r.rank ?? (r.pendingRank ? '待' + r.pendingRank : '');
-        tb.append(el('tr', {}, el('td', { textContent: rk, title: r.rank ? '名次（只給符合者）' : r.pendingRank ? '條件待確認中的順序（不是名次）：確認後才會有正式名次' : '' }), nameCell(r, c),
-          el('td', { textContent: r.channels.join('、') + ' · ' + r.firstReceivedAt.slice(5, 10) }), statusCell(r), el('td', { textContent: r.bonusCount + '/' + r.bonusTotal }),
-          el('td', {}, window.popOn(el('span', { className: 'poplink', textContent: '▸ ' + r.must.map((m) => ICON[m.status]).join(' ') + '　看逐條理由' }), () => [el('b', { textContent: r.name + '｜' + j.title + '｜逐條理由' }), detail(r)], true)),
-          warnCell(c, r.flags), reviewCell(c, 8)));
-      }
-      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([5, 15, 9, 8, 5, 14, 12, 32], el('thead', {}, el('tr', {}, ...['名次', '姓名／聯絡', '管道·首投', '判定', '加分', '必要條件／理由', '提醒', '覆核（人資）：決定・理由・備註'].map((t) => el('th', { textContent: t })))), tb))));
-      if (!rows.length) tb.append(el('tr', {}, el('td', { colSpan: 8, textContent: '沒有符合條件的人' })));
+        if (c) shownKeys.push(c.key);
+        tb.append(el('tr', { className: c && focusName && c.name === focusName ? 'jfocus' : '', style: c && focusName && c.name === focusName ? 'background:#fff7e0' : '' }, el('td', { title: '本表順序：符合在前、條件待確認在後，同組依投遞先後；勾選後可一次標決定' }, ...(c ? [batchBox(c)] : []), String(i + 1)), nameCell(r, c),
+          statusCell(r),
+          el('td', {}, window.popOn(el('span', { className: 'poplink', textContent: '▸ ' + r.must.map((m) => ICON[m.status]).join(' ') + '　看逐條理由' }), () => [el('b', { textContent: r.name + '｜' + j.title + '｜逐條理由' }), detail(r)], true), ...noteBtn(c)),
+          warnCell(c, r.flags)));
+      });
+      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([6, 22, 14, 36, 22], el('thead', {}, el('tr', {}, el('th', {}, allBox(rows.map((r) => r.key).filter((k) => cand.has(k))), '#'), ...['姓名／聯絡', '判定', '必要條件／理由', '提醒'].map((t) => el('th', { textContent: t })))), tb))));
+      if (!rows.length) tb.append(el('tr', {}, el('td', { colSpan: 5, textContent: '沒有符合條件的人' })));
     }
     // 沒有判定結果的履歷（未對應職缺或尚未評分）也要能覆核，不可消失
     const judged = new Set(data.jobs.flatMap((j) => j.rows.map((r) => r.key)));
-    const orphan = [...cand.values()].filter((c) => !judged.has(c.key) && (!job || c.jobCode === job) && !st && !$('#jpc').value && keep(c.key, c.channels) && reviewKeep(c));
+    const orphan = [...cand.values()].filter((c) => !judged.has(c.key) && !c.decision && (!job || c.jobCode === job) && !st && reviewKeep(c));
     if (orphan.length) {
-      root.append(el('h2', { textContent: `無法判定的履歷（未對應職缺或尚未評分）：${orphan.length} 位` }));
+      root.append(el('h2', { textContent: `無法判定的履歷（未對應職缺或尚未評分，尚未覆核）：${orphan.length} 位` }));
       const tb0 = el('tbody');
-      for (const c of orphan) tb0.append(el('tr', {}, el('td', {}, c.name, el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') })),
-        el('td', { textContent: c.jobTitle || '未對應職缺' }), el('td', { textContent: c.channels.join('、') + ' · ' + c.firstReceivedAt.slice(5, 10) }), warnCell(c, []), reviewCell(c, 5)));
-      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([16, 16, 12, 22, 34], el('thead', {}, el('tr', {}, ...['姓名／聯絡', '應徵職缺', '管道·首投', '提醒', '覆核（人資）：決定・理由・備註'].map((t) => el('th', { textContent: t })))), tb0))));
+      for (const c of orphan) { shownKeys.push(c.key); tb0.append(el('tr', {}, el('td', {}, batchBox(c), c.name, el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') })),
+        el('td', { textContent: c.jobTitle || '未對應職缺' }), warnCell(c, []), el('td', {}, ...noteBtn(c)))); }
+      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([24, 20, 26, 30], el('thead', {}, el('tr', {}, el('th', {}, allBox(orphan.map((c) => c.key)), '姓名／聯絡'), ...['應徵職缺', '提醒', '備註'].map((t) => el('th', { textContent: t })))), tb0))));
       shown += orphan.length; total += orphan.length;
     }
-    $('#jcount').textContent = `顯示 ${shown} / 共 ${total} 位`;
-    const recs = data.recommended.filter((r) => (!job || r.targetJob === job) && keep(r.key, (byKey.get(r.key) || {}).channels));
+    const ft = focusName && root.querySelector('tr.jfocus'); focusName = '';
+    if (ft) ft.scrollIntoView({ block: 'center' });
+    for (const k of [...BATCH.p4]) if (!cand.has(k) || cand.get(k).decision) BATCH.p4.delete(k);
+    batchMsg();
+    const recs = data.recommended.filter((r) => !job || r.targetJob === job);
     root.append(el('h2', { textContent: '跨職缺推薦（另列，不計入該職缺的符合人數）' }));
     root.append(el('p', { className: 'msg', textContent: '這些人沒有投該職缺。「建議推薦」＝該職缺的必要條件全部符合；「可能適合」＝沒有未達、但有條件待確認（且至少一條已符合，暫定）。每條都附履歷原文引用。' }));
     const POL = window.POL || {};
@@ -270,107 +324,262 @@
     if (POL.crossJob === false) root.append(el('p', { className: 'msg', textContent: '依人資規則選項：不拿應徵者資料比對他沒投的職缺，所以不產生跨職缺推薦。' }));
     else consent();
     const title = (code) => (data.jobs.find((j) => j.code === code) || {}).title || '';
-    // 每條必要條件：狀態、理由，並直接列出第一段原文引用；其餘依據可展開
-    const reasonCell = (r) => el('td', {}, ...r.must.map((m) => el('div', { className: 'm' },
-      el('span', { textContent: ICON[m.status] + ' ', style: `color:${COLOR[m.status]};font-weight:bold` }), el('b', { textContent: m.label }), el('span', { textContent: '　' + m.reason }),
-      ...m.evidence.slice(0, 1).map(htmlLine))),
-      window.popOn(el('span', { className: 'poplink', textContent: '▸ 看全部依據與加分' }), () => [el('b', { textContent: r.name + '｜全部依據與加分' }), detail({ rankReason: '', must: r.must, bonus: r.bonus, bonusCount: r.bonusCount, bonusTotal: r.bonusTotal })], true));
-    if (POL.crossJob !== false) for (const [tier, label, empty] of [['recommend', '建議推薦（必要條件全符合）', '目前沒有建議推薦'], ['possible', '可能適合（有條件待確認、無未達）', '目前沒有可能適合的人']]) {
-      const list = recs.filter((r) => r.tier === tier);
-      root.append(el('h3', { textContent: `${label}：${list.length} 筆` }));
-      const tb2 = el('tbody');
-      for (const r of list) tb2.append(el('tr', {}, el('td', { textContent: r.name }), el('td', { textContent: '應徵：' + r.appliedJobs.map((c) => title(c) || c).join('、') }),
-        el('td', { textContent: title(r.targetJob) || r.targetJob }), el('td', { textContent: r.bonusCount + '/' + r.bonusTotal }), reasonCell(r)));
-      if (!list.length) tb2.append(el('tr', {}, el('td', { colSpan: 5, textContent: empty })));
-      root.append(el('div', { className: 'wrap' }, window.fxTable([10, 17, 15, 6, 52], el('thead', {}, el('tr', {}, ...['姓名', '原應徵', '推薦職缺', '加分', '理由與原文引用'].map((t) => el('th', { textContent: t })))), tb2)));
+    // 建議推薦與可能適合合併成一張表（2026-12-11 依使用者要求，版面同履歷覆核）：依推薦職缺分表，每表先建議推薦、再可能適合；
+    // 欄位＝#、姓名／聯絡（下方小字原應徵）、判定（建議推薦／可能適合＋需確認的條件）、必要條件／理由（看逐條理由）、原應徵。這些人沒投該職缺，所以沒有勾選與覆核。
+    const TIER = { recommend: ['建議推薦', COLOR.pass, '必要條件全部符合'], possible: ['可能適合', COLOR.pending, '沒有未達、但有條件待確認'] };
+    const tierCell = (r) => {
+      const [t, col, tip] = TIER[r.tier] || [r.tier, '#666', ''];
+      const td = el('td', {}, el('span', { textContent: t, title: tip, style: 'background:' + col + ';color:#fff;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap' }));
+      const p = r.must.filter((m) => m.status === 'pending').map((m) => m.label);
+      if (p.length) td.append(el('div', { className: 'pendc', textContent: '需確認：' + p.join('、') }));
+      return td;
+    };
+    // 勾選後「進面試」（2026-12-11 依使用者要求；跨職缺推薦與人才庫回撈共用同一份勾選）：替每位建立該職缺的應徵紀錄（同人才庫轉介，管道＝人才庫轉介，可取消），再標為進面試
+    const valid = new Set([...(POL.crossJob !== false ? recs : []), ...(POL.talentPool !== false ? (data.talent || []).filter((r) => !job || r.targetJob === job) : [])].map((r) => r.key + '|' + r.targetJob));
+    for (const k of [...RECPICK.keys()]) if (!valid.has(k)) RECPICK.delete(k);
+    const recBars = [];
+    const recSync = () => recBars.forEach(([btn, m]) => { btn.disabled = !RECPICK.size; m.className = 'msg'; m.textContent = RECPICK.size ? '已勾選 ' + RECPICK.size + ' 位（跨職缺推薦與人才庫合計）' : ''; });
+    const recBar = () => { const m = el('span', { className: 'msg' }); const btn = el('button', { type: 'button', className: 'primary', textContent: '進面試', title: '替勾選的人建立該職缺的應徵紀錄（管道：人才庫轉介），並標為進面試', onclick: () => recInterview(m) }); recBars.push([btn, m]); return el('div', { className: 'bar' }, el('span', { textContent: '把勾選的人：建立該職缺的應徵紀錄並標為 ' }), btn, m); };
+    const recBox = (r) => { const id = r.key + '|' + r.targetJob; const cb = el('input', { type: 'checkbox', checked: RECPICK.has(id), style: 'margin:0 4px 0 0;vertical-align:-2px', title: '勾選後可按上方「進面試」' });
+      cb.onchange = () => { if (cb.checked) RECPICK.set(id, { key: r.key, jobCode: r.targetJob, name: r.name }); else RECPICK.delete(id); recSync(); const t = cb.closest('table'); const h = t && t.querySelector('thead input'); if (h) { const bs = [...t.querySelectorAll('tbody input')]; h.checked = bs.every((b) => b.checked); h.indeterminate = !h.checked && bs.some((b) => b.checked); } };
+      return cb; };
+    const recAll = (list) => { const ids = list.map((r) => r.key + '|' + r.targetJob); const cb = el('input', { type: 'checkbox', title: '勾選／取消這張表的全部', style: 'margin:0 4px 0 0;vertical-align:-2px' });
+      cb.checked = ids.length > 0 && ids.every((x) => RECPICK.has(x)); cb.indeterminate = !cb.checked && ids.some((x) => RECPICK.has(x));
+      cb.onchange = () => { const t = cb.closest('table'); t.querySelectorAll('tbody input').forEach((b) => { if (b.checked !== cb.checked) { b.checked = cb.checked; b.onchange(); } }); };
+      return cb; };
+    if (POL.crossJob !== false) {
+      const order = (x) => (x.tier === 'recommend' ? 0 : 1);
+      let any = false;
+      root.append(recBar());
+      for (const j of data.jobs) {
+        const list = recs.filter((r) => r.targetJob === j.code).map((r, i) => [r, i]).sort((x, y) => order(x[0]) - order(y[0]) || x[1] - y[1]).map((x) => x[0]);
+        if (!list.length) continue;
+        any = true;
+        const nR = list.filter((r) => r.tier === 'recommend').length;
+        const head = el('h3', { textContent: j.title }, el('small', { textContent: '　建議推薦 ' + nR + '｜可能適合 ' + (list.length - nR) + '　' }));
+        const rule = data.rules[j.code];
+        head.append(window.popOn(el('span', { className: 'poplink', textContent: '▸ 看這個職缺的規則', style: 'font-weight:normal;font-size:12px' }),
+          () => [el('b', { textContent: j.title + '｜評分規則' }), el('div', { textContent: '必要：' + rule.must.join('；') }), el('div', { textContent: '加分：' + (rule.bonus.join('；') || '—') })]));
+        root.append(head);
+        const tb2 = el('tbody');
+        list.forEach((r, i) => {
+          const c = cand.get(r.key);
+          const applied = r.appliedJobs.map((x) => title(x) || x).join('、');
+          tb2.append(el('tr', {}, el('td', { title: '建議推薦在前、可能適合在後' }, recBox(r), String(i + 1)),
+            el('td', {}, r.name, ...(c ? [el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') })] : [])),
+            tierCell(r),
+            el('td', {}, window.popOn(el('span', { className: 'poplink', textContent: '▸ ' + r.must.map((m) => ICON[m.status]).join(' ') + '　看逐條理由' }),
+              () => [el('b', { textContent: r.name + '｜推薦到 ' + j.title + '｜逐條理由與加分' }), detail({ rankReason: '', must: r.must, bonus: r.bonus, bonusCount: r.bonusCount, bonusTotal: r.bonusTotal })], true),
+              r.bonusTotal ? el('div', { className: 'dim', style: 'font-size:12px', textContent: '加分 ' + r.bonusCount + '/' + r.bonusTotal }) : ''),
+            el('td', { textContent: applied })));
+        });
+        root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([6, 22, 18, 30, 24], el('thead', {}, el('tr', {}, el('th', {}, recAll(list), '#'), ...['姓名／聯絡', '判定', '必要條件／理由', '原應徵'].map((t) => el('th', { textContent: t })))), tb2))));
+      }
+      if (!any) root.append(el('p', { className: 'msg', textContent: '目前沒有建議推薦或可能適合的人。' }));
     }
 
     // 人才庫回撈（暫定）：曾標備取／不適合、目前符合其他開放中職缺的人
-    const talent = (data.talent || []).filter((r) => (!job || r.targetJob === job) && keep(r.key, (byKey.get(r.key) || {}).channels));
-    if (POL.talentPool === false) { root.append(el('h2', { textContent: '人才庫回撈' }), el('p', { className: 'msg', textContent: '依人資規則選項：備取、不適合的人不再找回來，所以不列人才庫、也不提醒。' })); return; }
+    const talent = (data.talent || []).filter((r) => !job || r.targetJob === job);
+    if (POL.talentPool === false) { recSync(); root.append(el('h2', { textContent: '人才庫回撈' }), el('p', { className: 'msg', textContent: '依人資規則選項：備取、不適合的人不再找回來，所以不列人才庫、也不提醒。' })); return; }
     root.append(el('h2', { textContent: `人才庫回撈：${talent.length} 筆` }));
     consent();
     root.append(el('p', { className: 'msg', textContent: `曾被您標「${(data.talentDecisions || []).join('」或「')}」的人，目前符合其他開放中職缺的全部必要條件（暫定）。在「評分條件設定」重新開放職缺或修改條件時，若有人因此變成符合，也會主動提醒。只提醒，不會改動您先前的決定與理由。` }));
-    const tb3 = el('tbody');
-    for (const r of talent) tb3.append(el('tr', {}, el('td', { textContent: r.name }),
-      el('td', {}, ...r.previous.map((p) => el('div', { textContent: title(p.job) + '：' + p.decision + (p.reason ? '（' + p.reason + '）' : '') }))),
-      el('td', { textContent: title(r.targetJob) || r.targetJob }),
-      el('td', {}, ...r.must.map((m) => el('div', { className: 'm' }, el('span', { textContent: ICON[m.status] + ' ', style: `color:${COLOR[m.status]};font-weight:bold` }), el('b', { textContent: m.label }), el('span', { textContent: '　' + m.reason }), ...m.evidence.slice(0, 1).map(htmlLine)))),
-      el('td', {}, el('button', { type: 'button', textContent: '轉介…', title: '產生詢問意願的信件草稿；對方同意後建立這個職缺的應徵紀錄', onclick: () => window.openTransfer({ key: r.key, name: r.name, job: r.targetJob, applied: ((byKey.get(r.key) || {}).jobs || []).map((x) => x.code) }) }))));
-    if (!talent.length) tb3.append(el('tr', {}, el('td', { colSpan: 5, textContent: '目前沒有。標過備取或不適合的人，若符合其他開放中的職缺，會出現在這裡。' })));
-    root.append(el('div', { className: 'wrap' }, window.fxTable([10, 25, 14, 42, 9], el('thead', {}, el('tr', {}, ...['姓名', '先前的決定（理由）', '目前符合的職缺', '必要條件與原文引用', '轉介'].map((t) => el('th', { textContent: t })))), tb3)));
+    // 版面比照跨職缺推薦（2026-12-11 依使用者要求）：依目前符合的職缺分表，#（勾選）、姓名／聯絡、先前的決定、必要條件／理由、轉介（詢問意願草稿）
+    if (talent.length) root.append(recBar());
+    for (const j of data.jobs) {
+      const list = talent.filter((r) => r.targetJob === j.code);
+      if (!list.length) continue;
+      const hd = el('h3', { textContent: j.title }, el('small', { textContent: '　符合全部必要條件 ' + list.length + ' 位　' }));
+      const rule = data.rules[j.code];
+      hd.append(window.popOn(el('span', { className: 'poplink', textContent: '▸ 看這個職缺的規則', style: 'font-weight:normal;font-size:12px' }),
+        () => [el('b', { textContent: j.title + '｜評分規則' }), el('div', { textContent: '必要：' + rule.must.join('；') }), el('div', { textContent: '加分：' + (rule.bonus.join('；') || '—') })]));
+      root.append(hd);
+      const tb3 = el('tbody');
+      list.forEach((r, i) => {
+        const c = cand.get(r.key);
+        tb3.append(el('tr', {}, el('td', {}, recBox(r), String(i + 1)),
+          el('td', {}, r.name, ...(c ? [el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') })] : [])),
+          el('td', {}, ...r.previous.map((p) => el('div', {}, el('b', { textContent: title(p.job) + '：' + p.decision }), p.reason ? el('div', { className: 'dim', style: 'font-size:12px', textContent: p.reason }) : ''))),
+          el('td', {}, window.popOn(el('span', { className: 'poplink', textContent: '▸ ' + r.must.map((m) => ICON[m.status]).join(' ') + '　看逐條理由' }),
+            () => [el('b', { textContent: r.name + '｜' + j.title + '｜逐條理由' }), ...r.must.map((m) => el('div', { className: 'm' }, el('span', { textContent: ICON[m.status] + ' ', style: `color:${COLOR[m.status]};font-weight:bold` }), el('b', { textContent: m.label }), el('span', { textContent: '　' + m.reason }), ...m.evidence.map(htmlLine)))], true)),
+          el('td', {}, el('button', { type: 'button', textContent: '轉介…', title: '產生詢問意願的信件草稿；對方同意後建立這個職缺的應徵紀錄', onclick: () => window.openTransfer({ key: r.key, name: r.name, job: r.targetJob, applied: ((byKey.get(r.key) || {}).jobs || []).map((x) => x.code) }) }))));
+      });
+      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([6, 22, 24, 34, 14], el('thead', {}, el('tr', {}, el('th', {}, recAll(list), '#'), ...['姓名／聯絡', '先前的決定（理由）', '必要條件／理由', '轉介'].map((t) => el('th', { textContent: t })))), tb3))));
+    }
+    if (!talent.length) root.append(el('p', { className: 'msg', textContent: '目前沒有。標過備取或不適合的人，若符合其他開放中的職缺，會出現在這裡。' }));
+    recSync();
     const xb = el('div'); root.append(xb); if (window.renderTransfers) window.renderTransfers(xb);
   }
 
-  // 面試／備取／不適合：一張表、只看不改；跟上方職缺、判定狀態、搜尋與篩選連動
-  function renderDecision(root, job, st, keep) {
-    const jrow = new Map(data.jobs.flatMap((j) => j.rows.map((r) => [r.key, r])));
-    // 人資規則選項（第 1 題 c）：給主管的面試名單可含「備取」
-    const inView = (c) => c.decision === view || (view === '進面試' && (window.POL || {}).managerBackup && c.decision === '備取');
-    const list = [...cand.values()].filter((c) => inView(c) && (!job || c.jobCode === job) && (!st || (jrow.get(c.key) || {}).status === st) && (!$('#jpc').value || (jrow.has(c.key) && pendKeep(jrow.get(c.key)))) && keep(c.key, c.channels))
-      .sort((x, y) => (x.jobCode || '').localeCompare(y.jobCode || '') || ((jrow.get(x.key) || {}).rank ?? 999) - ((jrow.get(y.key) || {}).rank ?? 999) || x.firstReceivedAt.localeCompare(y.firstReceivedAt));
-    const all = [...cand.values()].filter(inView).length;
-    $('#jcount').textContent = `顯示 ${list.length} / 共 ${all} 位`;
-    const label = VIEWS.find((x) => x[0] === view)[1];
-    const stTxt = (c) => { const r = jrow.get(c.key); return r ? LABEL[r.status] + (r.rank ? '（第 ' + r.rank + ' 名）' : '') : '未判定'; };
-    const res = (c) => byKey.get(c.key) || {};
-    root.append(el('h2', { textContent: label + '：' + list.length + ' 位' + (list.length !== all ? '（篩選後；共 ' + all + ' 位）' : '') }));
-    let heads, widths, rowOf;
-    if (view === '進面試') {
-      root.append(el('p', { className: 'msg', textContent: '這張表是給用人主管看的版本：不含電話、Email，也不含任何受保護的個人屬性（系統不保存）。要改決定請點「面試」回到全部再改。' }));
-      // 人資規則選項（第 1 題 c、d）：可加「備取」（另列決定欄）、可不列作品集
-      const bk = !!(window.POL || {}).managerBackup, pf = (window.POL || {}).managerPortfolio !== false;
-      heads = ['職缺', '姓名', ...(bk ? ['決定'] : []), '判定', '加分', '學歷', '正職年資', '理由', ...(pf ? ['作品集'] : [])];
-      widths = [13, 9, ...(bk ? [7] : []), 11, 6, 17, 11, 22, ...(pf ? [11] : [])];
-      rowOf = (c) => { const r = jrow.get(c.key) || {}, d = res(c); return [c.jobTitle || '未對應職缺', c.name, ...(bk ? [c.decision] : []), stTxt(c), r.bonusTotal ? r.bonusCount + '/' + r.bonusTotal : '—', (d.education || []).join('；') || '未提供', d.fulltime || '—', c.reason, ...(pf ? [(d.portfolioUrls || []).join('\n') || '—'] : [])]; };
-    } else {
-      heads = ['職缺', '姓名／聯絡', '判定', '加分', '理由', '備註', '已回覆'];
-      widths = view === '不適合' ? [12, 18, 10, 6, 20, 12, 8, 14] : [13, 20, 11, 6, 24, 16, 10];
-      rowOf = (c) => { const r = jrow.get(c.key) || {}; return [c.jobTitle || '未對應職缺', el('td', {}, c.name, el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') })), stTxt(c), r.bonusTotal ? r.bonusCount + '/' + r.bonusTotal : '—', c.reason, c.note || '—', c.repliedAt ? '✔ ' + c.repliedAt.slice(5, 10) : '尚未'] };
+  // 面試／備取／不適合三個分頁（2026-12-11）：各職缺一張表；每列沒有決定欄，改決定用上方批次列（勾選 → 標為其他決定或退回履歷覆核），可寫該階段備註、不適合頁有婉拒信草稿。
+  // 面試＝加分高到低（同分先投遞者先）；備取、不適合＝投遞先後。面試頁可勾 2–4 位並排比較、可切換給主管的名單。
+  function buildDecisionPage(pid) {
+    const v = DEC[pid], label = DEC_LABEL[v];
+    const P = { job: el('select', { onchange: () => render() }), q: el('input', { placeholder: '姓名、技能或經歷內容', style: 'width:200px', oninput: () => render() }),
+      count: el('span', { className: 'msg' }), msg: el('span', { className: 'msg' }), body: el('div'), mgr: false };
+    const intro = {
+      進面試: '標「進面試」的人。各職缺依加分高到低排（加分相同時先投遞者先）。勾選「#」欄的方框（2–4 位）後按「生成比較圖」可並排比較（同一組勾選也用於上方改決定）；「給主管的名單」切換成不含電話、Email 的版本。這個階段的備註在「各階段備註」欄按「面試備註」寫。',
+      備取: '標「備取」的人，依投遞先後排。這個階段的備註在「各階段備註」欄按「備取備註」寫。',
+      不適合: '標「不適合」的人，依投遞先後排。「各階段備註」列出覆核與其他階段寫的備註，這個階段的備註按「不適合備註」寫，婉拒信草稿按鈕也在這一欄；系統不會寄出任何信件，請逐封確認後自行寄出。',
+    }[v];
+    const bar = el('div', { className: 'bar' }, el('label', {}, '職缺 ', P.job), el('label', {}, '搜尋 ', P.q), P.count, P.msg);
+    const page = $('#' + pid);
+    P.batchBar = el('div', { className: 'bar jbatch' }, el('span', { className: 'msg jbmsg' }), el('span', { textContent: '把勾選的人標為：' }),
+      ...['進面試', '備取', '不適合'].filter((d) => d !== v).map((d) => { const b = el('button', { type: 'button', className: 'primary', textContent: d, disabled: true, onclick: () => batchSave(d) }); b.dataset.dec = d; return b; }),
+      (() => { const b = el('button', { type: 'button', textContent: '退回履歷覆核', disabled: true, title: '拿掉決定，回到「履歷覆核」的尚未覆核', onclick: () => batchSave(null) }); b.dataset.dec = ''; return b; })());
+    page.append(el('h1', { textContent: label }), el('p', { className: 'msg', textContent: intro }), bar, P.batchBar);
+    if (v === '進面試') {
+      P.mgrBtn = el('button', { type: 'button', textContent: '給主管的名單', title: '切換成給用人主管看的版本（不含電話、Email），再點一下回到人資版', onclick: () => { P.mgr = !P.mgr; render(); } });
+      bar.append(P.mgrBtn);
+      P.picked = el('span', { className: 'msg' });
+      P.cmp = el('button', { textContent: CMP_ON, title: '點一下產生比較表，再點一下收起', onclick: toggleCompare });
+      P.cmpout = el('div');
+      P.cmpbar = el('div', { className: 'bar' }, P.picked, P.cmp, el('button', { textContent: '清除勾選', onclick: () => keepBar(() => { pick.clear(); BATCH.p14.clear(); pickMsg(); hideCompare(); return render(); }) }));
+      page.append(P.cmpout, P.cmpbar);
     }
-    if (view === '不適合') {
-      heads = [...heads, '婉拒信草稿'];
-      const base = rowOf;
-      rowOf = (c) => [...base(c), el('td', {}, draftBtn(c))];
-      // 複製全部草稿：只複製目前表上（跟搜尋連動）的人；預設略過已勾「已回覆」者
-      const incl = el('input', { type: 'checkbox', id: 'jdincl' });
-      const msg = el('span', { className: 'msg', id: 'jdmsg' });
-      const copyAll = el('button', { id: 'jdcopy', textContent: '複製全部草稿（尚未回覆）', title: '只複製表上顯示的人；預設略過已勾「已回覆」者，避免重複寄信', onclick: async () => {
+    page.append(P.body);
+    PG[pid] = P;
+  }
+
+  async function renderDecision() {
+    const P = PG[cur], v = DEC[cur];
+    const tok = ++rtok;
+    const qKeys = await window.quickKeys(P.q.value);
+    if (tok !== rtok) return;
+    const root = P.body;
+    root.replaceChildren();
+    if (!data) return;
+    P.batchBar.style.display = P.mgr ? 'none' : '';
+    for (const k of [...BATCH[cur]]) if (!cand.has(k) || cand.get(k).decision !== v) BATCH[cur].delete(k);
+    batchMsg();
+    if (P.cmpbar) { P.cmpbar.style.display = P.mgr ? 'none' : ''; P.cmpout.style.display = P.mgr ? 'none' : ''; /* .bar 的 display 會蓋過 hidden */ P.mgrBtn.classList.toggle('primary', P.mgr); pickMsg(); }
+    const jrow = new Map(data.jobs.flatMap((j) => j.rows.map((r) => [r.key, r])));
+    const f = { q: P.q.value, qKeys };
+    const keep = (c) => { const d = byKey.get(c.key); return d ? window.matchResume(d, f) : !P.q.value.trim(); };
+    // 人資規則選項（第 1 題 c）：給主管的面試名單可含「備取」
+    const inView = (c) => c.decision === v || (P.mgr && (window.POL || {}).managerBackup && c.decision === '備取');
+    const allOf = [...cand.values()].filter(inView);
+    const list = allOf.filter((c) => (!P.job.value || c.jobCode === P.job.value) && keep(c));
+    P.count.textContent = `顯示 ${list.length} / 共 ${allOf.length} 位`;
+    const score = (c) => (jrow.get(c.key) || {}).bonusCount ?? -1;
+    const order = (a, b) => (v === '進面試' ? score(b) - score(a) : 0) || (a.firstReceivedAt || '').localeCompare(b.firstReceivedAt || '');
+    const stTxt = (c) => { const r = jrow.get(c.key); return r ? LABEL[r.status] : '未判定'; };
+    const bonusTd = (c) => {
+      const r = jrow.get(c.key);
+      if (!r || !r.bonusTotal) return el('td', { textContent: '—' });
+      return el('td', {}, window.popOn(el('span', { className: 'poplink', textContent: r.bonusCount + '/' + r.bonusTotal }), () => [el('b', { textContent: c.name + '｜加分與逐條理由' }), detail(r)], true),
+        ...r.bonus.map((b) => el('div', { className: 'dim', style: 'font-size:12px', textContent: '＋' + (b.weight || 1) + ' ' + b.label })));
+    };
+    if (!allOf.length) { root.append(el('p', { className: 'msg', textContent: '目前沒有標「' + v + '」的人。在「履歷覆核」標決定後會移到這裡。' })); return; }
+
+    if (P.mgr) { // 給主管的名單（不含電話、Email），沿用原本的面試名單欄位
+      root.append(el('p', { className: 'msg', textContent: '給用人主管看的版本：不含電話、Email，也不含任何受保護的個人屬性（系統不保存）。各職缺依加分高到低。' }));
+      const bk = !!(window.POL || {}).managerBackup, pf = (window.POL || {}).managerPortfolio !== false;
+      const heads = ['職缺', '姓名', ...(bk ? ['決定'] : []), '判定', '加分', '學歷', '正職年資', '覆核備註', ...(pf ? ['作品集'] : [])];
+      const widths = [13, 9, ...(bk ? [7] : []), 11, 6, 17, 11, 22, ...(pf ? [11] : [])];
+      const tb = el('tbody');
+      for (const c of [...list].sort((a, b) => (a.jobCode || '').localeCompare(b.jobCode || '') || order(a, b))) {
+        const r = jrow.get(c.key) || {}, d = byKey.get(c.key) || {};
+        tb.append(el('tr', {}, ...[c.jobTitle || '未對應職缺', c.name, ...(bk ? [c.decision] : []), stTxt(c), r.bonusTotal ? r.bonusCount + '/' + r.bonusTotal : '—', (d.education || []).join('；') || '未提供', d.fulltime || '—', c.reason, ...(pf ? [(d.portfolioUrls || []).join('\n') || '—'] : [])]
+          .map((x) => el('td', { textContent: String(x ?? ''), style: 'white-space:pre-line' }))));
+      }
+      if (!list.length) tb.append(el('tr', {}, el('td', { colSpan: heads.length, textContent: '沒有符合搜尋條件的人' })));
+      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((t) => el('th', { textContent: t })))), tb))));
+      return;
+    }
+
+    if (MAIL[v]) {
+      // 複製全部草稿（面試邀約信／備取通知信／婉拒信）：只複製目前表上（跟搜尋連動）的人；預設略過已勾「已回覆」者
+      const incl = el('input', { type: 'checkbox' });
+      const msg = el('span', { className: 'msg' });
+      const copyAll = el('button', { textContent: '複製全部' + MAIL[v] + '草稿（尚未回覆）', title: '只複製表上顯示的人；預設略過已勾「已回覆」者，避免重複寄信', onclick: async () => {
         const keys = new Set(list.filter((c) => incl.checked || !c.repliedAt).map((c) => c.key));
         if (!keys.size) { msg.className = 'msg err'; msg.textContent = list.length ? '表上的人都已勾「已回覆」，沒有要複製的草稿（要重寄請勾「含已回覆」）' : '沒有草稿'; return; }
-        const j = await (await fetch('/api/rejection-drafts')).json();
+        const j = await (await fetch('/api/decision-drafts?decision=' + encodeURIComponent(v))).json();
         const ds = (Array.isArray(j) ? j : []).filter((x) => keys.has(x.key));
         const ok = window.copyText ? await window.copyText(ds.map(draftText).join('\n\n==========\n\n')) : false;
         msg.className = 'msg ' + (ok ? 'ok' : 'err');
-        msg.textContent = ok ? '已複製 ' + ds.length + ' 封草稿' + (list.length - ds.length ? '（略過已回覆 ' + (list.length - ds.length) + ' 封）' : '') + '（系統不會寄信，請自行寄出）' : '無法自動複製，請逐列按「婉拒信草稿」後複製';
+        msg.textContent = ok ? '已複製 ' + ds.length + ' 封草稿' + (list.length - ds.length ? '（略過已回覆 ' + (list.length - ds.length) + ' 封）' : '') + '（系統不會寄信，請自行寄出）' : '無法自動複製，請逐列按「' + MAIL[v] + '草稿」後複製';
       } });
       root.append(el('div', { className: 'bar' }, copyAll, el('label', {}, incl, ' 含已回覆'), msg));
-      root.append(el('p', { className: 'msg', textContent: '系統不會寄出任何信件。請逐封確認內容後，複製到您的信箱自行寄出；寄出後在「全部」勾「已回覆」。草稿不含內部判斷理由。' }));
     }
-    const tb = el('tbody');
-    for (const c of list) tb.append(el('tr', {}, ...rowOf(c).map((x) => (x instanceof Node && x.tagName === 'TD' ? x : el('td', { textContent: String(x), style: 'white-space:pre-line' })))));
-    if (!list.length) tb.append(el('tr', {}, el('td', { colSpan: heads.length, textContent: all ? '沒有符合上方搜尋條件的人' : '目前沒有標「' + view + '」的人' })));
-    root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((t) => el('th', { textContent: t })))), tb))));
+
+    // 依職缺分表（職缺順序同評分條件設定；未對應職缺放最後）
+    const groups = [...data.jobs.map((j) => [j.code, j.title]), ['', '未對應職缺']];
+    const interview = v === '進面試';
+    const other = new Map(); // 人 → Map(職缺代碼 → 來源)
+    const addO = (key, code, how) => { const k = personKey(key); if (!other.has(k)) other.set(k, new Map()); const m = other.get(k); if (!m.has(code)) m.set(code, how); };
+    for (const j of data.jobs) for (const r of j.rows) if (r.status === 'pass') addO(r.key, j.code, '已應徵，符合');
+    for (const r of data.recommended || []) if (r.tier === 'recommend') addO(r.key, r.targetJob, '沒投，建議推薦');
+    const otherJobsCell = (c) => {
+      const m = other.get(personKey(c.key));
+      const xs = m ? [...m].filter(([code]) => code !== c.jobCode) : [];
+      if (!xs.length) return el('td', { className: 'dim', textContent: '—', title: '其他職缺的必要條件沒有全部符合' });
+      return el('td', {}, ...xs.map(([code, how]) => el('div', { title: how }, window.jobName(code), el('span', { className: 'dim', style: 'font-size:12px', textContent: '（' + how + '）' }))));
+    };
+    for (const [code, title] of groups) {
+      const rows = list.filter((c) => (code ? c.jobCode === code : !data.jobs.some((j) => j.code === c.jobCode))).sort(order);
+      if (!rows.length) continue;
+      root.append(el('h2', { textContent: title + '：' + rows.length + ' 位' }));
+      const tb = el('tbody');
+      rows.forEach((c, i) => {
+        const r = jrow.get(c.key), d = byKey.get(c.key) || {};
+        const nm = r ? nameCell(r, c, false) : el('td', {}, c.name, el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') }));
+        tb.append(el('tr', {}, el('td', { title: interview ? '加分高到低，同分先投遞者先' : '依投遞先後' }, batchBox(c), String(i + 1)), nm,
+          bonusTd(c), otherJobsCell(c),
+          warnCell(c, r ? r.flags : []), stageNotesCell(c, v),
+          el('td', {}, c.decision === v ? draftBtn(c, v) : '')));
+      });
+      // 三頁欄位相同（2026-12-11 依使用者要求：先改面試頁，備取、不適合比照）：拿掉「判定·管道·首投」「學歷／正職年資」，
+      // 多「符合的其他職缺」與該頁的信件草稿欄（面試邀約信／備取通知信／婉拒信）
+      const heads = ['#', '姓名／聯絡', '加分', '符合的其他職缺', '提醒', '各階段備註', MAIL[v] + '草稿'];
+      const widths = [5, 17, 14, 16, 12, 22, 14];
+      root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, el('th', {}, allBox(rows.map((c) => c.key)), '#'), ...heads.slice(1).map((t) => el('th', { textContent: t })))), tb))));
+    }
+    if (!list.length) root.append(el('p', { className: 'msg', textContent: '沒有符合搜尋條件的人' }));
   }
   const draftText = (x) => '收件人：' + x.to + '\n主旨：' + x.subject + '\n\n' + x.body;
-  function draftBtn(c) {
-    const b = el('button', { textContent: '婉拒信草稿', title: '點一下在彈出視窗看草稿，再點一下關閉' });
+  function draftBtn(c, decision = '不適合') {
+    const name = MAIL[decision];
+    const b = el('button', { textContent: name + '草稿', title: '點一下在彈出視窗看草稿，再點一下關閉' });
     return window.popOn(b, async () => {
-      const j = await (await fetch('/api/rejection-draft?key=' + encodeURIComponent(c.key))).json();
+      const j = await (await fetch('/api/decision-draft?decision=' + encodeURIComponent(decision) + '&key=' + encodeURIComponent(c.key))).json();
       if (!j.ok) return [el('div', { className: 'err', textContent: j.error })];
       const txt = draftText(j);
       const cp = el('button', { textContent: '複製這封', onclick: async () => { const ok = window.copyText ? await window.copyText(txt) : false; say(ok ? '已複製：' + c.name + '（請到信箱貼上並自行寄出）' : '無法自動複製，請手動選取文字複製', ok); } });
-      return [el('b', { textContent: '婉拒信草稿｜' + c.name + '（系統不會寄信，請確認後自行寄出）' }), el('div', { className: 'bar' }, cp), el('div', { className: 'draft', textContent: txt })];
+      return [el('b', { textContent: name + '草稿｜' + c.name + '（系統不會寄信，請確認後自行寄出）' }), el('div', { className: 'bar' }, cp), el('div', { className: 'draft', textContent: txt })];
     }, true);
   }
 
-  // 與「履歷資料表」相同的篩選條件（比對規則共用 window.matchResume）
-  const filters = () => ({ q: $('#jq').value, ch: $('#jch').value, yr: window.checkYears($('#jyr')), yu: $('#jyu').checked, cs: $('#jcs').value, ck: $('#jcert').value, lk: $('#jlang').value, st: $('#jsal').value, lo: $('#jsmin').value, hi: $('#jsmax').value });
-  function salaryUi() {
-    const on = ['月薪', '時薪'].includes($('#jsal').value);
-    $('#jsmin').disabled = !on; $('#jsmax').disabled = !on;
-    if (!on) { $('#jsmin').value = ''; $('#jsmax').value = ''; }
+  // 跨職缺推薦「進面試」：用 <dialog> 填理由（點到別處不會關掉）；送出後整批建立應徵紀錄並標進面試
+  function recInterview(msg) {
+    const items = [...RECPICK.values()];
+    if (!items.length) return;
+    const dlg = el('dialog', { className: 'xfer' });
+    const close = () => { dlg.close(); dlg.remove(); };
+    const ta = el('textarea', { rows: 3, style: 'width:100%;box-sizing:border-box;font:inherit', placeholder: '例如：已電話確認有意願應徵' });
+    const err = el('div', { className: 'msg err', hidden: true });
+    const go = el('button', { type: 'button', className: 'primary', textContent: '建立並標為進面試', onclick: async () => {
+      if (!ta.value.trim()) { err.textContent = '請填理由'; err.hidden = false; ta.focus(); return; }
+      go.disabled = true; err.hidden = true; err.textContent = '';
+      let j;
+      try { j = await (await fetch('/api/transfer-interview', { method: 'POST', headers: H, body: JSON.stringify({ items: items.map((x) => ({ key: x.key, jobCode: x.jobCode })), reason: ta.value }) })).json(); } catch (e) { j = { ok: false, error: '送出失敗：' + e }; }
+      go.disabled = false;
+      if (!j.ok && !j.rebuilt) { err.textContent = j.error; err.hidden = false; return; }
+      close(); RECPICK.clear();
+      if (window.refreshAfterRules) await window.refreshAfterRules(); else await load();
+      if (window.toast) window.toast(j.ok ? j.message : j.error, !!j.ok);
+    } });
+    dlg.append(el('h3', { textContent: '跨職缺推薦：進面試（' + items.length + ' 位）' }),
+      el('div', {}, ...items.map((x) => el('div', { textContent: '・' + x.name + ' → ' + window.jobName(x.jobCode) }))),
+      el('p', { className: 'dim', textContent: '這些人沒有投這個職缺。系統會替每位建立該職缺的應徵紀錄（管道：人才庫轉介，投遞日＝基準日，同「人才庫轉介」可取消），重新計算後標為「進面試」，原應徵職缺的覆核不動。' + ((window.POL || {}).consent === 'beforeContact' ? ' 依人資規則選項：請先徵得本人同意。' : '') }),
+      el('label', {}, '理由（必填）'), ta, err,
+      el('div', { className: 'row' }, el('button', { type: 'button', textContent: '取消', onclick: close }), go));
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+    document.body.append(dlg); dlg.showModal(); ta.focus();
   }
+
+  let focusName = ''; // 從履歷資料庫「到履歷覆核處理」過來時，標出並捲到這個人
 
   async function load() {
     const [j, res, cs] = await Promise.all([(await fetch('/api/judgements')).json(), fetch('/api/resumes').then((r) => r.json()), fetch('/api/candidates').then((r) => r.json())]);
@@ -380,59 +589,46 @@
     for (const d of Array.isArray(res) ? res : []) for (const x of d.jobs) byKey.set(x.candidateKey, d);
     for (const k of [...pick.keys()]) if (!byKey.has(k)) pick.delete(k); // 重新匯入後已不存在的人取消勾選
     pickMsg();
-    const sel = $('#jjob'), cur = sel.value;
+    const sel = $('#jjob'), selv = sel.value;
     sel.replaceChildren(new Option('全部', ''));
     if (data) data.jobs.forEach((x) => sel.add(new Option(x.title, x.code)));
-    sel.value = cur;
-    // 待確認條件選單：列出「條件待確認」的人卡在哪一條必要條件（附人數），方便批次電話確認
-    const pc = $('#jpc'), pv = pc.value, cnt = new Map();
-    for (const jb of data ? data.jobs : []) for (const r of jb.rows) if (r.status === 'pending') for (const m of r.must) if (m.status === 'pending') cnt.set(m.label, (cnt.get(m.label) || 0) + 1);
-    pc.replaceChildren(new Option('全部', ''), ...[...cnt].sort((a, b) => b[1] - a[1]).map(([l, n]) => new Option(l + '（' + n + '）', l)));
-    pc.value = [...cnt.keys()].includes(pv) ? pv : '';
-    const cc = $('#jch'), cv = cc.value;
-    cc.replaceChildren(new Option('全部', ''));
-    [...new Set((Array.isArray(res) ? res : []).flatMap((d) => d.channels))].sort().forEach((x) => cc.add(new Option(x, x)));
-    cc.value = cv;
+    sel.value = selv;
+    for (const P of Object.values(PG)) { const v0 = P.job.value; P.job.replaceChildren(new Option('全部', '')); if (data) data.jobs.forEach((x) => P.job.add(new Option(x.title, x.code))); P.job.value = v0; }
     render();
   }
 
-  const num = (id, w, step) => el('input', { id, type: 'number', min: 0, step: step || 'any', style: `width:${w}px`, oninput: render });
-  const txt = (id, ph, w) => el('input', { id, placeholder: ph, style: `width:${w}px`, oninput: render });
   const page = $('#p4main');
   page.append(el('h1', { textContent: '履歷覆核' }),
     el('div', { className: 'bar' }, el('label', {}, '職缺 ', el('select', { id: 'jjob', onchange: render })),
-      el('label', {}, '判定（系統） ', el('select', { id: 'jst', onchange: render }, new Option('全部', ''), new Option('符合', 'pass'), new Option('條件待確認', 'pending'), new Option('未達', 'fail'))),
-      el('label', { title: '只看卡在這一條必要條件的人（條件待確認），方便一次電話確認' }, '待確認條件 ', el('select', { id: 'jpc', onchange: render, style: 'max-width:170px' }, new Option('全部', ''))),
-      el('label', {}, '覆核（人資） ', el('select', { id: 'jrv', onchange: render }, new Option('全部', ''), new Option('尚未覆核', 'todo'), new Option('逾期未回覆（全部）', 'od'), new Option('逾期：本週收件', 'odw'), new Option('逾期積件：上週以前收件', 'odb'), new Option('進面試', '進面試'), new Option('備取', '備取'), new Option('不適合', '不適合'))),
-      el('label', { title: '建議先處理：尚未覆核的「符合」→「條件待確認」→「未達」，已覆核的排最後；同組內維持原本順序' }, '排序 ', el('select', { id: 'jsort', onchange: render }, new Option('名次', ''), new Option('建議先處理', 'todo'))),
-      el('label', {}, '搜尋 ', txt('jq', '姓名、技能或經歷內容', 180)), el('span', { id: 'jviews', className: 'bar', style: 'margin:0' }, ...VIEWS.map(([v, label]) => { const b = el('button', { textContent: label, title: '點一下只顯示標「' + v + '」的人（一張表，跟上方搜尋連動），再點一下回到全部', onclick: () => { view = view === v ? '' : v; render(); } }); b.dataset.v = v; return b; })), rankCmpBtn(), el('span', { className: 'msg', id: 'jcount' }), el('span', { className: 'msg', id: 'jmsg' })),
-    el('div', { className: 'bar filters' },
-      el('label', {}, '管道 ', el('select', { id: 'jch', onchange: render }, new Option('全部', ''))),
-      el('label', {}, '正職年資至少 ', num('jyr', 64, 0.5), ' 年'),
-      el('label', {}, el('input', { type: 'checkbox', id: 'jyu', onchange: render }), ' 含年資不明者'),
-      el('label', {}, '證照 ', el('select', { id: 'jcs', onchange: render }, new Option('不限', ''), new Option('有證照', 'has'), new Option('無證照', 'none')), txt('jcert', '關鍵字，如 TOC-QA', 130)),
-      el('label', {}, '語言 ', txt('jlang', '如 英文、日文', 110)),
-      el('label', {}, '期望薪資 ', el('select', { id: 'jsal', onchange: () => { salaryUi(); render(); } }, new Option('全部', ''), new Option('月薪', '月薪'), new Option('時薪', '時薪'), new Option('面議', '面議'), new Option('未填', '未填')),
-        ' ', num('jsmin', 80), ' ～ ', num('jsmax', 80)),
-      el('button', { textContent: '重設條件', onclick: () => { for (const id of ['jjob', 'jst', 'jpc', 'jrv', 'jsort', 'jq', 'jch', 'jyr', 'jcs', 'jcert', 'jlang', 'jsal', 'jsmin', 'jsmax']) $('#' + id).value = ''; $('#jyu').checked = false; salaryUi(); render(); } })),
-    el('div', { id: 'jcmpout' }),
-    el('div', { className: 'bar', id: 'jcmpbar' }, el('span', { className: 'msg', id: 'jpicked' }),
-      el('button', { id: 'jcmp', textContent: CMP_ON, title: '點一下產生比較表，再點一下收起', onclick: toggleCompare }),
-      el('button', { textContent: '清除勾選', onclick: () => keepBar(() => { pick.clear(); pickMsg(); hideCompare(); return render(); }) })),
+      el('label', {}, '判定（系統） ', el('select', { id: 'jst', onchange: render }, new Option('全部', ''), new Option('符合', 'pass'), new Option('條件待確認', 'pending'))),
+      el('label', {}, '逾期 ', el('select', { id: 'jrv', onchange: render }, new Option('全部', ''), new Option('逾期未回覆（全部）', 'od'), new Option('逾期：本週收件', 'odw'), new Option('逾期積件：上週以前收件', 'odb'))),
+      el('span', { className: 'msg', id: 'jmsg' })),
+    el('div', { className: 'bar jbatch', id: 'jbatch' }, el('span', { className: 'msg jbmsg', id: 'jbmsg' }),
+      el('span', { textContent: '把勾選的人標為：' }),
+      ...['進面試', '備取', '不適合'].map((d) => { const b = el('button', { type: 'button', className: 'primary', textContent: d, onclick: () => batchSave(d) }); b.dataset.dec = d; return b; })),
     el('div', { id: 'p4body' }));
+  for (const pid of Object.keys(DEC)) buildDecisionPage(pid);
   pickMsg();
-  $('#jsmin').placeholder = '最低'; $('#jsmax').placeholder = '最高';
-  salaryUi();
   window.pageHooks = window.pageHooks || {};
-  window.pageHooks.p4 = load;
+  window.pageHooks.p4 = () => { cur = 'p4'; return load(); };
+  for (const pid of Object.keys(DEC)) window.pageHooks[pid] = () => { cur = pid; return load(); };
   window.reloadJudge = load;
-  // 儀表板的卡片與待辦：切到履歷覆核並套用「覆核」篩選（回到全部表格）
-  window.openReview = (rv) => { $('#jrv').value = rv || ''; view = ''; if (window.showPage) window.showPage('p4'); };
-  // 履歷資料表右側「所選候選人」的「到履歷覆核處理」：切到本頁並篩出這個人（職缺＋姓名搜尋），在這裡標決定（2026-12-09）
+  // 儀表板的卡片與待辦：切到履歷覆核並套用逾期篩選；進面試／備取／不適合切到該分頁
+  window.openReview = (rv) => {
+    const pid = Object.keys(DEC).find((k) => DEC[k] === rv);
+    if (pid) { if (window.showPage) window.showPage(pid); return; }
+    $('#jrv').value = ['od', 'odw', 'odb'].includes(rv) ? rv : '';
+    if (window.showPage) window.showPage('p4');
+  };
+  // 履歷資料庫右側「所選候選人」的「到履歷覆核處理」：切到本頁並篩出這個人（職缺＋姓名搜尋），在這裡標決定（2026-12-09）
   window.openReviewFor = (job, name) => {
     const sel = $('#jjob');
     if (job && ![...sel.options].some((o) => o.value === job)) sel.add(new Option(window.jobName(job), job)); // 第一次進本頁前選單還沒載入，先放一個，load() 會保留
-    sel.value = job || ''; $('#jq').value = name || ''; $('#jrv').value = ''; $('#jst').value = ''; view = '';
-    if (window.showPage) window.showPage('p4');
+    sel.value = job || ''; $('#jrv').value = ''; $('#jst').value = ''; focusName = name || '';
+    // 已標決定的人在該決定的分頁
+    const c = [...cand.values()].find((x) => x.name === name && (!job || x.jobCode === job));
+    const pid = c && Object.keys(DEC).find((k) => DEC[k] === c.decision);
+    if (pid) { PG[pid].job.value = job || ''; PG[pid].q.value = name || ''; }
+    if (window.showPage) window.showPage(pid || 'p4');
   };
 })();

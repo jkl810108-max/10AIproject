@@ -227,7 +227,7 @@ const info = (s: Side): SideInfo => ({ name: s.name, phone: s.phone, email: s.em
 
 /**
  * 人（跨職缺）的分組：候選人鍵 → 人的鍵。匯入時由去重算好（電話／Email 相同、人工確認同一人，並尊重「不是同一人」），
- * 存在 candidates.person_key。履歷資料表、週報人數、跨職缺推薦、人才庫、搜尋都用這一份，不可各算各的。
+ * 存在 candidates.person_key。履歷資料庫、週報人數、跨職缺推薦、人才庫、搜尋都用這一份，不可各算各的。
  */
 export function personGroupsOf(db: DatabaseSync): Map<string, string> {
   const rows = db.prepare("SELECT candidate_key k, person_key p FROM candidates").all() as Row[];
@@ -352,7 +352,7 @@ export function carryReview(db: DatabaseSync, oldKeys: string[], newKey: string,
     const n = get.get(newKey) as Row | undefined;
     const tag = mergeTag(o);
     if (!n) {
-      db.prepare('INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at) VALUES (?,?,?,?,?,?)').run(newKey, o.decision as string | null, o.reason as string, `${o.note ?? ''}${tag}`.trim(), o.replied_at as string | null, at);
+      db.prepare('INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at, stage_notes) VALUES (?,?,?,?,?,?,?)').run(newKey, o.decision as string | null, o.reason as string, `${o.note ?? ''}${tag}`.trim(), o.replied_at as string | null, at, (o.stage_notes as string | null) ?? null);
     } else if ((n.decision !== o.decision || n.reason !== o.reason) && !String(n.note ?? '').includes(tag)) {
       db.prepare('UPDATE manual_review SET note = ?, updated_at = ? WHERE candidate_key = ?').run(`${n.note ?? ''}${tag}`.trim(), at, newKey);
     }

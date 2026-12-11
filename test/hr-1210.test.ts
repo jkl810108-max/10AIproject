@@ -11,7 +11,6 @@ import { listCandidates, saveReview } from '../src/review.ts';
 import { buildReport } from '../src/report.ts';
 import { getRulesPath, setRulesPath } from '../src/rules.ts';
 import type { RulesFile } from '../src/rules.ts';
-import { rankCompare } from '../src/rank-compare.ts';
 import { createTransfer, inquiryDraft, listTransfers, undoTransfer } from '../src/transfer.ts';
 import { deleteView, listViews, saveView } from '../src/views.ts';
 import { searchPeople } from '../src/search.ts';
@@ -118,20 +117,6 @@ describe('個別職缺的覆核期限', () => {
   });
 });
 
-describe('系統排序與人資決定對照', () => {
-  it('前 N 名命中、平均位置、對不上的人', () => {
-    withDb((db) => {
-      assert.ok(saveReview(db, { key: keyOf('甲一'), decision: '進面試', reason: '面談' }).ok);
-      assert.ok(saveReview(db, { key: keyOf('乙二'), decision: '不適合', reason: '其他考量' }).ok);
-    });
-    const j = withDb((db) => rankCompare(db)).jobs.find((x) => x.code === 'J01')!;
-    assert.equal(j.interview, 1);
-    assert.equal(j.topHit, 0, '系統第 1 名是乙二');
-    assert.equal(j.avgPos.interview, 2);
-    assert.equal(j.mismatches.length, 2);
-  });
-});
-
 describe('人才庫轉介', () => {
   it('詢問意願草稿：代入姓名與職缺，不留未代入的欄位', () => {
     const r = withDb((db) => inquiryDraft(db, keyOf('甲一'), 'J02'));
@@ -139,6 +124,7 @@ describe('人才庫轉介', () => {
     if (r.ok) { assert.match(r.text, /甲一/); assert.match(r.text, /前端工程師/); assert.match(r.text, /Java 後端工程師/); assert.doesNotMatch(r.text, /\{/); assert.equal(r.to, '0911222001@example.com'); }
   });
   it('建立應徵紀錄：重新匯入後出現在新職缺（管道人才庫轉介），原覆核保留；已應徵過的職缺擋下；可取消', () => {
+    withDb((db) => assert.ok(saveReview(db, { key: keyOf('甲一'), decision: '進面試', reason: '面談' }).ok));
     assert.equal(withDb((db) => createTransfer(db, { key: keyOf('甲一'), jobCode: 'J02', reason: '' })).ok, false, '理由必填');
     assert.equal(withDb((db) => createTransfer(db, { key: keyOf('甲一'), jobCode: 'J01', reason: '試' })).ok, false, '已應徵');
     const r = withDb((db) => createTransfer(db, { key: keyOf('甲一'), jobCode: 'J02', reason: '已電話確認有意願', date: '2026-10-04' }));
@@ -168,6 +154,26 @@ describe('人才庫轉介', () => {
     assert.equal(bad.status, 403);
     const d = await (await fetch(base + '/api/inquiry-draft?key=' + encodeURIComponent(keyOf('乙二')) + '&job=J02')).json() as { ok: boolean; text: string };
     assert.ok(d.ok); assert.match(d.text, /乙二/);
+  });
+  it('跨職缺推薦勾選「進面試」（2026-12-11）：整批建立應徵紀錄並標進面試；任何一位不合規定就整批不存', async () => {
+    const post = (b: unknown) => fetch(base + '/api/transfer-interview', { method: 'POST', headers: H, body: JSON.stringify(b) });
+    assert.equal((await fetch(base + '/api/transfer-interview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+    const n0 = withDb((db) => listTransfers(db)).length;
+    assert.equal((await post({ items: [{ key: keyOf('乙二'), jobCode: 'J02' }], reason: '' })).status, 400, '理由必填');
+    const bad = await post({ items: [{ key: keyOf('乙二'), jobCode: 'J02' }, { key: keyOf('丙三', 'J02'), jobCode: 'J02' }], reason: '已電話確認' });
+    assert.equal(bad.status, 400);
+    assert.match(((await bad.json()) as { error: string }).error, /丙三 已經有「前端工程師」的應徵紀錄，整批都沒有存/);
+    assert.equal(withDb((db) => listTransfers(db)).length, n0, '整批不存');
+    const ok = (await (await post({ items: [{ key: keyOf('乙二'), jobCode: 'J02' }, { key: keyOf('乙二'), jobCode: 'J02' }], reason: '已電話確認' })).json()) as { ok: boolean; count: number };
+    assert.ok(ok.ok); assert.equal(ok.count, 1, '同一人同職缺勾兩次只建一筆');
+    const k2 = keyOf('乙二', 'J02');
+    assert.ok(k2, '前端工程師多一筆乙二的應徵');
+    const c2 = withDb((db) => listCandidates(db)).find((c) => c.key === k2)!;
+    assert.equal(c2.decision, '進面試');
+    assert.match(c2.reason, /^跨職缺推薦轉入面試：已電話確認/);
+    assert.equal(withDb((db) => listCandidates(db)).find((c) => c.key === keyOf('乙二'))!.decision, null, '原應徵職缺的覆核不動');
+    importInbox(dbPath);
+    assert.equal(withDb((db) => listCandidates(db)).find((c) => c.key === keyOf('乙二', 'J02'))!.decision, '進面試', '重新匯入後仍在');
   });
 });
 

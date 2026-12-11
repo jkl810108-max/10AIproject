@@ -459,7 +459,7 @@ function writeSettings(db: DatabaseSync, dbPath: string | undefined, current: Se
   const before = countsOf(A, codes), after = countsOf(B, codes), moves = rankChanges(db, A, B), talent = newlyQualified(db, saved.rules, A, B).map(alertText);
   const entry: HistoryEntry = { at: new Date().toISOString(), fromVersion: current.rules.version, toVersion: saved.rules.version, reason, changes, backup, ...(restoredFrom ? { restoredFrom } : {}), ...(talent.length ? { talent } : {}), ...(reimported ? { reimported } : {}) };
   appendFileSync(join(historyDir, 'log.jsonl'), JSON.stringify(entry) + '\n', 'utf8');
-  const note = remap && !reimported ? '職缺對應有變動，但專案內沒有信件副本可重新匯入；請到「履歷資料表」重新匯入信件，履歷才會對應到新職缺。' : '';
+  const note = remap && !reimported ? '職缺對應有變動，但專案內沒有信件副本可重新匯入；請到「履歷資料庫」重新匯入信件，履歷才會對應到新職缺。' : '';
   return { ok: true as const, version: saved.rules.version, changes, before, after, moves, talent, reimported, note };
 }
 

@@ -35,7 +35,7 @@ after(async () => {
 describe('操作中心按鈕', () => {
   it('首頁含操作按鈕；尚未匯入時狀態為 0 位候選人', async () => {
     const html = await (await fetch(base)).text();
-    for (const k of ['id="doImport">匯入資料', 'data-p="p1">履歷資料表', 'data-p="p4">履歷覆核', 'data-p="p3">郵件匣']) assert.ok(html.includes(k), k);
+    for (const k of ['id="doImport">匯入資料', 'data-p="p1">履歷資料庫', 'data-p="p4">履歷覆核', 'data-p="p3">郵件匣']) assert.ok(html.includes(k), k);
     assert.equal(((await (await fetch(`${base}/api/status`)).json()) as { candidates: number }).candidates, 0);
   });
   it('選擇信件後複製進專案並匯入 100 位候選人', { skip: SKIP }, async () => {

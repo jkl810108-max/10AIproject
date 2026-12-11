@@ -43,9 +43,11 @@ export interface Judgement {
   candidateKey: string; jobCode: string; status: Status; must: MustResult[]; bonus: BonusHit[];
   /** score＝命中加分的權重合計；bonusTotal＝全部加分條件的權重合計（權重都是 1 時＝條數）。 */
   score: number; bonusTotal: number;
+  /** 職缺尚未設定必要條件（整體列為條件待確認，交由人資確認）。 */
+  noMust?: boolean;
   /** 相關年資（明載正職＋正職待確認）；relatedConfirmedMonths 只算明載正職。 */
   relatedMonths: number | null; relatedConfirmedMonths: number | null;
-  /** 全部正職年資（與履歷資料表同一個計算函式 tenure()）。 */
+  /** 全部正職年資（與履歷資料庫同一個計算函式 tenure()）。 */
   allFulltimeMonths: number; allTentativeCount: number;
   /** 提醒：重複投遞的其他份履歷有、但代表份沒有的加分證據（未計入）。 */
   notes?: string[];
@@ -59,7 +61,7 @@ export function fmtMonths(n: number): string {
   return `${y ? `${y} 年` : ''}${m ? `${y ? ' ' : ''}${m} 個月` : y ? '' : '0 個月'}`;
 }
 
-export { monthsUnion }; // 年資計算統一放在 lib/exp.ts（履歷資料表與判定共用）
+export { monthsUnion }; // 年資計算統一放在 lib/exp.ts（履歷資料庫與判定共用）
 
 const groupsMatch = (text: string, groups: string[][]): string[] | null => {
   const hits: string[] = [];
@@ -104,7 +106,7 @@ const scheduleCalc = (s: Schedule): string => `週${s.days.map((d) => '一二三
 
 interface RelatedItem { e: JudgeExp; label: string; hits: string[]; text: string; excluded: string[]; kind: TenureKind; why: string }
 
-/** 與 years 規則相關的每一段經歷（比對時套用同義詞表），並標出年資歸類（與履歷資料表共用 tenureKind）。 */
+/** 與 years 規則相關的每一段經歷（比對時套用同義詞表），並標出年資歸類（與履歷資料庫共用 tenureKind）。 */
 function relatedItems(r: MustRule, v: JudgeView): RelatedItem[] {
   const groups = expandGroups(r.groups ?? []);
   const out: RelatedItem[] = [];
@@ -277,14 +279,20 @@ export function judge(v: JudgeView, job: string, rules: JobRules): Judgement {
   return { ...best.j, notes: [`依人資規則選項以結果最好的一份判定（${best.x.channels.join('、')}，${best.x.firstReceivedAt.slice(0, 10)}）`] };
 }
 
+/** 找不到可引用的原文時顯示的文字（2026-12-11 依使用者要求：每條判定都要有理由與原文，沒有原文就寫明）。 */
+export const NO_EVIDENCE = '履歷未提供足夠資訊';
+/** 職缺尚未設定必要條件：整體列為條件待確認（交由人資確認），理由寫明。 */
+export const NO_MUST = '尚未設定必要條件';
+
 function judgeOne(v: JudgeView, job: string, rules: JobRules): Judgement {
-  const must = rules.must.map((r) => evalMust(r, v));
+  const must = rules.must.map((r) => evalMust(r, v)).map((m) => (m.evidence.length ? m : { ...m, evidence: [NO_EVIDENCE] }));
   const st = must.map((m) => m.status);
-  const status: Status = st.includes('fail') ? 'fail' : st.includes('pending') ? 'pending' : 'pass';
+  // 任一未達＝未達；沒有未達但有待確認＝待確認；全部符合＝符合；沒有任何必要條件＝待確認（尚未設定必要條件，交由人資確認，不可當成符合）
+  const status: Status = !must.length ? 'pending' : st.includes('fail') ? 'fail' : st.includes('pending') ? 'pending' : 'pass';
   const bonus = rules.bonus.map((b) => { const h = evalBonus(b, v); return h ? (weightOf(b) !== 1 ? { ...h, weight: weightOf(b) } : h) : null; }).filter((b): b is BonusHit => !!b);
   const yearsRule = rules.must.find((r) => r.type === 'years');
   const counted = yearsRule ? relatedItems(yearsRule, v).filter((x) => !x.excluded.length && (x.kind === 'confirmed' || x.kind === 'tentative')) : null;
-  const all = tenure(v.experiences); // 與履歷資料表同一個計算函式
+  const all = tenure(v.experiences); // 與履歷資料庫同一個計算函式
   // 代表份沒有、但同一人另一份投遞有的加分證據：不計分（代表份規則 Q8d），但要讓專員知道
   const notes: string[] = [];
   for (const o of v.others ?? []) {
@@ -292,7 +300,7 @@ function judgeOne(v: JudgeView, job: string, rules: JobRules): Judgement {
     if (extra.length) notes.push(`另一份投遞（${o.channels.join('、')}，${o.firstReceivedAt.slice(0, 10)}）寫了「${extra.join('、')}」，依代表份規則未計入加分`);
   }
   return {
-    notes,
+    notes, ...(!must.length ? { noMust: true } : {}),
     candidateKey: v.key, jobCode: job, status, must, bonus, score: scoreOf(bonus), bonusTotal: scoreOf(rules.bonus),
     relatedMonths: counted ? monthsUnion(counted.map((x) => x.e)) : null,
     relatedConfirmedMonths: counted ? monthsUnion(counted.filter((x) => x.kind === 'confirmed').map((x) => x.e)) : null,
@@ -320,7 +328,7 @@ export function rankJob(rows: Array<{ j: Judgement; v: JudgeView }>): Ranked[] {
     const order = j.status === 'pass' ? '。排序：分數高者先，同分依投遞時間先到先排' : j.status === 'pending' ? `。條件待確認中排第 ${pend}（同樣依分數高者先、同分先到先排；確認後才會有正式名次）` : '';
     return {
       ...j, rank: j.status === 'pass' ? pos : null, pendingRank: j.status === 'pending' ? pend : null,
-      rankReason: `${STATUS_LABEL[j.status]}；加分 ${fmtW(j.score)}/${fmtW(j.bonusTotal)} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label + (weightOf(b) !== 1 ? ` ${fmtW(weightOf(b))} 分` : '')).join('、')}）` : ''}${j.notes?.length ? `；提醒：${j.notes.join('；')}` : ''}；${tenureLine(j)}${order}`,
+      rankReason: `${j.noMust ? `${NO_MUST}，請人資確認（列在條件待確認）` : STATUS_LABEL[j.status]}；加分 ${fmtW(j.score)}/${fmtW(j.bonusTotal)} 分${j.bonus.length ? `（${j.bonus.map((b) => b.label + (weightOf(b) !== 1 ? ` ${fmtW(weightOf(b))} 分` : '')).join('、')}）` : ''}${j.notes?.length ? `；提醒：${j.notes.join('；')}` : ''}；${tenureLine(j)}${order}`,
     };
   });
 }
@@ -333,7 +341,7 @@ export interface JudgeOutput { applied: Ranked[]; recommended: Recommendation[] 
 export function recommendTier(j: Judgement, rules: RulesFile): RecommendTier | null {
   if (j.status === 'pass') return 'recommend';
   const p = rules.recommend?.possible;
-  if (j.status !== 'pending' || p?.enabled === false) return null;
+  if (j.status !== 'pending' || p?.enabled === false || j.noMust) return null;
   return j.must.filter((m) => m.status === 'pass').length >= (p?.minPassMust ?? 1) ? 'possible' : null;
 }
 
@@ -431,7 +439,7 @@ export function writeEvaluations(db: DatabaseSync, views: JudgeView[], out: Judg
   {
     db.exec('DELETE FROM evaluations'); // 刪除與寫入在同一個交易（由呼叫端開）：失敗就整個還原，不會留下空的判定
     const tenureOf = (j: Judgement) => ({ relatedMonths: j.relatedMonths, relatedConfirmedMonths: j.relatedConfirmedMonths, allFulltimeMonths: j.allFulltimeMonths, allTentativeCount: j.allTentativeCount });
-    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.score, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, ...tenureOf(e), pendingRank: e.pendingRank, flags: flagsOf(e.candidateKey, e.jobCode), notes: e.notes ?? [] }), rules.version);
+    for (const e of out.applied) ins.run(e.candidateKey, e.jobCode, 'applied', e.status, e.score, e.bonusTotal, e.rank, e.rankReason, JSON.stringify({ must: e.must, bonus: e.bonus, ...tenureOf(e), pendingRank: e.pendingRank, ...(e.noMust ? { noMust: true } : {}), flags: flagsOf(e.candidateKey, e.jobCode), notes: e.notes ?? [] }), rules.version);
     for (const r of out.recommended) ins.run(r.candidateKey, r.jobCode, 'recommended', r.j.status, r.j.score, r.j.bonusTotal, null, '', JSON.stringify({ must: r.j.must, bonus: r.j.bonus, ...tenureOf(r.j), tier: r.tier, flags: flagsOf(r.candidateKey, r.jobCode) }), rules.version);
   }
 }

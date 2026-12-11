@@ -55,6 +55,10 @@ export function openDb(path: string): DatabaseSync {
     decision TEXT, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', replied_at TEXT,
     logged_at TEXT NOT NULL
   )`);
+  // 各階段備註（2026-12-11）：JSON {"進面試": "...", "備取": "...", "不適合": "..."}；覆核階段的備註仍是 reason 欄
+  for (const t of ['manual_review', 'review_log']) {
+    if (!(db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all() as Array<{ name: string }>).some((c) => c.name === 'stage_notes')) db.exec(`ALTER TABLE ${t} ADD COLUMN stage_notes TEXT`);
+  }
   // 非履歷郵件的垃圾桶：以信件內容 sha256 為鍵，重新匯入不會被洗掉。
   db.exec(`CREATE TABLE IF NOT EXISTS mail_trash (
     sha256 TEXT PRIMARY KEY,
@@ -77,7 +81,7 @@ export function openDb(path: string): DatabaseSync {
   db.exec(SEARCH_DDL); // 各職缺儲存的搜尋條件：人工表
   db.exec(MANUAL_RESUME_DDL); // 人工轉成履歷的信：人工表
   db.exec(TRANSFER_DDL); // 人才庫轉介建立的應徵紀錄：人工表
-  db.exec(VIEW_DDL); // 履歷資料表的常用檢視：人工表
+  db.exec(VIEW_DDL); // 履歷資料庫的常用檢視：人工表
   return db;
 }
 

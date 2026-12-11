@@ -41,7 +41,9 @@ export interface PolicyFile {
   notify: { unknownMail: boolean; renewal: boolean };
   review: { reasonRequired: 'all' | 'unsuitable' | 'none'; managerBackup: boolean; managerPortfolio: boolean };
   /** 範本。婉拒信內文另存在 config/rejection-template.txt（rejectionBody 只在記憶體，不寫進 policy.json）。 */
-  templates: { rejectionSubject: string; managerMail: string; rejectionBody?: string; inquiryMail: string };
+  templates: { rejectionSubject: string; managerMail: string; rejectionBody?: string; inquiryMail: string;
+    /** 面試邀約信、備取通知信（2026-12-11 依使用者要求，面試／備取頁的信件草稿）。系統只產生草稿、不寄信。 */
+    interviewSubject: string; interviewBody: string; backupSubject: string; backupBody: string };
 }
 
 /** 畫面與 API 用的扁平值（含 report.json 的三個值）。 */
@@ -62,6 +64,7 @@ export interface PolicyValues {
   aTime: PolicyFile['time']['aSource']; bFill: boolean; notifyUnknown: boolean; notifyRenewal: boolean;
   reasonRequired: PolicyFile['review']['reasonRequired']; managerBackup: boolean; managerPortfolio: boolean;
   rejectSubject: string; rejectBody: string; managerMail: string; inquiryMail: string;
+  interviewSubject: string; interviewBody: string; backupSubject: string; backupBody: string;
 }
 
 /** 預設範本（＝原本寫死的內容）。 */
@@ -71,6 +74,11 @@ export const REJECTION_VARS = ['姓名', '職缺'];
 /** 人才庫轉介：詢問應徵意願的信件草稿（2026-12-10）。只寫職缺名稱，不替公司做承諾；系統不寄信。 */
 export const DEFAULT_INQUIRY_MAIL = '主旨：{職缺} 職缺應徵意願詢問\n\n{姓名} 您好：\n\n感謝您先前應徵本公司的「{原應徵職缺}」職缺。\n我們目前有「{職缺}」職缺，想請問您是否有意願應徵？\n如有意願，請直接回覆此信告知。\n\n謝謝。';
 export const INQUIRY_VARS = ['姓名', '職缺', '原應徵職缺'];
+/** 面試邀約信、備取通知信的預設內容（2026-12-11）。只寫事實與待填欄位，不替公司做對外承諾；面試時間等由專員自行填寫。 */
+export const DEFAULT_INTERVIEW_SUBJECT = '面試邀約｜{職缺}';
+export const DEFAULT_INTERVIEW_BODY = '{姓名} 您好：\n\n感謝您應徵本公司「{職缺}」職務。\n我們看過您的資料後，想邀請您參加面試，安排如下：\n\n面試時間：（請填寫）\n面試地點／方式：（請填寫）\n聯絡人：（請填寫）\n\n如時間不便，請直接回覆此信告知。\n\n招募團隊 敬上';
+export const DEFAULT_BACKUP_SUBJECT = '應徵進度通知｜{職缺}';
+export const DEFAULT_BACKUP_BODY = '{姓名} 您好：\n\n感謝您應徵本公司「{職缺}」職務。\n經評估，您目前列為本職缺的備取人選。\n如有任何問題，歡迎直接回覆此信。\n\n招募團隊 敬上';
 export const MANAGER_MAIL_VARS = ['期間', '起日', '迄日', '統計截止日', '製表日', '重點摘要', '收信封數', '履歷封數', '應徵人數', '逾期筆數', '最缺人職缺'];
 /** 範本裡的 {代入欄位}。 */
 export const TEMPLATE_VAR = /\{([^{}\n]{1,10})\}/g;
@@ -90,13 +98,14 @@ export const DEFAULT_POLICY: PolicyFile = {
   time: { aSource: 'applied', bFill: true },
   notify: { unknownMail: false, renewal: false },
   review: { reasonRequired: 'all', managerBackup: false, managerPortfolio: true },
-  templates: { rejectionSubject: DEFAULT_REJECTION_SUBJECT, managerMail: DEFAULT_MANAGER_MAIL, inquiryMail: DEFAULT_INQUIRY_MAIL },
+  templates: { rejectionSubject: DEFAULT_REJECTION_SUBJECT, managerMail: DEFAULT_MANAGER_MAIL, inquiryMail: DEFAULT_INQUIRY_MAIL,
+    interviewSubject: DEFAULT_INTERVIEW_SUBJECT, interviewBody: DEFAULT_INTERVIEW_BODY, backupSubject: DEFAULT_BACKUP_SUBJECT, backupBody: DEFAULT_BACKUP_BODY },
 };
 
 /** 會改變判定（evaluations 表）的選項：存檔後要重算判定。其餘在讀取時計算。 */
 export const JUDGE_KEYS: Array<keyof PolicyValues> = ['unspecifiedType', 'useSynonyms', 'manualMode', 'weekendHours', 'maxPerPerson', 'representative', 'commuteSelfIntro', 'annualMonths',
   'crossJob', 'noResidence', 'availableBase', 'unclearAvailable', 'salesBase', 'negotiable', 'unitMismatch'];
-/** 會改變匯入結果（履歷資料表的正職年資、提醒）的選項：存檔後要從信件副本重新匯入（含重算判定）。 */
+/** 會改變匯入結果（履歷資料庫的正職年資、提醒）的選項：存檔後要從信件副本重新匯入（含重算判定）。 */
 export const REIMPORT_KEYS: Array<keyof PolicyValues> = ['yearOnly', 'contractType', 'gapMonths', 'monthCount', 'overlap', 'contradict', 'dResidence', 'driverLicense', 'autobiography', 'aTime', 'bFill'];
 
 type Choice = [string, string];
@@ -145,7 +154,7 @@ export const OPTIONS: OptionDef[] = [
   { key: 'weekendHours', group: '判定細節', q: 'J4（第 13 題）', label: '兼職排班：平日＋週末都可排的人，週末的時數', kind: 'select', choices: [['count', '照算，只在引用中提醒'], ['exclude', '不算（只加營業日的時數）']], help: '營業日在「評分條件設定」的排班條件勾選。' },
   { key: 'yearOnly', group: '年資計算', q: '第 11 題 e', label: '經歷只寫年份（例如「2021～2022」）', kind: 'select', choices: [['unknown', '不推算，標「月數不明」，必要條件判條件待確認'], ['estimateTentative', '依整年推算月數並計入，但標「正職待確認」'], ['estimate', '依整年推算月數，照一般經歷計入']], help: '推算：2021～2022＝2021/01～2022/12 共 24 個月（不超過基準日）。改了會從信件副本重新匯入，人工紀錄不受影響。' },
   { key: 'contractType', group: '年資計算', q: '第 11 題 f', label: '約聘、派遣算不算正職', kind: 'select', choices: [['asIs', '沒有特別規則（標全職就算，沒標或標約聘的當正職待確認）'], ['fulltime', '約聘、派遣算正職'], ['exclude', '約聘、派遣不算正職']], help: '依工作性質或職稱裡的「約聘、派遣、契約」判斷。改了會重新匯入。' },
-  { key: 'gapMonths', group: '年資計算', q: '第 11 題', label: '正職經歷之間空窗幾個月以上要標提醒', kind: 'number', min: 0, max: 60, help: '0＝不標（原本）。提醒列在履歷資料表（灰色 ⓘ，僅供參考）。改了會重新匯入。' },
+  { key: 'gapMonths', group: '年資計算', q: '第 11 題', label: '正職經歷之間空窗幾個月以上要標提醒', kind: 'number', min: 0, max: 60, help: '0＝不標（原本）。提醒列在履歷資料庫（灰色 ⓘ，僅供參考）。改了會重新匯入。' },
   { key: 'monthCount', group: '年資計算', q: '第 10 題', label: '開始和結束的月份', kind: 'select', choices: [['inclusive', '頭尾都算（2024/01～2024/12＝12 個月；在職到今天這個月）'], ['exclusive', '只算相差的月數（2024/01～2024/12＝11 個月）']], help: '改了會重新匯入。' },
   { key: 'overlap', group: '年資計算', q: '第 10 題', label: '兩份工作時間重疊', kind: 'select', choices: [['once', '重疊的月份只算一次'], ['sum', '兩份分開加總']], help: '改了會重新匯入。' },
   { key: 'contradict', group: '年資計算', q: '第 10 題', label: '寫「全職」但職稱是工讀生這類互相矛盾的', kind: 'select', choices: [['tentative', '照時間算，標「正職待確認」'], ['confirmed', '照履歷寫的「全職」算正職'], ['exclude', '不算正職']], help: '改了會重新匯入。' },
@@ -160,7 +169,11 @@ export const OPTIONS: OptionDef[] = [
   { key: 'unitMismatch', group: '旗標', q: '第 13 題', label: '期望薪資的算法和職缺不同（例如寫時薪、職缺是月薪）', kind: 'select', choices: [['true', '提醒「要確認」'], ['false', '不提醒']], help: '' },
   { key: 'rejectSubject', group: '範本', q: '第 6 題 b', label: '婉拒信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
   { key: 'rejectBody', group: '範本', q: '第 6 題 b', label: '婉拒信內文', kind: 'text', rows: 11, vars: REJECTION_VARS, help: '系統只產生草稿、不寄信。請勿寫入公司尚未同意的對外承諾（例如「資料會保留」「之後有職缺會再聯絡」）。' },
-  { key: 'inquiryMail', group: '範本', q: '人才庫轉介', label: '詢問應徵意願的信（人才庫轉介草稿）', kind: 'text', rows: 9, vars: INQUIRY_VARS, help: '在履歷覆核的人才庫、進階搜尋的結果按「詢問意願草稿」時使用。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾。' },
+  { key: 'interviewSubject', group: '範本', q: '面試頁', label: '面試邀約信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
+  { key: 'interviewBody', group: '範本', q: '面試頁', label: '面試邀約信內文', kind: 'text', rows: 12, vars: REJECTION_VARS, help: '在「面試」頁按「面試邀約信草稿」時使用。面試時間、地點請在範本留空白讓專員逐封填寫。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾。' },
+  { key: 'backupSubject', group: '範本', q: '備取頁', label: '備取通知信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
+  { key: 'backupBody', group: '範本', q: '備取頁', label: '備取通知信內文', kind: 'text', rows: 9, vars: REJECTION_VARS, help: '在「備取」頁按「備取通知信草稿」時使用。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾（例如「之後一定會再聯絡」）。' },
+  { key: 'inquiryMail', group: '範本', q: '人才庫轉介', label: '詢問應徵意願的信（人才庫轉介草稿）', kind: 'text', rows: 9, vars: INQUIRY_VARS, help: '在履歷覆核的人才庫、履歷資料庫所選候選人面板按「詢問意願草稿」時使用。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾。' },
   { key: 'managerMail', group: '範本', q: '第 17 題 d', label: '給主管的信（週報草稿）', kind: 'text', rows: 7, vars: MANAGER_MAIL_VARS, help: '{重點摘要}＝系統依數字產生的 3–5 行（已編號）。最上方「【草稿｜…系統不會自動寄送】」固定保留。給主管的信不可放姓名。' },
 ];
 
@@ -227,6 +240,7 @@ export function policyValues(f: PolicyFile = POLICY): PolicyValues {
     aTime: f.time.aSource, bFill: f.time.bFill, notifyUnknown: f.notify.unknownMail, notifyRenewal: f.notify.renewal,
     reasonRequired: f.review.reasonRequired, managerBackup: f.review.managerBackup, managerPortfolio: f.review.managerPortfolio,
     rejectSubject: f.templates.rejectionSubject, rejectBody: f.templates.rejectionBody ?? DEFAULT_REJECTION_BODY, managerMail: f.templates.managerMail, inquiryMail: f.templates.inquiryMail,
+    interviewSubject: f.templates.interviewSubject, interviewBody: f.templates.interviewBody, backupSubject: f.templates.backupSubject, backupBody: f.templates.backupBody,
   };
 }
 export const defaultValues = (): PolicyValues => ({ ...policyValues(DEFAULT_POLICY), overdueDays: 3, metric: 'pass_rate', minSample: 5, rejectBody: DEFAULT_REJECTION_BODY });
@@ -249,7 +263,8 @@ export function toFile(v: PolicyValues, base: PolicyFile): PolicyFile {
     time: { aSource: v.aTime, bFill: v.bFill },
     notify: { unknownMail: v.notifyUnknown, renewal: v.notifyRenewal },
     review: { reasonRequired: v.reasonRequired, managerBackup: v.managerBackup, managerPortfolio: v.managerPortfolio },
-    templates: { rejectionSubject: v.rejectSubject, managerMail: v.managerMail, rejectionBody: v.rejectBody, inquiryMail: v.inquiryMail },
+    templates: { rejectionSubject: v.rejectSubject, managerMail: v.managerMail, rejectionBody: v.rejectBody, inquiryMail: v.inquiryMail,
+      interviewSubject: v.interviewSubject, interviewBody: v.interviewBody, backupSubject: v.backupSubject, backupBody: v.backupBody },
   };
 }
 

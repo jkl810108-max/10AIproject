@@ -1,4 +1,4 @@
-// 「週報」分頁（專員版）：給主管的信草稿、總覽、各管道品質、各職缺狀況（含可約名單）、逾期名單、非履歷信件。
+// 「週報」分頁（專員版）：給主管的信草稿、總覽、各管道品質、各職缺狀況（可約名單已依使用者要求移除，2026-12-11）、逾期名單、非履歷信件。
 // 主管版（只有彙總數字、沒有姓名）用「下載主管版 HTML」取得。系統不會寄信。
 (function () {
   const $ = (s) => document.querySelector(s);
@@ -59,14 +59,6 @@
 
     body.append(el('h2', { textContent: '三、各職缺（人數去重；跨職缺推薦另列，不計入該職缺符合人數）' }), table(['職缺', '應徵', L.available + '（可約）', '條件待確認', '未達', '推薦自其他職缺', '進面試', '備取', '不適合', '逾期未處理'], [23.5, 6, 11, 9.5, 6, 13, 7.5, 6, 7.5, 10],
       r.jobs.map((j) => [(r.scarcest && r.scarcest.code === j.code ? '⚠ 最缺人　' : '') + j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.unsuitable, j.overdue])));
-    body.append(el('h3', { textContent: '可約名單與推薦名單' + (r.jobs.some((j) => (j.failNames || []).length) ? '、未達名單' : '') + '（含姓名，只給您看）' }));
-    for (const j of r.jobs) {
-      if (!j.passNames.length && !j.recommendedList.length && !(j.failNames || []).length) continue;
-      body.append(el('div', { className: 'm' }, el('b', { textContent: j.title + '　' }),
-        el('span', { textContent: L.available + '：' + (j.passNames.join('、') || '無') }),
-        j.failNames && j.failNames.length ? el('span', { textContent: '　｜　未達：' + j.failNames.join('、') }) : '',
-        j.recommendedList.length ? el('span', { textContent: '　｜　推薦自其他職缺：' + j.recommendedList.map((x) => x.name + '（原應徵 ' + x.from + '）').join('、') }) : ''));
-    }
 
     body.append(el('h2', { textContent: `四、時效：截至 ${r.asOf} 收到超過 ${r.overdueDays} ${L.dayUnit}尚未處理（${r.overdue.length} 筆：本週收件 ${o.overdueWeek}、上週以前的積件 ${o.overdueBacklog}；含姓名，只給您看）` }),
       table(['姓名', '職缺', '判定', '投遞時間', '收件週', '已過天數'], [12, 27, 13, 20, 17, 11], r.overdue.map((x) => [x.name, jn(x.jobCode), x.status === 'pass' ? '符合' : x.status === 'pending' ? '條件待確認' : x.status === 'fail' ? '未達' : x.status, x.received, x.week === 'week' ? '本週' : '上週以前（積件）', x.days])));

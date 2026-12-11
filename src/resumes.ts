@@ -1,4 +1,4 @@
-// 履歷資料表：把信件匯入後從履歷抓出的欄位原樣列成表格（不評分、不排序、不做任何判斷）。
+// 履歷資料庫：把信件匯入後從履歷抓出的欄位原樣列成表格（不評分、不排序、不做任何判斷）。
 // 同一個人（電話或 Email 相同）不論投幾個職缺、走幾個管道，在這裡合併成一列，並列出每次投遞的明細。
 // （人工覆核仍以「人＋職缺」為單位，因為決定是針對某個職缺的。）
 // 不含自傳全文；性別、年齡等敏感欄位在解析時就已丟棄，這裡不會出現。
@@ -7,6 +7,7 @@ import { JOBS } from './lib/jobs.ts';
 import { personGroupsOf } from './dupes.ts';
 import { monthsText, tenureText } from './lib/exp.ts';
 import { rankWarnings } from './lib/warnings.ts';
+import { countyOfResidence } from './report.ts';
 
 type Row = Record<string, unknown>;
 const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
@@ -25,6 +26,7 @@ export interface SubmissionDetail {
 
 export interface ResumeRow {
   key: string; name: string; phone: string; email: string; residence: string; commute: string;
+  /** 居住縣市（此人各份應徵的居住地辨識成縣市；認不出＝未填／無法辨識），與進階搜尋、儀表板同一個 countyOfResidence()。 */ counties: string[];
   jobs: JobApplied[]; channels: string[]; submissions: number; firstReceivedAt: string; submissionDetails: SubmissionDetail[];
   sameNameHints: string[];
   desiredSalary: string; availableDate: string; desiredLocation: string; employmentStatus: string;
@@ -117,6 +119,7 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
     });
     return {
       key: jobs[0].candidateKey, name: show.name as string, phone: (show.phone as string) ?? '', email: (show.email as string) ?? '', residence: (show.residence as string) ?? '', commute: (show.commute as string) ?? '',
+      counties: uniq(keys.map((k) => countyOfResidence((candByKey.get(k) as Row).residence))),
       jobs, channels: uniq(mine.map((s) => s.channel as string)), submissions: mine.length, firstReceivedAt: mine[0].received_at as string,
       submissionDetails: mine.map((s) => ({
         receivedAt: s.received_at as string, receivedAtSource: (s.received_at_source as string) ?? '', channel: s.channel as string,

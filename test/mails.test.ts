@@ -50,17 +50,18 @@ after(async () => {
 });
 
 describe('無法判斷郵件頁', () => {
-  it('左側選單：儀表板／信件（郵件匣、已人工轉成履歷的信、垃圾桶）／履歷（履歷資料表、履歷覆核、週報）／維護', async () => {
+  it('左側選單：信件（郵件匣、已人工轉成履歷的信、垃圾桶）／履歷（履歷覆核、面試、備取、不適合、週報）／系統（評分條件設定、人資規則選項、系統、儀表板、履歷資料庫）', async () => {
     const html = await (await fetch(base)).text();
     const nav = html.slice(html.indexOf('<nav class="tabs">'), html.indexOf('</nav>'));
     const items = [...nav.matchAll(/<div class="grp">([^<]+)<\/div>|data-p="(p\d+)">([^<]+)/g)].map((m) => m[1] ? '#' + m[1] : m[2] + ' ' + m[3]);
-    assert.deepEqual(items, ['p10 儀表板', '#信件', 'p3 郵件匣', 'p11 已人工轉成履歷的信', 'p12 垃圾桶', '#履歷', 'p1 履歷資料表', 'p4 履歷覆核', 'p5 週報', '#維護', 'p8 評分條件設定', 'p13 人資規則選項', 'p9 系統']);
+    assert.deepEqual(items, ['#信件', 'p3 郵件匣', 'p11 已人工轉成履歷的信', 'p12 垃圾桶', '#履歷', 'p4 履歷覆核', 'p14 面試', 'p15 備取', 'p16 不適合', 'p5 週報', '#系統', 'p8 評分條件設定', 'p13 人資規則選項', 'p9 系統', 'p10 儀表板', 'p1 履歷資料庫']);
     // 郵件匣＝匯入資料 → 無法判斷郵件 → 重複與修正（#p6）
     assert.match(html, /<div id="p3" class="page" hidden>\s*<h1>郵件匣<\/h1>[\s\S]*id="doImport"[\s\S]*<h2>無法判斷郵件[\s\S]*id="mrows"[\s\S]*<div id="p6" class="subsec"><\/div>\s*<\/div>/);
     assert.match(html, /<div id="p11" class="page" hidden>\s*<h1>已人工轉成履歷的信<\/h1>[\s\S]*id="crows"/);
     assert.match(html, /<div id="p12" class="page" hidden>\s*<h1>垃圾桶<\/h1>[\s\S]*id="trows"/);
-    // 進階搜尋在履歷資料表頁下方；履歷覆核（p4）由 judge.js 畫（婉拒草稿在「不適合」表）；舊的 p2 覆核表已整合掉
-    assert.match(html, /<div id="p1" class="page">[\s\S]*<div id="p7" class="advsec"><\/div>/);
+    // 2026-12-11：進階搜尋併入履歷資料庫的多行關鍵字框（仍是 #p7，舊的 showPage('p7') 會捲到這裡），search.js 已刪；履歷覆核（p4）由 judge.js 畫
+    assert.match(html, /<div id="p1" class="page">\s*<h1>履歷資料庫<\/h1>[\s\S]*<div id="p7" class="rsq"><textarea id="rq"/);
+    assert.ok(!html.includes('/web/search.js'));
     assert.match(html, /<div id="p4" class="page" hidden><div id="p4main"><\/div>/);
     assert.doesNotMatch(html, /id="rdlist"|開啟給主管的面試名單/);
     assert.doesNotMatch(html, /id="p2"|id="rows"/);

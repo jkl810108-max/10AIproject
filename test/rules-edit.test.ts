@@ -92,7 +92,8 @@ describe('評分條件設定（網頁調整規則）', () => {
     assert.equal(e.status, 400);
     assert.ok(e.j.errors.some((x: string) => x.includes('Java 後端工程師「會 Go」') && !/J0\d/.test(x) && x.includes('關鍵字')), JSON.stringify(e.j.errors));
     const noMust = structuredClone(r.rules); noMust.J07.must = [];
-    assert.ok((await post('/api/rules-save', { jobs: noMust, baseVersion: r.version, reason: 'x' })).j.errors.some((x: string) => x.includes('行政專員')));
+    // 2026-12-11 起允許沒有必要條件（判定列為待確認、標示「尚未設定必要條件」），用試算確認不被擋、不寫檔
+    assert.equal((await post('/api/rules-preview', { jobs: noMust })).status, 200);
     const extra = { ...structuredClone(r.rules), J99: { must: [], bonus: [] } };
     assert.ok((await post('/api/rules-save', { jobs: extra, baseVersion: r.version, reason: 'x' })).j.errors.some((x: string) => x.includes('不存在的職缺')));
     assert.equal(readFileSync(rulesFile, 'utf8'), readFileSync(official, 'utf8'), '被擋下時規則檔不變');

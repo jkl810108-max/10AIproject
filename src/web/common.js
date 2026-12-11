@@ -11,14 +11,14 @@ if(f.st==='月薪'||f.st==='時薪'){const lo=parseFloat(f.lo),hi=parseFloat(f.h
 const q=(f.q||'').trim();if(q){if(!f.qKeys||!d.jobs.some(j=>f.qKeys.has(j.candidateKey)))return false}
 return true};
 window.quickKeys=async(q)=>{q=(q||'').trim();if(!q)return null;const j=await (await fetch('/api/quick-search?q='+encodeURIComponent(q))).json();return new Set(j.keys||[])};
-// 表格一次顯示約 8 列，其餘用表格內捲軸（2026-12-08 依使用者要求，所有清單表格共用）：.wrap 加 fit8；表格大小一變（重畫、切換分頁、視窗縮放）就依實際前 8 列的高度重算
-const FIT_ROWS=8;window.fitWrap=(w)=>{if(!w||w.offsetParent===null)return;const t=w.querySelector('table');if(!t)return;let h=t.tHead?t.tHead.offsetHeight:0;[...((t.tBodies[0]||{}).rows||[])].slice(0,FIT_ROWS).forEach(r=>{h+=r.offsetHeight});w.style.maxHeight=(h+2)+'px'};
+// 表格一次顯示約 5 列，其餘用表格內捲軸（2026-12-08 依使用者要求，所有清單表格共用；2026-12-11 由 8 列改 5 列）：.wrap 加 fit8（類別名稱沿用）；表格大小一變（重畫、切換分頁、視窗縮放）就依實際前 FIT_ROWS 列的高度重算
+const FIT_ROWS=5;window.fitWrap=(w)=>{if(!w||w.offsetParent===null)return;const t=w.querySelector('table');if(!t)return;let h=t.tHead?t.tHead.offsetHeight:0;[...((t.tBodies[0]||{}).rows||[])].slice(0,FIT_ROWS).forEach(r=>{h+=r.offsetHeight});w.style.maxHeight=(h+2)+'px'};
 const fitRO=new ResizeObserver(es=>{for(const e of es)window.fitWrap(e.target.closest('.wrap'))});
 window.fit8=(w)=>{w.classList.add('fit8');const t=w.querySelector('table');if(t)fitRO.observe(t);return w};
 document.querySelectorAll('.wrap.fit8').forEach(w=>window.fit8(w));document.addEventListener('toggle',e=>{if(e.target.open)e.target.querySelectorAll('.wrap.fit8').forEach(window.fitWrap)},true);
 // 短暫提示（右下角，約 3 秒消失）：用在操作位置離頁面上方訊息很遠時（F3，2026-12-08）
 window.toast=(t,ok)=>{let b=document.getElementById('toast');if(!b){b=el('div',{id:'toast',className:'toast'});document.body.append(b)}b.textContent=t;b.className='toast '+(ok?'ok':'err');b.hidden=false;clearTimeout(window.toast._t);window.toast._t=setTimeout(()=>{b.hidden=true},3000)};
-// 2026-12-09 驗收第 6 項：「正職年資至少」只接受 0 以上的數字；輸錯時在欄位旁提示（紅框＋說明），這個條件先不套用。履歷資料表、履歷覆核、進階搜尋共用
+// 2026-12-09 驗收第 6 項：「正職年資至少」只接受 0 以上的數字；輸錯時在欄位旁提示（紅框＋說明），這個條件先不套用。履歷資料庫、履歷覆核、進階搜尋共用
 window.checkYears=(inp)=>{const v=inp.value.trim();const bad=(v!==''&&!(Number.isFinite(+v)&&+v>=0))||(v===''&&!!(inp.validity&&inp.validity.badInput));const lab=inp.closest('label')||inp;let m=lab.nextElementSibling&&lab.nextElementSibling.classList.contains('yrerr')?lab.nextElementSibling:null;if(bad){if(!m){m=el('span',{className:'err yrerr',style:'font-size:13px;margin-left:4px'});lab.after(m)}m.textContent='正職年資請填 0 以上的數字（這個條件先不套用）';inp.style.borderColor='#b00020';inp.setAttribute('aria-invalid','true')}else{if(m)m.remove();inp.style.borderColor='';inp.removeAttribute('aria-invalid')}return bad?'':v};
 window.fxTable=(widths,...kids)=>{const t=document.createElement('table');t.className='fx';const g=document.createElement('colgroup');for(const w of widths){const c=document.createElement('col');c.style.width=w+'%';g.append(c)}t.append(g,...kids);return t};
 const $=(s)=>document.querySelector(s);let data=[];

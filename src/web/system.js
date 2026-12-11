@@ -51,8 +51,8 @@
     retCard.hidden = !ret.months;
     if (ret.months) retBox.replaceChildren(
       el('p', { className: 'msg', textContent: '依「人資規則選項」：沒錄取的人資料保存 ' + ret.months + ' 個月。下面是最後一次投遞超過 ' + ret.months + ' 個月、而且沒被標「進面試」的人（以基準日計算）。系統不會自己刪除，請您確認後處理。' }),
-      ret.list.length ? el('div', { className: 'wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...['姓名', '應徵職缺', '最後一次投遞'].map((h) => el('th', { textContent: h })))),
-        el('tbody', {}, ...ret.list.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.last })))))) : el('p', { className: 'dim', textContent: '目前沒有超過期限的人。' }));
+      ret.list.length ? window.fit8(el('div', { className: 'wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...['姓名', '應徵職缺', '最後一次投遞'].map((h) => el('th', { textContent: h })))),
+        el('tbody', {}, ...ret.list.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.last }))))))) : el('p', { className: 'dim', textContent: '目前沒有超過期限的人。' }));
     if (!asOf.value) asOf.value = j.asOf || '';
     const bs = Array.isArray(j.backups) ? j.backups : [];
     if (!bs.length) { list.replaceChildren(el('p', { className: 'dim', textContent: '目前沒有備份檔。' })); return; }
@@ -68,7 +68,7 @@
     const row = (b) => el('tr', {}, td(b.file), td(new Date(b.at).toLocaleString('zh-TW', { hour12: false })), td(Math.round(b.size / 1024) + ' KB'),
       el('td', {}, el('button', { type: 'button', textContent: '還原這份', onclick: () => restore(b) })));
     const head = el('thead', {}, el('tr', {}, ...['備份檔', '時間', '大小', ''].map((h) => el('th', { textContent: h }))));
-    list.replaceChildren(el('div', { className: 'wrap' }, el('table', {}, head, el('tbody', {}, ...bs.map(row)))));
+    list.replaceChildren(window.fit8(el('div', { className: 'wrap' }, el('table', {}, head, el('tbody', {}, ...bs.map(row))))));
   };
 })();
 

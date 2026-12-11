@@ -25,6 +25,8 @@ export interface CandidateRow {
   dayUnit: string;
   /** 這個職缺的覆核期限（天數；個別職缺可在評分條件設定改）。 */ overdueLimit: number;
   decision: Decision | null; reason: string; note: string; repliedAt: string | null;
+  /** 各階段備註（面試／備取／不適合各自一則；覆核階段的備註是 reason）。 */
+  stageNotes: StageNotes;
   /** 改派職缺前、在原職缺的覆核紀錄（只供查閱，不沿用到新職缺）。 */
   previousReviews: PreviousReview[];
 }
@@ -112,8 +114,8 @@ export function reconcileReviews(db: DatabaseSync, now: Date = new Date()): void
       if ([...cs].some((y) => [...ownerShas].some((x) => different.has(pairOf(x, y))))) continue;
       const who = (db.prepare('SELECT name FROM candidates WHERE candidate_key = ?').get(key) as Row | undefined)?.name as string | undefined; // 備註會顯示在畫面上：用姓名，不用含職缺代碼的內部鍵
       const note = `${(src.note as string) ?? ''}（取消合併：複製自${who ? `「${who}」` : '合併期間'}的覆核，請確認）`.trim();
-      db.prepare('INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at, shas) VALUES (?,?,?,?,?,?,?)')
-        .run(c, src.decision as string | null, (src.reason as string) ?? '', note, src.replied_at as string | null, stamp, JSON.stringify([...cs].sort()));
+      db.prepare('INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at, shas, stage_notes) VALUES (?,?,?,?,?,?,?,?)')
+        .run(c, src.decision as string | null, (src.reason as string) ?? '', note, src.replied_at as string | null, stamp, JSON.stringify([...cs].sort()), (src.stage_notes as string | null) ?? null);
       log.run(c, src.decision as string | null, (src.reason as string) ?? '', `取消合併：複製 ${key} 的覆核（合併期間標示的決定）`, src.replied_at as string | null, stamp);
       owned.add(c);
     }
@@ -142,7 +144,7 @@ function noteMerge(db: DatabaseSync, o: Row, into: string, stamp: string): void 
 
 export function listCandidates(db: DatabaseSync): CandidateRow[] {
   const rows = db.prepare(`
-    SELECT c.*, m.decision, m.reason, m.note, m.replied_at
+    SELECT c.*, m.decision, m.reason, m.note, m.replied_at, m.stage_notes
     FROM candidates c
     LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key
     ORDER BY c.job_code, c.first_received_at`).all() as Row[];
@@ -181,43 +183,114 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
       overdueBacklog: od.backlog,
       ...rankWarnings(arr(r.warnings)), securityFlags: arr(r.security_flags),
       decision: (r.decision as Decision) ?? null, reason: (r.reason as string) ?? '', note: (r.note as string) ?? '', repliedAt: (r.replied_at as string) ?? null,
-      previousReviews: previousOf(r),
+      stageNotes: stageNotesOf(r.stage_notes), previousReviews: previousOf(r),
     };
   });
 }
 
-export interface ReviewInput { key: string; decision?: string | null; reason?: string; note?: string; replied?: boolean }
+export interface ReviewInput { key: string; decision?: string | null; reason?: string; note?: string; replied?: boolean; stageNotes?: StageNotes }
 export type SaveResult = { ok: true } | { ok: false; error: string };
+export type StageNotes = Partial<Record<Decision, string>>;
+/** 讀 stage_notes 欄（JSON）；壞掉或空的當成沒有。 */
+export function stageNotesOf(v: unknown): StageNotes {
+  if (typeof v !== 'string' || !v) return {};
+  try { const o = JSON.parse(v) as Record<string, unknown>; const out: StageNotes = {}; for (const d of DECISIONS) if (typeof o[d] === 'string' && o[d]) out[d] = o[d] as string; return out; } catch { return {}; }
+}
 
 /** 儲存人工覆核。只改有傳進來的欄位；有決定就必須有理由。每次異動另存歷史。 */
-export function saveReview(db: DatabaseSync, input: ReviewInput, now: Date = new Date()): SaveResult {
+type Prepared = { key: string; decision: string | null; reason: string; note: string; replied: string | null; stage: string | null; fp: string };
+/** 檢查一筆覆核並算出要寫入的值（只改有傳進來的欄位）；錯誤時回字串。 */
+function prepareReview(db: DatabaseSync, input: ReviewInput, stamp: string): Prepared | string {
+  if (!input || typeof input.key !== 'string') return '資料格式不正確';
   const exists = db.prepare('SELECT 1 FROM candidates WHERE candidate_key = ?').get(input.key);
-  if (!exists) return { ok: false, error: '找不到這位候選人' };
+  if (!exists) return '找不到這位候選人';
   const cur = (db.prepare('SELECT * FROM manual_review WHERE candidate_key = ?').get(input.key) as Row | undefined) ?? {};
   const decision = input.decision === undefined ? ((cur.decision as string) ?? null) : input.decision || null;
-  if (decision !== null && !(DECISIONS as readonly string[]).includes(decision)) return { ok: false, error: `決定只能是：${DECISIONS.join('、')}` };
-  const reason = (input.reason ?? (cur.reason as string) ?? '').trim();
-  const note = (input.note ?? (cur.note as string) ?? '').trim();
-  // 人資規則選項（第 6 題 a）：預設三種決定都要寫理由
+  if (decision !== null && !(DECISIONS as readonly string[]).includes(decision)) return `決定只能是：${DECISIONS.join('、')}`;
+  const reason = String(input.reason ?? (cur.reason as string) ?? '').trim();
+  const note = String(input.note ?? (cur.note as string) ?? '').trim();
+  // 人資規則選項（第 6 題 a）
   const need = POLICY.review.reasonRequired === 'all' ? decision !== null : POLICY.review.reasonRequired === 'unsuitable' ? decision === '不適合' : false;
-  if (need && !reason) return { ok: false, error: POLICY.review.reasonRequired === 'unsuitable' ? '請寫一句理由（標「不適合」時理由必填）' : '請寫一句理由（勾選決定時理由必填）' };
-  const stamp = dateToIsoTaipei(now);
+  if (need && !reason) return POLICY.review.reasonRequired === 'unsuitable' ? '請寫一句理由（標「不適合」時理由必填）' : '請寫一句理由（勾選決定時理由必填）';
   const replied = input.replied === undefined ? ((cur.replied_at as string) ?? null) : input.replied ? ((cur.replied_at as string) ?? stamp) : null;
+  // 各階段備註：只改有傳進來的階段，其他階段保留
+  const sn = stageNotesOf(cur.stage_notes);
+  for (const [k, v] of Object.entries(input.stageNotes ?? {})) {
+    if (!(DECISIONS as readonly string[]).includes(k)) return '備註的階段不正確';
+    const t = String(v ?? '').trim();
+    if (t.length > 2000) return '備註太長（最多 2000 字）';
+    if (t) sn[k as Decision] = t; else delete sn[k as Decision];
+  }
+  const stage = Object.keys(sn).length ? JSON.stringify(sn) : null;
   // 同時記下這位候選人目前的信件指紋，之後候選人鍵改變（補電話、改派、共用電話）時靠它對回正確的人
   const fp = JSON.stringify([...(candidateShas(db).get(input.key) ?? [])].sort());
+  return { key: input.key, decision, reason, note, replied, stage, fp };
+}
+function writeReview(db: DatabaseSync, p: Prepared, stamp: string): void {
+  db.prepare(`INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at, shas, stage_notes) VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(candidate_key) DO UPDATE SET decision=excluded.decision, reason=excluded.reason, note=excluded.note, replied_at=excluded.replied_at, updated_at=excluded.updated_at, shas=excluded.shas, stage_notes=excluded.stage_notes`)
+    .run(p.key, p.decision, p.reason, p.note, p.replied, stamp, p.fp, p.stage);
+  db.prepare('INSERT INTO review_log (candidate_key, decision, reason, note, replied_at, logged_at, stage_notes) VALUES (?,?,?,?,?,?,?)').run(p.key, p.decision, p.reason, p.note, p.replied, stamp, p.stage);
+}
+
+/** 儲存人工覆核。只改有傳進來的欄位；理由是否必填依人資規則選項。每次異動另存歷史。 */
+export function saveReview(db: DatabaseSync, input: ReviewInput, now: Date = new Date()): SaveResult {
+  return saveReviews(db, [input], now);
+}
+
+/** 一次儲存多位（2026-12-11：履歷覆核勾選多位一起標決定）。任何一位有錯就全部不存，回報是哪一位。 */
+export function saveReviews(db: DatabaseSync, inputs: ReviewInput[], now: Date = new Date()): SaveResult {
+  if (!Array.isArray(inputs) || !inputs.length) return { ok: false, error: '沒有要儲存的人' };
+  if (inputs.length > 500) return { ok: false, error: '一次最多 500 位' };
+  const stamp = dateToIsoTaipei(now);
+  const ps: Prepared[] = [];
+  for (const i of inputs) {
+    const p = prepareReview(db, i, stamp);
+    if (typeof p === 'string') {
+      if (inputs.length === 1) return { ok: false, error: p };
+      const nm = (db.prepare('SELECT name FROM candidates WHERE candidate_key = ?').get(i?.key ?? '') as Row | undefined)?.name as string | undefined;
+      return { ok: false, error: (nm ? nm + '：' : '') + p + '（這次都沒有儲存）' };
+    }
+    ps.push(p);
+  }
   db.exec('BEGIN');
-  try {
-    db.prepare(`INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at, shas) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(candidate_key) DO UPDATE SET decision=excluded.decision, reason=excluded.reason, note=excluded.note, replied_at=excluded.replied_at, updated_at=excluded.updated_at, shas=excluded.shas`)
-      .run(input.key, decision, reason, note, replied, stamp, fp);
-    db.prepare('INSERT INTO review_log (candidate_key, decision, reason, note, replied_at, logged_at) VALUES (?,?,?,?,?,?)').run(input.key, decision, reason, note, replied, stamp);
-    db.exec('COMMIT');
-  } catch (err) { db.exec('ROLLBACK'); throw err; }
+  try { for (const p of ps) writeReview(db, p, stamp); db.exec('COMMIT'); } catch (err) { db.exec('ROLLBACK'); throw err; }
   return { ok: true };
 }
 
 /** 婉拒信內文範本（config/rejection-template.txt，在「人資規則選項」編輯）。 */
 const currentTemplate = (): string => POLICY.templates.rejectionBody ?? '';
+
+/** 各決定的信件草稿（2026-12-11 依使用者要求：面試邀約信、備取通知信、婉拒信）。範本在「人資規則選項」→範本。 */
+export const DRAFT_KINDS = { 進面試: '面試邀約信', 備取: '備取通知信', 不適合: '婉拒信' } as const;
+export type DraftDecision = keyof typeof DRAFT_KINDS;
+const draftTemplate = (d: DraftDecision): { subject: string; body: string } => {
+  const t = POLICY.templates;
+  return d === '進面試' ? { subject: t.interviewSubject, body: t.interviewBody } : d === '備取' ? { subject: t.backupSubject, body: t.backupBody } : { subject: t.rejectionSubject, body: currentTemplate() };
+};
+/** 信件草稿：只有專員已標該決定（代表已看過）才產生；不含判斷理由；系統絕不寄送。 */
+export function decisionDraft(db: DatabaseSync, key: string, decision: string): { ok: true; subject: string; to: string; body: string } | { ok: false; error: string } {
+  if (!(decision in DRAFT_KINDS)) return { ok: false, error: '信件種類不正確' };
+  const d = decision as DraftDecision;
+  if (d === '不適合') return rejectionDraft(db, key);
+  const c = db.prepare('SELECT c.name, c.job_code, c.email, m.decision FROM candidates c LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key WHERE c.candidate_key = ?').get(key) as Row | undefined;
+  if (!c) return { ok: false, error: '找不到這位候選人' };
+  if (c.decision !== d) return { ok: false, error: `只有專員已標示「${d}」的候選人才能產生${DRAFT_KINDS[d]}草稿（需先由您看過）` };
+  const vars = { 姓名: c.name as string, 職缺: jobTitle(c.job_code as string) };
+  const t = draftTemplate(d);
+  return { ok: true, subject: fillTemplate(t.subject, vars), to: c.email as string, body: `【草稿｜請您確認後自行寄出，系統不會自動寄送】\n\n${fillTemplate(t.body, vars)}` };
+}
+/** 某個決定的全部草稿（面試／備取／不適合頁的「複製全部草稿」）。 */
+export function decisionDrafts(db: DatabaseSync, decision: string): RejectionDraftRow[] {
+  if (!(decision in DRAFT_KINDS)) return [];
+  if (decision === '不適合') return rejectionDrafts(db);
+  const rows = db.prepare(`SELECT c.candidate_key k, c.name, c.job_code, m.replied_at, m.updated_at FROM manual_review m JOIN candidates c ON c.candidate_key = m.candidate_key
+    WHERE m.decision = ? ORDER BY c.job_code, c.first_received_at`).all(decision) as Row[];
+  return rows.flatMap((r) => {
+    const d = decisionDraft(db, r.k as string, decision);
+    return d.ok ? [{ key: r.k as string, name: r.name as string, jobCode: r.job_code as string, job: jobTitle(r.job_code as string), to: d.to, subject: d.subject, body: d.body, repliedAt: (r.replied_at as string) ?? null, decidedAt: (r.updated_at as string) ?? '' }] : [];
+  });
+}
 
 /** 婉拒信草稿：只有專員已標「不適合」（代表已看過）才產生；不含判斷理由；系統絕不寄送。 */
 export function rejectionDraft(db: DatabaseSync, key: string, template: string = currentTemplate()): { ok: true; subject: string; to: string; body: string } | { ok: false; error: string } {

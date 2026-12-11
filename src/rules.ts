@@ -61,7 +61,7 @@ export function validateRules(r: RulesFile): string[] {
       if (ids.has(m.id)) errs.push(`${at}：id 重複`);
       ids.add(m.id);
     }
-    if (!def.must.length) errs.push(`${job}：至少要有一條必要條件`);
+    // 2026-12-11：允許沒有必要條件（判定顯示「尚未設定必要條件」，交由人資確認）
     if (def.overdue) {
       const o = def.overdue;
       if (o.days !== undefined && !(Number.isInteger(o.days) && o.days >= 1 && o.days <= 60)) errs.push(`${job}：覆核期限要是 1～60 的整數`);

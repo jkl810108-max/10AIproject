@@ -32,7 +32,7 @@ export interface Candidate {
   otherExperienceNotes: string[];
   warnings: string[];
   otherJobs: string[];
-  /** 「人」的鍵（跨職缺）：同一人的各職缺候選人相同。履歷資料表、週報人數、推薦、人才庫都以它分人（含人工判定）。 */
+  /** 「人」的鍵（跨職缺）：同一人的各職缺候選人相同。履歷資料庫、週報人數、推薦、人才庫都以它分人（含人工判定）。 */
   personKey: string;
   sameNameHints: string[];
 }
@@ -165,7 +165,7 @@ export function dedupe(results: IngestResult[], dec: Decisions = { same: [], dif
     if (cur === undefined || c.key < cur) personKeyOf.set(pid, c.key);
   }
   for (const c of candidates) c.personKey = personKeyOf.get(personOf.get(c.primary.id) as number) as string;
-  // 人工確認為同一人、但投遞不同職缺（所以是不同候選人）→ 記下連結，讓履歷資料表與週報把他們算成同一人
+  // 人工確認為同一人、但投遞不同職缺（所以是不同候選人）→ 記下連結，讓履歷資料庫與週報把他們算成同一人
   const keyOfEntry = new Map<number, string>();
   for (const c of candidates) for (const m of c.members) keyOfEntry.set(m.id, c.key);
   const bySha = new Map(entries.map((e) => [e.sha, e]));

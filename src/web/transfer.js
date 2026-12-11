@@ -74,7 +74,7 @@
     try { d = await (await fetch('/api/transfers')).json(); } catch (e) { return; }
     const list = d.transfers || [];
     box.replaceChildren(el('h2', { textContent: '人才庫轉介紀錄：' + list.filter((t) => t.active).length + ' 筆' }));
-    if (!list.length) { box.append(el('p', { className: 'msg', textContent: '還沒有從人才庫建立過應徵紀錄。在上方人才庫或進階搜尋結果按「轉介…」。' })); return; }
+    if (!list.length) { box.append(el('p', { className: 'msg', textContent: '還沒有從人才庫建立過應徵紀錄。在上方人才庫或履歷資料庫所選候選人的面板按「轉介…」。' })); return; }
     const tb = el('tbody');
     for (const t of list) {
       const undo = async () => {

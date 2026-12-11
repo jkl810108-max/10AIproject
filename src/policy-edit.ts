@@ -45,7 +45,7 @@ export function diffValues(a: PolicyValues, b: PolicyValues): string[] {
 }
 const changed = (keys: Array<keyof PolicyValues>) => (a: PolicyValues, b: PolicyValues): boolean => keys.some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 const judgeChanged = changed(JUDGE_KEYS);
-/** 年資類選項：要從信件副本重新匯入（履歷資料表的正職年資與提醒在匯入時算好）。 */
+/** 年資類選項：要從信件副本重新匯入（履歷資料庫的正職年資與提醒在匯入時算好）。 */
 const reimportChanged = changed(REIMPORT_KEYS);
 const hasInbox = (dbPath: string): boolean => existsSync(inboxDirOf(dbPath)) && readdirSync(inboxDirOf(dbPath)).length > 0;
 

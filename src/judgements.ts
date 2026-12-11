@@ -14,6 +14,7 @@ export interface JudgementRow {
   status: 'pass' | 'pending' | 'fail'; rank: number | null; pendingRank: number | null; bonusCount: number; bonusTotal: number; rankReason: string;
   must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; relatedConfirmedMonths: number | null; allFulltimeMonths: number; allTentativeCount: number;
   decision: string | null; reason: string; flags: Array<{ kind: string; level: string; text: string }>;
+  /** 職缺尚未設定必要條件（整體列為條件待確認，交由人資確認）。 */ noMust: boolean;
 }
 export interface RecommendedRow {
   key: string; name: string; appliedJobs: string[]; targetJob: string; bonusCount: number; bonusTotal: number; must: MustResult[]; bonus: BonusHit[];
@@ -42,13 +43,13 @@ export function listJudgements(db: DatabaseSync): JudgementsOut {
     WHERE e.kind = 'recommended' ORDER BY e.job_code, CASE e.status WHEN 'pass' THEN 0 ELSE 1 END, e.bonus_count DESC, c.first_received_at`).all() as Row[];
   const jobs = JOBS.map((j) => {
     const mine = rows.filter((r) => r.job_code === j.code).map((r): JudgementRow => {
-      const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; relatedConfirmedMonths?: number | null; allFulltimeMonths: number; allTentativeCount?: number; pendingRank?: number | null; flags?: JudgementRow['flags'] };
+      const d = JSON.parse(r.detail as string) as { must: MustResult[]; bonus: BonusHit[]; relatedMonths: number | null; relatedConfirmedMonths?: number | null; allFulltimeMonths: number; allTentativeCount?: number; pendingRank?: number | null; flags?: JudgementRow['flags']; noMust?: boolean };
       return {
         key: r.candidate_key as string, name: r.name as string, jobCode: j.code, channels: arr(r.channels), firstReceivedAt: r.first_received_at as string,
         submissions: r.submission_count as number, status: r.status as JudgementRow['status'], rank: (r.rank as number) ?? null, pendingRank: d.pendingRank ?? null,
         bonusCount: r.bonus_count as number, bonusTotal: r.bonus_total as number, rankReason: (r.rank_reason as string) ?? '', must: d.must, bonus: d.bonus,
         relatedMonths: d.relatedMonths, relatedConfirmedMonths: d.relatedConfirmedMonths ?? d.relatedMonths, allFulltimeMonths: d.allFulltimeMonths, allTentativeCount: d.allTentativeCount ?? 0,
-        decision: (r.decision as string) ?? null, reason: (r.reason as string) ?? '', flags: d.flags ?? [],
+        decision: (r.decision as string) ?? null, reason: (r.reason as string) ?? '', flags: d.flags ?? [], noMust: !!d.noMust,
       };
     });
     const counts = { pass: 0, pending: 0, fail: 0 };

@@ -137,7 +137,7 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
   for (const e of emails.filter((x) => x.kind === 'unknown' && !noticed.has(x.file as string))) notices.push({ type: 'unknown', summary: `無法判斷，請到「無法判斷郵件」查看：${(e.subject as string) || '（無主旨）'}`, sender: (e.from_addr as string) ?? '', date: ((e.mail_date as string) ?? '').slice(0, 16).replace('T', ' ') });
 
   // 人數：同一人（電話或 Email 相同）算 1 位，跨職缺也合併
-  // 人的分組由匯入時的去重算好（含人工判定同一人／不是同一人），與履歷資料表一致
+  // 人的分組由匯入時的去重算好（含人工判定同一人／不是同一人），與履歷資料庫一致
   const people = new Set(cands.map((c) => pk(c.candidate_key as string))).size;
 
   const status = (key: string): string | null => (evals.get(key)?.status as string) ?? null;
@@ -311,23 +311,72 @@ export function mailLines(r: Report): string[] {
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** 主管版 HTML：樣式內嵌、不連外；只有彙總數字，沒有任何應徵者姓名或聯絡資料。 */
+/** 主管版圖表的配色（已用 dataviz 驗證：色盲可分、與白底區分；淡色另有數字標籤與明細表補足對比）。 */
+const CHART = { bar: '#236C4D', pass: '#2A8A5F', pending: '#E0A83A', fail: '#7060C0', ink: '#213D33', sub: '#4C6658', grid: '#CBDED2' };
+type ChartRow = { label: string; parts: number[]; total: number; unit: string; note?: string };
+/** 橫條圖（單一數列或堆疊）：純 SVG、不連外；每段滑過有數字（title），總數標在條尾，右側可加說明。 */
+function hbarChart(rows: ChartRow[], series: Array<{ name: string; color: string }>, side = ''): string {
+  if (!rows.length) return '<p class="cnote">沒有資料。</p>';
+  const L = 190, W = 400, R = 330, H = 30, BH = 16, top = 6;
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  const cut = (s: string) => (s.length > 13 ? s.slice(0, 12) + '…' : s);
+  const h = top + rows.length * H + 4;
+  const body = rows.map((r, i) => {
+    const y = top + i * H, by = y + (H - BH) / 2;
+    let x = L; const segs: string[] = [];
+    r.parts.forEach((v, k) => {
+      if (!v) return;
+      const w = (v / max) * W;
+      segs.push(`<rect x="${x.toFixed(1)}" y="${by}" width="${Math.max(1, w - 2).toFixed(1)}" height="${BH}" rx="3" fill="${series[k].color}"><title>${esc(r.label)}｜${esc(series[k].name)}：${v} ${esc(r.unit)}</title></rect>`);
+      x += w;
+    });
+    const tx = L + (r.total / max) * W + 6;
+    return `<text x="${L - 8}" y="${y + H / 2 + 5}" text-anchor="end" fill="${CHART.ink}"><title>${esc(r.label)}</title>${esc(cut(r.label))}</text>${segs.join('')}`
+      + `<text x="${tx.toFixed(1)}" y="${y + H / 2 + 5}" fill="${CHART.ink}" font-weight="bold">${r.total} ${esc(r.unit)}</text>`
+      + (r.note ? `<text x="${L + W + 60}" y="${y + H / 2 + 5}" fill="${CHART.sub}" font-size="12">${esc(r.note)}</text>` : '');
+  }).join('');
+  const legend = series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}${side ? `<span class="cnote">${esc(side)}</span>` : ''}</div>` : '';
+  return `${legend}<svg class="chart" viewBox="0 0 ${L + W + R} ${h}" role="img" font-size="13" font-family="Microsoft JhengHei,sans-serif"><line x1="${L}" y1="${top}" x2="${L}" y2="${h - 4}" stroke="${CHART.grid}"/>${body}</svg>`;
+}
+
+/** 主管版 HTML：樣式內嵌、不連外；只有彙總數字，沒有任何應徵者姓名或聯絡資料。一～三節以圖表呈現，數字明細表收在圖下。 */
 export function renderManagerHtml(r: Report): string {
   const th = (...h: string[]) => `<tr>${h.map((x) => `<th>${esc(x)}</th>`).join('')}</tr>`;
   const td = (...c: Array<string | number>) => `<tr>${c.map((x) => `<td>${esc(String(x))}</td>`).join('')}</tr>`;
+  const detail = (t: string) => `<details><summary>數字明細</summary>${t}</details>`;
+  const STATUS = [{ name: '符合', color: CHART.pass }, { name: '條件待確認', color: CHART.pending }, { name: '未達', color: CHART.fail }];
+  const o = r.overview;
+  const ovChart = hbarChart([
+    { label: '收到信件', parts: [o.mails], total: o.mails, unit: '封' },
+    { label: '履歷投遞', parts: [o.resumes], total: o.resumes, unit: '封' },
+    { label: '應徵者', parts: [o.people], total: o.people, unit: '人', note: o.mergedExtra ? `重複投遞少計 ${o.mergedExtra} 封` : '' },
+    { label: '非履歷信件', parts: [o.nonResume], total: o.nonResume, unit: '封' },
+    { label: '同事轉寄還原', parts: [o.forwarded], total: o.forwarded, unit: '封' },
+    { label: '逾期未處理（本週收件）', parts: [o.overdueWeek], total: o.overdueWeek, unit: '筆' },
+    { label: '逾期積件（上週以前）', parts: [o.overdueBacklog], total: o.overdueBacklog, unit: '筆' },
+  ], [{ name: '數量', color: CHART.bar }]);
+  const chMetric = (c: ChannelStat) => (r.metric === 'pass_count' ? `符合 ${c.pass} 封` : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate));
+  const chChart = (g: ChannelGroup) => hbarChart(g.channels.map((c) => ({
+    label: c.name, parts: [c.pass, c.pending, c.fail], total: c.resumes, unit: '封',
+    note: (g.best?.name === c.name ? '★ ' : '') + chMetric(c) + (c.small ? '（樣本少）' : ''),
+  })), STATUS, `右側＝${r.metricLabel}（★＝同組品質最好）`);
+  const jobChart = hbarChart(r.jobs.map((j) => ({
+    label: j.title, parts: [j.pass, j.pending, j.fail], total: j.people, unit: '人',
+    note: `推薦 ${j.recommendedIn}・面試 ${j.interview}・備取 ${j.backup}・逾期 ${j.overdue}`,
+  })), [{ name: `${r.labels.available}（可約）`, color: CHART.pass }, STATUS[1], STATUS[2]], '右側＝推薦自其他職缺（另列）、進面試、備取、逾期未處理');
   return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>招募週報 ${r.weekStart}～${r.weekEnd}</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;max-width:920px;margin:24px auto;padding:0 16px;color:#222}h1{font-size:22px}h2{font-size:17px;margin-top:26px;border-bottom:2px solid #2f5d8a;padding-bottom:4px}
-table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
+table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}svg.chart{width:100%;height:auto;display:block;margin:6px 0}.legend{display:flex;gap:16px;font-size:13px;margin:8px 0 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}details{margin:4px 0 10px}summary{cursor:pointer;color:#236C4D;font-size:13px}.cnote{color:#4C6658;font-size:13px}@media print{details{display:block}details>*{display:block}}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
 <h1>招募週報</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}（統計截止日 ${r.asOf} ${r.labels.week}）　製表日：${r.generatedAt}</p>
 <div class="note">本週報只含彙總數字，不含任何應徵者姓名、聯絡資料，也不含任何受保護的個人屬性（系統依規定不保存）。標示「暫定」的定義尚待招募專員與用人主管確認。</div>
 ${r.overview.mails ? '' : '<p class="note"><b>本期沒有收到信件</b>：不列最缺人的職缺與刊登建議。</p>'}
 <h2>重點摘要</h2><ol>${r.email.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>
-<h2>一、收信量與人數</h2><table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
-${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}${td('逾期未處理（本週收件）', r.overview.overdueWeek, `本週收件、超過 ${r.overdueDays} ${r.labels.dayUnit}未處理`)}${td('逾期積件（上週以前收件）', r.overview.overdueBacklog, `截至 ${r.asOf} 仍未處理`)}</table>
-<h2>二、各管道（收信封數照實計算；${esc(r.labels.group)}）</h2>${r.channelGroups.map((g) => `<p><b>${esc(g.type)}職缺（${esc(g.jobs.join('、'))}）</b>：${esc(g.note)}</p><table>${th('管道', '履歷封數', '符合', '條件待確認', '未達', r.metricLabel, '備註')}
-${g.channels.map((c) => td(c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? `${c.pass} 封` : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate), (g.best?.name === c.name ? (r.labels.group === '依職缺類型分開比較' ? '★ 同類型中品質最好　' : '★ 同組中品質最好　') : '') + (c.small ? `樣本少（<${r.minSample} 封）` : ''))).join('')}</table>`).join('')}
-<h2>三、各職缺</h2><table>${th('職缺', '應徵人數', `${r.labels.available}（可約）`, '條件待確認', '未達', '推薦自其他職缺（另列）', '進面試', '備取', '逾期未處理')}
-${r.jobs.map((j) => td(j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.overdue)).join('')}</table>
+<h2>一、收信量與人數</h2>${ovChart}${detail(`<table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
+${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}${td('逾期未處理（本週收件）', r.overview.overdueWeek, `本週收件、超過 ${r.overdueDays} ${r.labels.dayUnit}未處理`)}${td('逾期積件（上週以前收件）', r.overview.overdueBacklog, `截至 ${r.asOf} 仍未處理`)}</table>`)}
+<h2>二、各管道（收信封數照實計算；${esc(r.labels.group)}）</h2>${r.channelGroups.map((g) => `<p><b>${esc(g.type)}職缺（${esc(g.jobs.join('、'))}）</b>：${esc(g.note)}</p>${chChart(g)}${detail(`<table>${th('管道', '履歷封數', '符合', '條件待確認', '未達', r.metricLabel, '備註')}
+${g.channels.map((c) => td(c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? `${c.pass} 封` : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate), (g.best?.name === c.name ? (r.labels.group === '依職缺類型分開比較' ? '★ 同類型中品質最好　' : '★ 同組中品質最好　') : '') + (c.small ? `樣本少（<${r.minSample} 封）` : ''))).join('')}</table>`)}`).join('')}
+<h2>三、各職缺</h2>${jobChart}${detail(`<table>${th('職缺', '應徵人數', `${r.labels.available}（可約）`, '條件待確認', '未達', '推薦自其他職缺（另列）', '進面試', '備取', '逾期未處理')}
+${r.jobs.map((j) => td(j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.overdue)).join('')}</table>`)}
 <h2>四、時效</h2><p>截至 ${r.asOf}，收到超過 ${r.overdueDays} ${r.labels.dayUnit}尚未處理：<b>${r.overdue.length}</b> 筆（本週收件 ${r.overview.overdueWeek} 筆、上週以前收件的積件 ${r.overview.overdueBacklog} 筆）。</p>
 <h2>五、待決事項</h2><ul>${r.notices.filter((n) => n.type === 'job_expiry_reminder').map((n) => `<li>${esc(n.summary)}</li>`).join('') || '<li>無</li>'}</ul>
 <h2>六、統計定義（暫定）</h2><ul>${r.provisional.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>

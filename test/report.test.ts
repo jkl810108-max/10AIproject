@@ -177,6 +177,11 @@ describe('網頁 API', () => {
     const html = await (await fetch(`${base}/report-manager.html`)).text();
     assert.match(html, /<h1>招募週報<\/h1>/);
     assert.doesNotMatch(html, /主管版/);
+    // 一～三節以圖表呈現（內嵌 SVG、不連外），數字明細表收在圖下
+    assert.match(html, /一、收信量與人數<\/h2><svg class="chart"/);
+    assert.match(html, /三、各職缺<\/h2><div class="legend">[\s\S]*?<svg class="chart"/);
+    assert.ok((html.match(/<summary>數字明細<\/summary><table>/g) ?? []).length >= 3);
+    assert.doesNotMatch(html, /<script|https?:\/\//);
     assert.ok(!html.includes('乙一'));
   });
   it('參數檢查：指標不正確 → 400；離譜的數字被忽略而不是被採用', async () => {

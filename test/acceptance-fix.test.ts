@@ -134,14 +134,14 @@ describe('F2 居住地辨識縣市', () => {
   });
 });
 
-describe('F3 覆核儲存：錯誤訊息在該列、儲存後停在原位置', () => {
+describe('F3 覆核儲存：錯誤訊息看得見、儲存後停在原位置', () => {
   const judge = readFileSync(join(ROOT, 'src', 'web', 'judge.js'), 'utf8');
   const common = readFileSync(join(ROOT, 'src', 'web', 'common.js'), 'utf8');
-  it('錯誤寫在該列並捲到看得見；成功時保留捲動位置並跳出提示', () => {
-    assert.match(judge, /cellMsg\.textContent = j\.error/);
-    assert.match(judge, /cellMsg\.scrollIntoView\(\{ block: 'nearest' \}\)/);
+  it('備註視窗的錯誤寫在視窗內、不關窗；成功時保留捲動位置並跳出提示（每列的「覆核」欄已依使用者要求刪除，2026-12-11）', () => {
+    assert.match(judge, /if \(!j\.ok\) \{ err\.textContent = j\.error; err\.hidden = false; ta\.focus\(\); return; \}/);
     assert.match(judge, /const keep = snapScroll\(\);\s*await load\(\);\s*restoreScroll\(keep\);/);
-    assert.match(judge, /window\.toast\('已儲存：'/);
+    assert.match(judge, /window\.toast\('已儲存' \+ lb \+ '：'/);
+    assert.doesNotMatch(judge, /function reviewCell/, '面試／備取／不適合的決定欄已刪除');
     assert.match(common, /window\.toast=/);
   });
   it('後端：沒寫理由時回錯誤（前端才有訊息可顯示）', async () => {
@@ -181,10 +181,10 @@ describe('F5 搜尋框姓名支援「|」', () => {
   });
 });
 
-describe('F6 進階搜尋「應徵」欄顯示職缺名稱', () => {
-  it('前端把職缺代碼換成名稱', () => {
-    const js = readFileSync(join(ROOT, 'src', 'web', 'search.js'), 'utf8');
-    assert.match(js, /r\.jobs\.map\(\(c\) => window\.jobName\(c\)\)/);
-    assert.ok(!/textContent: r\.jobs\.join/.test(js));
+describe('F6 職缺顯示名稱（進階搜尋已併入履歷資料庫，2026-12-11）', () => {
+  it('履歷資料庫的職缺欄用職缺名稱', () => {
+    const js = readFileSync(join(ROOT, 'src', 'web', 'resumes.js'), 'utf8');
+    assert.match(js, /d\.jobs\.map\(j=>j\.title\)/);
+    assert.ok(!/d\.jobs\.map\(j=>j\.code\)\.join/.test(js));
   });
 });

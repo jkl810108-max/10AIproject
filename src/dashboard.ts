@@ -27,7 +27,7 @@ export interface Dashboard {
   kpi: { people: number; resumes: number; pass: number; undecided: number; overdue: number; overdueWeek: number; overdueBacklog: number };
   jobs: DashJob[];
   /** 目前狀態（全部資料），不受期間切換影響。 */
-  todo: { overdue: number; overdueWeek: number; overdueBacklog: number; undecided: number; dupPending: number; unknownMails: number; retention?: { months: number; count: number } };
+  todo: { overdue: number; overdueWeek: number; overdueBacklog: number; undecided: number; reviewQueue: number; dupPending: number; unknownMails: number; retention?: { months: number; count: number } };
   channelGroups: ChannelGroup[]; minSample: number; metricLabel: string; overdueDays: number;
 }
 
@@ -73,7 +73,7 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all', opt: 
     },
     jobs,
     todo: {
-      overdue: all.overdue.length, ...odAll, undecided: undecidedOf(all.jobs), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length,
+      overdue: all.overdue.length, ...odAll, undecided: undecidedOf(all.jobs), reviewQueue: reviewQueueOf(db), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length,
       // 人資規則選項（第 5 題 a）：有設保存期限才列
       ...(POLICY.retention.months ? { retention: { months: POLICY.retention.months, count: retentionDue(db).length } } : {}),
     },
@@ -81,3 +81,11 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all', opt: 
   };
 }
 
+/** 履歷覆核頁要處理的人數（左側徽章）：尚未覆核、且系統判定不是未達（未達不列在履歷覆核，2026-12-11 依使用者要求）。 */
+export function reviewQueueOf(db: DatabaseSync): number {
+  const r = db.prepare(`SELECT COUNT(*) n FROM candidates c
+    LEFT JOIN evaluations e ON e.candidate_key = c.candidate_key AND e.kind = 'applied'
+    LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key
+    WHERE (m.decision IS NULL OR m.decision = '') AND (e.status IS NULL OR e.status <> 'fail')`).get() as { n: number };
+  return r.n;
+}

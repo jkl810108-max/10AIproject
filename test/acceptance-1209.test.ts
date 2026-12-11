@@ -149,10 +149,10 @@ describe('前端（靜態檢查）', () => {
     const r = src('src/web/resumes.js');
     assert.match(r, /el\('td',\{style:'overflow-wrap:anywhere'\},el\('div',\{textContent:d\.phone/);
   });
-  it('第 6 項：正職年資至少只接受 0 以上（履歷資料表、履歷覆核、進階搜尋共用 checkYears）', () => {
+  it('第 6 項：正職年資至少只接受 0 以上（履歷資料表、進階搜尋共用 checkYears）', () => {
     assert.match(src('src/web/common.js'), /window\.checkYears=/);
     assert.match(src('src/web/resumes.js'), /yr:window\.checkYears\(\$\('#ryr'\)\)/);
-    assert.match(src('src/web/judge.js'), /yr: window\.checkYears\(\$\('#jyr'\)\)/);
-    assert.match(src('src/web/search.js'), /minYears: window\.checkYears\(yrs\)/);
+    assert.doesNotMatch(src('src/web/judge.js'), /id: 'jyr'/, '履歷覆核的灰色篩選框（含正職年資至少）已依使用者要求移除（2026-12-11）');
+    assert.match(src('src/web/resumes.js'), /yr:window\.checkYears\(\$\('#ryr'\)\)/);
   });
 });

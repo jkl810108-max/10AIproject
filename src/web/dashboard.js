@@ -182,7 +182,7 @@
       cohort(d), funnel(d), todo(d), channels(d),
       el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: '週報' }),
         el('button', { type: 'button', textContent: '前往週報 →', onclick: () => go('p5') })),
-        el('div', { className: 'hint', textContent: '收信量與人數、各管道、各職缺明細、可約名單、逾期名單、給主管的信，都在「週報」分頁。' })));
+        el('div', { className: 'hint', textContent: '收信量與人數、各管道、各職缺明細、逾期名單、給主管的信，都在「週報」分頁。' })));
     setBadges(d.todo);
   }
 
@@ -190,7 +190,7 @@
   function setBadges(t) {
     if (!t) return;
     const put = (id, n) => { const b = document.getElementById(id); if (!b) return; b.hidden = !n; b.textContent = n > 999 ? '999+' : String(n); };
-    put('nb2', t.undecided); put('nb3', t.unknownMails);
+    put('nb2', t.reviewQueue ?? t.undecided); put('nb3', t.unknownMails);
   }
   let badgeSeq = 0;
   window.refreshBadges = async () => {

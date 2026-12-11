@@ -1,4 +1,6 @@
-// 「履歷資料表」分頁（p1；下方的進階搜尋在 search.js）。2026-12-07 從 server.ts 的 PAGE 拆出。
+// 「履歷資料庫」分頁（p1，原名履歷資料庫）。2026-12-07 從 server.ts 的 PAGE 拆出。
+// 2026-12-11 依使用者要求：原本的搜尋框與「進階搜尋」（search.js，已刪）合併成一個多行關鍵字框，結果就在這張表：多一欄「命中」，點開看命中的欄位與原文。
+// 關鍵字一律走 /api/search（searchPeople，以人為單位、不計分、不淘汰；withName＝也比對姓名），其餘篩選照舊在前端用 window.matchResume。
 // 同一人跨職缺、跨管道合併成一列；篩選條件與履歷覆核共用 window.matchResume；一次顯示約 8 筆，其餘用表格內捲軸。
 (function () {
 let rdata=[],rtok=0;
@@ -12,7 +14,9 @@ async function loadResumes(){const [j]=await Promise.all([fetch('/api/resumes').
 // 職缺選單＝全部職缺（含還沒有人應徵的新職缺，2026-12-08 修正：原本只列有應徵者的職缺，新增職缺不會出現）＋履歷裡出現、已不在職缺清單的
 if(!Object.keys(window.jobNames||{}).length&&window.loadJobNames)await window.loadJobNames();
 const jm=new Map(Object.entries(window.jobNames||{}));rdata.forEach(d=>d.jobs.forEach(j=>{if(!jm.has(j.code))jm.set(j.code,j.title)}));
-[...jm].sort((a,b)=>a[0]<b[0]?-1:1).forEach(([c,t])=>sel.add(new Option(t,c)));sel.value=[...sel.options].some(o=>o.value===cur)?cur:'';const cc=$('#rch'),cv=cc.value;cc.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.channels))].sort().forEach(x=>cc.add(new Option(x,x)));cc.value=cv;renderResumes()}
+[...jm].sort((a,b)=>a[0]<b[0]?-1:1).forEach(([c,t])=>sel.add(new Option(t,c)));sel.value=[...sel.options].some(o=>o.value===cur)?cur:'';const cc=$('#rch'),cv=cc.value;cc.replaceChildren(new Option('全部',''));[...new Set(rdata.flatMap(d=>d.channels))].sort().forEach(x=>cc.add(new Option(x,x)));cc.value=cv;
+const ct=$('#rcounty'),ctv=ct.value,cl=[...new Set(rdata.flatMap(d=>d.counties||[]))].sort((a,b)=>/未填|無法/.test(a)?1:/未填|無法/.test(b)?-1:a.localeCompare(b,'zh-Hant'));ct.replaceChildren(new Option('全部',''),...cl.map(x=>new Option(x,x)));ct.value=cl.includes(ctv)?ctv:'';
+if($('#rq').value.trim())await runKw(true);else renderResumes()}
 // ---- 欄位設定與排序（2026-12-10 依使用者要求）：可選要顯示的欄位、調整順序、點欄位標題排序，並存成「常用檢視」 ----
 // 預設＝原本的 14 欄與順序（不排序＝原本的順序）；設定存在資料庫的 table_views（/api/views），換連接埠也不會不見。
 const salaryKey=(d)=>d.salaryAmount==null?null:d.salaryAmount;
@@ -38,22 +42,34 @@ const COLS=[
 {id:'dloc',label:'希望地點',w:7,sort:d=>d.desiredLocation,cell:(d)=>el('td',{textContent:d.desiredLocation||'—'})},
 {id:'status',label:'就業狀態',w:6,sort:d=>d.employmentStatus,cell:(d)=>el('td',{textContent:d.employmentStatus||'—'})},
 ];
+// 「命中」欄：只在有關鍵字時出現（放在姓名後面），不算在 14 個預設欄位裡，也不進「欄位與檢視」
+const hitOf=(d)=>kw?d.jobs.map(j=>kw.map.get(j.candidateKey)).find(Boolean)||null:null;
+function hitCell(c){const box=el('div',{style:'margin-bottom:6px'},el('b',{textContent:(c.matched?'✔ ':'✘ ')+c.alts.join(' 或 '),style:'color:'+(c.matched?'#1b7a2b':'#b00020')}));
+for(const h of c.hits){const x=el('div',{className:'ev'});x.innerHTML='<small class="dim">'+h.field.replace(/[<>&]/g,'')+'（'+h.kw.join('、').replace(/[<>&]/g,'')+'）</small> '+h.snippet;box.append(x)} // snippet 在伺服器端已跳脫，只含 <mark>
+if(c.matched&&!c.hits.length)box.append(el('div',{className:'dim',textContent:'（命中，原文片段略）'}));return box}
+const hitNodes=(r)=>[el('b',{textContent:'關鍵字命中：'+r.matchedCount+' / '+kw.n+' 個條件'}),...r.conditions.map(hitCell)];
+const HITCOL={id:'hits',label:'命中',w:5,sort:d=>{const r=hitOf(d);return r?r.matchedCount:null},cell:(d)=>{const r=hitOf(d);if(!r)return el('td',{},none());
+const b=popOn(el('span',{className:'poplink hitn '+(r.matchedCount===kw.n?'ok':'part'),textContent:'▸ '+r.matchedCount+'/'+kw.n,title:'點一下看命中的欄位與原文，再點一下關閉'}),()=>hitNodes(r),true);return el('td',{},b)}};
 const DEFAULT_COLS=COLS.slice(0,14).map(c=>c.id);
-const FIDS=['rjob','rch','ryr','ryu','rcs','rcert','rlang','rsal','rsmin','rsmax','rexp','rwarn','rq'];
+const FIDS=['rjob','rch','rcounty','ryr','ryu','rcs','rcert','rlang','rsal','rsmin','rsmax','rexp','rwarn','rq','rmode','rall'];
+// 關鍵字搜尋的結果：kw＝{n:條件數, map:候選人鍵→搜尋列}；沒有關鍵字＝null
+let kw=null,kwSeq=0,meta=null;
 let tcfg={cols:DEFAULT_COLS.slice(),sort:null};
-const colOf=(id)=>COLS.find(c=>c.id===id);
+const colOf=(id)=>id==='hits'?HITCOL:COLS.find(c=>c.id===id);
+const shownCols=()=>{const c=tcfg.cols.map(colOf).filter(Boolean);if(kw){const i=c.findIndex(x=>x.id==='name');c.splice(i<0?0:i+1,0,HITCOL)}return c};
 function cmpVal(a,b){const na=a===null||a===undefined||a==='',nb=b===null||b===undefined||b==='';if(na||nb)return na&&nb?0:na?1:-1;return typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b),'zh-Hant')}
-function renderHead(){const t=$('#rtable');const cols=tcfg.cols.map(colOf).filter(Boolean);const tot=cols.reduce((n,c)=>n+c.w,0)||1;
+function renderHead(){const t=$('#rtable');const cols=shownCols();const tot=cols.reduce((n,c)=>n+c.w,0)||1;
 t.querySelector('colgroup').replaceChildren(...cols.map(c=>el('col',{style:'width:'+(c.w/tot*100).toFixed(2)+'%'})));
 t.querySelector('thead tr').replaceChildren(...cols.map(c=>{const on=tcfg.sort&&tcfg.sort.key===c.id;const th=el('th',{textContent:c.label+(on?(tcfg.sort.dir==='asc'?' ▲':' ▼'):''),title:'點一下依「'+c.label+'」排序，再點一下反向，第三下取消排序',style:'cursor:pointer'});
 th.onclick=()=>{const s=tcfg.sort;tcfg.sort=!s||s.key!==c.id?{key:c.id,dir:'asc'}:s.dir==='asc'?{key:c.id,dir:'desc'}:null;renderResumes()};return th}));
-$('#rtable').style.minWidth=cols.length>14?(cols.length*70)+'px':''}
-async function renderResumes(){const tok=++rtok;const qk=await window.quickKeys($('#rq').value);if(tok!==rtok)return;const job=$('#rjob').value;const tb=$('#rrows');tb.replaceChildren();let n=0;
-const f={qKeys:qk,q:$('#rq').value,ch:$('#rch').value,yr:window.checkYears($('#ryr')),yu:$('#ryu').checked,cs:$('#rcs').value,ck:$('#rcert').value,lk:$('#rlang').value,st:$('#rsal').value,lo:$('#rsmin').value,hi:$('#rsmax').value};
+const nc=cols.filter(c=>c!==HITCOL).length;$('#rtable').style.minWidth=nc>14?(nc*70)+'px':''}
+function renderResumes(){++rtok;const job=$('#rjob').value,cty=$('#rcounty').value,all=$('#rall').checked;const tb=$('#rrows');tb.replaceChildren();let n=0;
+const f={ch:$('#rch').value,yr:window.checkYears($('#ryr')),yu:$('#ryu').checked,cs:$('#rcs').value,ck:$('#rcert').value,lk:$('#rlang').value,st:$('#rsal').value,lo:$('#rsmin').value,hi:$('#rsmax').value};
 const wf=$('#rwarn').value,xf=$('#rexp').value;
-renderHead();const cols=tcfg.cols.map(colOf).filter(Boolean);
+renderHead();const cols=shownCols();
 let list=rdata;if(tcfg.sort){const c=colOf(tcfg.sort.key);if(c){const k=tcfg.sort.dir==='desc'?-1:1;list=rdata.map((d,i)=>({d,i,v:c.sort(d)})).sort((a,b)=>{const na=a.v===null||a.v===undefined||a.v==='',nb=b.v===null||b.v===undefined||b.v==='';if(na!==nb)return na?1:-1;return k*cmpVal(a.v,b.v)||a.i-b.i}).map(x=>x.d)}}
-for(const d of list){if(job&&!d.jobs.some(j=>j.code===job))continue;
+for(const d of list){if(job&&!d.jobs.some(j=>j.code===job))continue;if(cty&&!(d.counties||[]).includes(cty))continue;
+if(kw){const r=hitOf(d);if(!r||(!r.passes&&!all))continue}
 if(wf==='any'&&!d.warnings.length)continue;if(wf==='act'&&!d.warnAction)continue;if(wf==='info'&&(d.warnAction||!d.warnings.length))continue;if(wf==='none'&&d.warnings.length)continue;if(xf==='none'&&d.experiences.length)continue;if(xf==='has'&&!d.experiences.length)continue;
 if(!window.matchResume(d,f))continue;n++;
 const expLines=d.experiences.map(x=>x.company+'／'+x.title+'（'+x.period+'，'+x.type+'，'+x.months+'）'+(x.duties?'：'+x.duties:''));
@@ -68,7 +84,27 @@ const ctx={ex,ftLines};
 const tr=el('tr',{tabIndex:0,ariaSelected:String(d.key===selKey),className:d.key===selKey?'sel':''},...cols.map(c=>c.cell(d,ctx)));
 tr.dataset.k=d.key;tr.onclick=(e)=>{if(e.target.closest('button,a,input,select,textarea,.poplink,.tipbtn,.warn,[role=button]'))return;pick(d,tr,true)};tr.onkeydown=(e)=>{if(e.key==='Enter'&&e.target===tr)pick(d,tr,true)};tb.append(tr)}
 const curTr=[...tb.querySelectorAll('tr')].find(x=>x.dataset.k===selKey);const cur=curTr&&rdata.find(x=>x.key===selKey);if(!cur){const first=tb.querySelector('tr');const fd=first&&rdata.find(x=>x.key===first.dataset.k);if(fd)pick(fd,first,false);else showDetail(null)}else showDetail(cur);
-$('#rcount').textContent='符合 '+n+' / 共 '+rdata.length+' 位（同一人投多個職缺或多個管道已合併為一列；點紅色 ⚠（需要處理）或灰色 ⓘ（僅供參考）可看提醒內容，再點一次關閉）';fitRows()}
+$('#rcount').textContent='　目前列出 '+n+' / 共 '+rdata.length+' 位（同一人投多個職缺或多個管道已合併為一列）。';fitRows()}
+// ---- 關鍵字搜尋（多行條件） ----
+const H={'X-Requested-By':'recruit-ui','Content-Type':'application/json'};
+let metaP=null;
+function loadMeta(){return metaP||(metaP=(async()=>{meta=await (await fetch('/api/search-presets')).json();const box=$('#rscopes');box.replaceChildren(...meta.scopes.map(([k,label])=>el('label',{},el('input',{type:'checkbox',value:k,checked:meta.defaultScopes.includes(k)}),' '+label)))})())}
+const scopes=()=>[...$('#rscopes').querySelectorAll('input:checked')].map(i=>i.value);
+function say(t,cls){const m=$('#rsmsg');m.textContent=t||'';m.className='msg'+(cls?' '+cls:'')}
+// quiet：資料重讀時用原條件重搜，不改訊息
+async function runKw(quiet){const q=$('#rq').value;if(!q.trim()){kw=null;renderResumes();return}await loadMeta();const my=++kwSeq;
+let res;try{res=await (await fetch('/api/search',{method:'POST',headers:H,body:JSON.stringify({conditions:q,mode:$('#rmode').value,scopes:scopes(),showAll:true,withName:true})})).json()}catch(e){say('搜尋失敗：'+e.message,'err');return}
+if(my!==kwSeq)return;if(res.error){say(res.error,'err');return}
+const map=new Map();for(const r of res.rows||[])for(const k of (r.keys||[r.key]))map.set(k,r);kw={n:(res.conditions||[]).length,map};if(!kw.n)kw=null;
+if(!quiet){const hit=(res.rows||[]).filter(r=>r.passes).length;say(kw?(kw.n+' 個條件（'+($('#rmode').value==='all'?'全部都要命中':'命中任一')+'）：'+hit+' 人符合'):'',kw?'ok':'')}renderResumes()}
+async function fillFromJob(){const j=$('#rjob').value;if(!j){say('請先在下方「職缺」選一個職缺','err');$('#rjob').focus();return}
+$('#rq').value=(await (await fetch('/api/search-fill?job='+encodeURIComponent(j))).json()).conditions||'';$('#rall').checked=true;$('#rmode').value='all';await runKw(true);say('已帶入「'+window.jobName(j)+'」的必要條件與加分條件，並列出這個職缺的全部應徵者（看每個人命中哪些）','ok')}
+// 「評分條件設定」的「到進階搜尋試搜」帶過來
+async function openAdvancedSearch(o){o=o||{};await loadMeta();$('#rq').value=(o.q||'').trim();$('#rmode').value='all';if(o.job!==undefined){$('#rjob').value=o.job||''}$('#rall').checked=!!o.job;
+$('#rscopes').querySelectorAll('input').forEach(i=>{i.checked=meta.defaultScopes.includes(i.value)});await runKw(true);
+say(o.from==='rules'?'已帶入「評分條件設定」這條的關鍵字（列出這個職缺的全部應徵者，看每個人命中哪些）。注意：這裡不套用同義詞表、範圍可自選，結果可能與判定不同；判定以「評分條件設定」的試算為準。':'','ok')}
+window.openAdvancedSearch=openAdvancedSearch;
+window.refreshSearchJobs=()=>{};window.markSearchStale=()=>{}; // 資料重讀（loadResumes）時已用原條件重搜
 // 「欄位與檢視」對話框：勾選欄位、上下移動調整順序；常用檢視（欄位＋排序＋篩選）可套用、另存、刪除
 const VH={'X-Requested-By':'recruit-ui','Content-Type':'application/json'};
 let views=[];
@@ -76,7 +112,7 @@ async function loadViews(){try{views=(await (await fetch('/api/views')).json()).
 function fillViewSel(){const s=$('#rview');if(!s)return;const v=s.value;s.replaceChildren(new Option('（預設檢視）',''),...views.map(x=>new Option(x.name,x.name)));s.value=views.some(x=>x.name===v)?v:''}
 function currentSettings(){const filters={};for(const id of FIDS){const e=$('#'+id);if(!e)continue;const v=e.type==='checkbox'?e.checked:e.value;if(v!==''&&v!==false)filters[id]=v}return{columns:tcfg.cols.slice(),sort:tcfg.sort,filters}}
 function applySettings(st){tcfg.cols=(st&&st.columns||DEFAULT_COLS).filter(id=>colOf(id));if(!tcfg.cols.length)tcfg.cols=DEFAULT_COLS.slice();tcfg.sort=st&&st.sort&&colOf(st.sort.key)?st.sort:null;
-for(const id of FIDS){const e=$('#'+id);if(!e)continue;const v=st&&st.filters?st.filters[id]:undefined;if(e.type==='checkbox')e.checked=!!v;else e.value=v===undefined?'':String(v);if(e.tagName==='SELECT'&&e.value!==(v===undefined?'':String(v)))e.value=''}salaryUi();renderResumes()}
+for(const id of FIDS){const e=$('#'+id);if(!e)continue;const v=st&&st.filters?st.filters[id]:undefined;if(e.type==='checkbox')e.checked=!!v;else e.value=v===undefined?'':String(v);if(e.tagName==='SELECT'&&e.value!==(v===undefined?'':String(v)))e.value=''}salaryUi();if($('#rq').value.trim())runKw();else{kw=null;renderResumes()}}
 function openColumns(){const dlg=el('dialog',{className:'xfer'});const close=()=>{dlg.close();dlg.remove()};let order=tcfg.cols.slice();const on=new Set(order);const all=[...order,...COLS.map(c=>c.id).filter(id=>!on.has(id))];
 const list=el('div');const draw=()=>{list.replaceChildren(...all.map((id,i)=>{const c=colOf(id);const cb=el('input',{type:'checkbox',checked:on.has(id),onchange:(e)=>{if(e.target.checked)on.add(id);else on.delete(id)}});
 const mv=(k)=>{const j=i+k;if(j<0||j>=all.length)return;[all[i],all[j]]=[all[j],all[i]];draw()};
@@ -90,7 +126,7 @@ const r=await (await fetch('/api/views',{method:'POST',headers:VH,body:JSON.stri
 views=r.views;fillViewSel();$('#rview').value=name.value.trim();close();if(window.toast)window.toast('已儲存常用檢視「'+name.value.trim()+'」')};
 const del=async()=>{const v=$('#rview').value;if(!v){msg.className='msg err';msg.textContent='目前套用的是預設檢視，沒有可刪除的';return}if(!confirm('刪除常用檢視「'+v+'」？'))return;
 const r=await (await fetch('/api/views',{method:'POST',headers:VH,body:JSON.stringify({action:'delete',name:v})})).json();if(!r.ok){msg.className='msg err';msg.textContent=r.error;return}views=r.views;fillViewSel();close()};
-dlg.append(el('h3',{textContent:'履歷資料表：欄位與常用檢視'}),el('div',{className:'dim',textContent:'勾選要顯示的欄位，用 ↑↓ 調整順序。排序：直接點表格的欄位標題。常用檢視會一起記住欄位、排序與目前的篩選條件。'}),
+dlg.append(el('h3',{textContent:'履歷資料庫：欄位與常用檢視'}),el('div',{className:'dim',textContent:'勾選要顯示的欄位，用 ↑↓ 調整順序。排序：直接點表格的欄位標題。常用檢視會一起記住欄位、排序與目前的篩選條件。'}),
 el('fieldset',{},el('legend',{textContent:'欄位'}),list,el('div',{className:'row'},el('button',{type:'button',className:'primary',textContent:'套用',onclick:()=>{if(apply())close()}}),el('button',{type:'button',textContent:'恢復預設欄位',onclick:()=>{all.splice(0,all.length,...DEFAULT_COLS,...COLS.map(c=>c.id).filter(id=>!DEFAULT_COLS.includes(id)));on.clear();DEFAULT_COLS.forEach(id=>on.add(id));draw()}}))),
 el('fieldset',{},el('legend',{textContent:'存成常用檢視'}),el('label',{},'檢視名稱'),name,el('div',{className:'row'},el('button',{type:'button',textContent:'儲存（欄位＋排序＋篩選）',onclick:save}),el('button',{type:'button',className:'clr',textContent:'刪除目前套用的檢視',onclick:del}))),
 msg,el('div',{className:'row'},el('button',{type:'button',textContent:'關閉',onclick:close})));
@@ -125,21 +161,26 @@ const rv=c?el('div',{className:'mustl'},el('b',{textContent:'覆核：'}),c.deci
 c.reason?el('div',{className:'dim',textContent:'理由：'+c.reason}):'',c.note?el('div',{className:'dim',textContent:'備註：'+c.note}):'',c.previousReviews&&c.previousReviews.length?el('div',{className:'dim',textContent:'改派前的覆核紀錄 '+c.previousReviews.length+' 筆（在履歷覆核查看）'}):''):'';
 return el('div',{className:'rdjob'},head,el('div',{className:'rdsec',style:'margin-top:6px;padding-top:4px'},el('h4',{textContent:'必要條件證據'}),must),rv,
 el('div',{className:'rdacts'},el('button',{type:'button',className:'primary',textContent:'到履歷覆核處理',title:'切到「履歷覆核」並篩出這個人（只看這個職缺），在那裡標決定與理由',onclick:()=>window.openReviewFor&&window.openReviewFor(j.code,d.name)})))});
-box.replaceChildren(el('div',{className:'rdcard'},el('h3',{textContent:d.name||'（未填姓名）'}),el('div',{className:'dim',textContent:d.jobs.map(j=>j.title).join('、')}),warn,
-el('div',{className:'rdsec'},el('h4',{textContent:'履歷摘要'}),sum),el('div',{className:'rdsec'},el('h4',{textContent:'各職缺判定與覆核'}),...jobs),
+const hr=hitOf(d);const hits=hr?el('div',{className:'rdsec'},el('h4',{textContent:'關鍵字命中（'+hr.matchedCount+' / '+kw.n+'）'}),...hr.conditions.map(hitCell)):'';
+const xfer=el('div',{className:'rdacts'},el('button',{type:'button',textContent:'轉介…',title:'人才庫轉介：詢問意願草稿、建立其他職缺的應徵紀錄',onclick:()=>window.openTransfer&&window.openTransfer({key:d.jobs[0]?d.jobs[0].candidateKey:d.key,name:d.name,job:'',applied:d.jobs.map(j=>j.code)})}));
+box.replaceChildren(el('div',{className:'rdcard'},el('h3',{textContent:d.name||'（未填姓名）'}),el('div',{className:'dim',textContent:d.jobs.map(j=>j.title).join('、')}),warn,hits,
+el('div',{className:'rdsec'},el('h4',{textContent:'履歷摘要'}),sum),el('div',{className:'rdsec'},el('h4',{textContent:'各職缺判定與覆核'}),...jobs),xfer,
 innerWidth<1600?el('div',{className:'rdacts'},el('button',{type:'button',textContent:'↑ 回到清單',onclick:()=>$('#rwrap').scrollIntoView({block:'center',behavior:'smooth'})})):''))}
-// 履歷資料表一次顯示約 8 筆，其餘用表格內的捲軸（2026-12-07 依使用者要求）；#rwrap 有 fit8，由 common.js 的 fitWrap() 依實際前 8 列的高度計算
+// 履歷資料庫一次顯示約 5 筆（2026-12-11 由 8 改 5），其餘用表格內的捲軸；#rwrap 有 fit8，由 common.js 的 fitWrap() 依實際前 FIT_ROWS 列的高度計算
 function fitRows(){window.fitWrap($('#rwrap'))}
 window.pageHooks=window.pageHooks||{};window.pageHooks.p1=async()=>{fitRows();await loadSide();showDetail(rdata.find(x=>x.key===selKey)||null)}; // 切回本頁時更新統計與覆核狀態（履歷覆核存檔後才會看到新狀態）
 function salaryUi(){const on=['月薪','時薪'].includes($('#rsal').value);$('#rsmin').disabled=!on;$('#rsmax').disabled=!on;if(!on){$('#rsmin').value='';$('#rsmax').value=''}}
-for(const id of ['rjob','rch','rcs','rsal','ryu','rwarn','rexp'])$('#'+id).onchange=()=>{salaryUi();renderResumes()};
+for(const id of ['rjob','rch','rcounty','rcs','rsal','ryu','rwarn','rexp','rall'])$('#'+id).onchange=()=>{salaryUi();renderResumes()};
 for(const id of ['ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).oninput=renderResumes;
-let rqT;$('#rq').oninput=()=>{clearTimeout(rqT);rqT=setTimeout(renderResumes,250)};
-$('#radv').onclick=(e)=>{e.preventDefault();showPage('p7');window.openAdvancedSearch({q:$('#rq').value,ch:$('#rch').value,yr:$('#ryr').value,yu:$('#ryu').checked})};
-$('#rreset').onclick=()=>{for(const id of ['rjob','rch','rcs','rsal','rq','ryr','rcert','rlang','rsmin','rsmax','rwarn','rexp'])$('#'+id).value='';$('#ryu').checked=false;salaryUi();renderResumes()};
+// 搜尋框改完按「搜尋」或 Ctrl+Enter 才搜（與原進階搜尋相同）；條件寫法、範圍一改自動重搜
+$('#rq').onkeydown=(e)=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();runKw()}};
+$('#rgo').onclick=()=>runKw();$('#rclr').onclick=()=>{$('#rq').value='';say('');runKw()};$('#rfill').onclick=fillFromJob;
+$('#rmode').onchange=()=>runKw();$('#rscopes').addEventListener('change',()=>runKw());
+$('#rreset').onclick=()=>{for(const id of ['rjob','rch','rcounty','rcs','rsal','rq','ryr','rcert','rlang','rsmin','rsmax','rwarn','rexp'])$('#'+id).value='';$('#ryu').checked=false;$('#rall').checked=false;$('#rmode').value='all';if(meta)$('#rscopes').querySelectorAll('input').forEach(i=>{i.checked=meta.defaultScopes.includes(i.value)});kw=null;say('');salaryUi();renderResumes()};
 $('#rcols').onclick=openColumns;
 $('#rview').onchange=()=>{const v=views.find(x=>x.name===$('#rview').value);applySettings(v?v.settings:null)};
 window.loadResumes=loadResumes;
 loadViews();
+loadMeta();
 loadResumes();
 })();
