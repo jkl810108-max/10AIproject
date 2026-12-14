@@ -54,7 +54,7 @@ describe('補充 1：共用手機、已人工拆分的兩人，覆核紀錄互�
     assert.ok(c0['甲'] && c0['乙'] && c0['甲'].key !== c0['乙'].key, '拆成兩位');
     assert.ok(!c0['甲'].key.includes('#') && c0['乙'].key.includes('#'), '甲沒有後綴、乙有');
     s.withDb((db) => {
-      assert.equal(saveReview(db, { key: c0['甲'].key, decision: '進面試', reason: '甲的理由：Java 完整' }).ok, true);
+      assert.equal(saveReview(db, { key: c0['甲'].key, decision: '面試', reason: '甲的理由：Java 完整' }).ok, true);
       assert.equal(saveReview(db, { key: c0['乙'].key, decision: '不適合', reason: '乙的理由：年資不足', replied: true }).ok, true);
     });
     // 改設定：「跨部門」→ 兼職客服；甲改派到 J05，乙單獨留在 J01（候選人鍵少了後綴，正好是甲原本的鍵）
@@ -79,7 +79,7 @@ describe('補充 1：共用手機、已人工拆分的兩人，覆核紀錄互�
     // 改回設定：兩人都回到 J01，各自的紀錄回到各自身上
     s.imp();
     const c2 = who();
-    assert.deepEqual([c2['甲'].decision, c2['甲'].reason], ['進面試', '甲的理由：Java 完整']);
+    assert.deepEqual([c2['甲'].decision, c2['甲'].reason], ['面試', '甲的理由：Java 完整']);
     assert.deepEqual([c2['乙'].decision, c2['乙'].reason, !!c2['乙'].repliedAt], ['不適合', '乙的理由：年資不足', true]);
   });
 });
@@ -402,7 +402,7 @@ describe('HR-13：系統頁可從備份還原', () => {
     const s = sandbox();
     s.put('r.eml', '應徵Java 後端工程師－癸', resume({ phone: '0912333444', email: 'r@example.com' }));
     s.imp();
-    s.withDb((db) => assert.equal(saveReview(db, { key: listCandidates(db)[0].key, decision: '進面試', reason: '還原測試' }).ok, true));
+    s.withDb((db) => assert.equal(saveReview(db, { key: listCandidates(db)[0].key, decision: '面試', reason: '還原測試' }).ok, true));
     assert.equal(runClear({ dbPath: s.dbPath }, true).ok, true);
     const server = createReviewServer(s.dbPath);
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
@@ -417,7 +417,7 @@ describe('HR-13：系統頁可從備份還原', () => {
       const r = (await (await post({ file, confirm: 'restore' })).json()) as { ok: boolean; message: string };
       assert.equal(r.ok, true, r.message);
       const c = (await (await fetch(base + '/api/candidates')).json()) as Array<{ name: string; decision: string; reason: string }>;
-      assert.deepEqual(c.map((x) => [x.name, x.decision, x.reason]), [['癸', '進面試', '還原測試']]);
+      assert.deepEqual(c.map((x) => [x.name, x.decision, x.reason]), [['癸', '面試', '還原測試']]);
       const after2 = (await (await fetch(base + '/api/system')).json()) as { backups: Array<{ file: string }> };
       assert.ok(after2.backups.some((b) => b.file.startsWith('backup-before-restore-')), '還原前另存');
     } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }

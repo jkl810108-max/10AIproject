@@ -23,7 +23,7 @@ export function monthsBetween(start: string, end: string | null): number | null 
   }
   const n = (ey - +s[1]) * 12 + (em - +s[2]) + 1;
   if (n <= 0) return null;
-  // 人資規則選項（第 10 題）：預設頭尾月份都算；選「只算相差的月數」時少算 1 個月（同一個月仍算 1 個月）
+  // 規則設定（第 10 題）：預設頭尾月份都算；選「只算相差的月數」時少算 1 個月（同一個月仍算 1 個月）
   return POLICY.tenure.monthCount === 'exclusive' && n > 1 ? n - 1 : n;
 }
 
@@ -71,12 +71,12 @@ export function monthsText(m: number): string {
 /** 年資計算需要的經歷欄位（Experience 與判定用的 JudgeExp 都符合）。 */
 export interface TenureExp {
   start: string | null; months: number | null; employmentType: string; typeBasis: string; precision: string; notes: string[];
-  /** 人資規則選項用（只寫年份推算、約聘派遣）；舊資料沒有也可以。 */
+  /** 規則設定用（只寫年份推算、約聘派遣）；舊資料沒有也可以。 */
   end?: string | null; ongoing?: boolean; declaredType?: string | null; title?: string;
 }
 
 /**
- * 人資規則選項（第 11 題 e）：只寫年份的經歷。預設不推算（原樣回傳）；選「推算」時，起＝該年 1 月、訖＝結束年 12 月（仍在職算到基準日、
+ * 規則設定（第 11 題 e）：只寫年份的經歷。預設不推算（原樣回傳）；選「推算」時，起＝該年 1 月、訖＝結束年 12 月（仍在職算到基準日、
  * 不超過基準日），回傳月份精度的副本並標 estimated。年資、判定、履歷資料庫都經過這裡，算法一致。
  */
 export function effExp<T extends TenureExp>(e: T): T & { estimated?: boolean } {
@@ -105,24 +105,24 @@ export function tenureKind(e0: TenureExp): { kind: TenureKind; why: string } {
   if (NON_FULLTIME.includes(e.employmentType)) return { kind: 'excluded', why: `${e.employmentType}，不計入正職年資` };
   if (e.precision === 'invalid') return { kind: 'invalidDate', why: '經歷日期異常（起始晚於基準日或結束早於起始），可能誤植，需確認' };
   if (e.precision !== 'month' || !e.start || !e.months) return { kind: 'unknownPeriod', why: '期間只有年份或不完整，無法計算月數' };
-  // 人資規則選項（第 11 題 f）：約聘、派遣。預設沒有特別規則（照下面的一般判斷）
+  // 規則設定（第 11 題 f）：約聘、派遣。預設沒有特別規則（照下面的一般判斷）
   const contract = POLICY.tenure.contractType !== 'asIs' && CONTRACT.test(`${e.declaredType ?? ''} ${e.title ?? ''}`);
-  if (contract && POLICY.tenure.contractType === 'exclude') return { kind: 'excluded', why: '約聘／派遣，依人資規則選項不計入正職年資' };
+  if (contract && POLICY.tenure.contractType === 'exclude') return { kind: 'excluded', why: '約聘／派遣，依規則設定不計入正職年資' };
   const est = e.estimated ? '只寫年份，依整年推算月數' : '';
   if (est && POLICY.tenure.yearOnly === 'estimateTentative') return { kind: 'tentative', why: `${est}，月數與正職待確認` };
-  if (contract) return { kind: 'confirmed', why: `約聘／派遣，依人資規則選項視為正職${est ? `（${est}）` : ''}` };
+  if (contract) return { kind: 'confirmed', why: `約聘／派遣，依規則設定視為正職${est ? `（${est}）` : ''}` };
   if (e.employmentType !== '正職') return { kind: 'tentative', why: '工作性質標示無法辨識，正職待確認' };
   if (e.typeBasis === 'assumed') return { kind: 'tentative', why: '工作性質未註明，正職待確認' };
   if (e.notes.some((n) => n.includes('但職稱／公司含'))) {
-    // 人資規則選項（第 10 題）：預設標「正職待確認」
-    if (POLICY.tenure.contradict === 'confirmed') return { kind: 'confirmed', why: '標示全職但職稱含工讀等字樣，依人資規則選項照履歷標示計為正職' };
-    if (POLICY.tenure.contradict === 'exclude') return { kind: 'excluded', why: '標示全職但職稱含工讀等字樣，依人資規則選項不計入正職年資' };
+    // 規則設定（第 10 題）：預設標「正職待確認」
+    if (POLICY.tenure.contradict === 'confirmed') return { kind: 'confirmed', why: '標示全職但職稱含工讀等字樣，依規則設定照履歷標示計為正職' };
+    if (POLICY.tenure.contradict === 'exclude') return { kind: 'excluded', why: '標示全職但職稱含工讀等字樣，依規則設定不計入正職年資' };
     return { kind: 'tentative', why: '工作性質標示與職稱矛盾，正職待確認' };
   }
   return { kind: 'confirmed', why: est ? `履歷明載正職（${est}）` : '履歷明載正職' };
 }
 
-/** 月份聯集：重疊的期間不重複計算（起始月起算 months 個月）。人資規則選項（第 10 題）選「分開加總」時直接相加。 */
+/** 月份聯集：重疊的期間不重複計算（起始月起算 months 個月）。規則設定（第 10 題）選「分開加總」時直接相加。 */
 export function monthsUnion(exps: Array<Pick<TenureExp, 'start' | 'months'>>): number {
   if (POLICY.tenure.overlap === 'sum') return exps.reduce((n, e) => n + (/^\d{4}-\d{2}$/.test(e.start ?? '') && e.months ? e.months : 0), 0);
   const set = new Set<number>();
@@ -166,7 +166,7 @@ export function tenureText(t: Pick<Tenure, 'months' | 'tentativeCount' | 'unknow
 }
 
 /**
- * 人資規則選項（第 11 題）：正職經歷之間的空窗期（月份精度、依時間排序，重疊不算空窗）。min＝至少幾個月才列；0＝不標（預設）。
+ * 規則設定（第 11 題）：正職經歷之間的空窗期（月份精度、依時間排序，重疊不算空窗）。min＝至少幾個月才列；0＝不標（預設）。
  */
 export function gaps(exps: Experience[], min: number = POLICY.tenure.gapMonths): Array<{ from: string; to: string; months: number }> {
   if (!min) return [];

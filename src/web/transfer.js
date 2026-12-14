@@ -84,6 +84,7 @@
         if (!r.ok) { alert(r.error); return; }
         if (window.toast) window.toast(r.message);
         if (window.refreshAfterRules) await window.refreshAfterRules();
+        window.reloadRecords();
       };
       tb.append(el('tr', {}, el('td', { textContent: t.name }), el('td', { textContent: t.fromJob || '—' }), el('td', { textContent: t.jobTitle }),
         el('td', { textContent: t.receivedOn }), el('td', { textContent: t.reason }),

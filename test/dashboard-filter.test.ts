@@ -32,7 +32,7 @@ before(async () => {
   importInbox(dbPath);
   withDb((db) => {
     const k = (db.prepare("SELECT candidate_key k FROM candidates WHERE name = '乙二'").get() as { k: string }).k;
-    assert.ok(saveReview(db, { key: k, decision: '進面試', reason: '條件符合', replied: true }).ok);
+    assert.ok(saveReview(db, { key: k, decision: '面試', reason: '條件符合', replied: true }).ok);
   });
   server = createReviewServer(dbPath);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
@@ -74,7 +74,7 @@ describe('儀表板：招募區間成效', () => {
     const todo = withDb((db) => buildDashboard(db, 'all', { filter: { progress: 'todo' } }));
     assert.equal(todo.cohort.applications, 2);
     assert.equal(todo.cohort.interview, 0);
-    const iv = withDb((db) => buildDashboard(db, 'all', { filter: { progress: '進面試', county: '臺北市' } }));
+    const iv = withDb((db) => buildDashboard(db, 'all', { filter: { progress: '面試', county: '臺北市' } }));
     assert.equal(iv.cohort.resumes, 0);
     assert.equal(iv.kpi.overdue, 0);
   });

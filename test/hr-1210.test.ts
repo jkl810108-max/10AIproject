@@ -79,7 +79,7 @@ describe('加分權重', () => {
 });
 
 describe('個別職缺的覆核期限', () => {
-  it('沒設＝用人資規則選項（3 天）；有設就照該職缺算，履歷覆核與週報一致', () => {
+  it('沒設＝用規則設定（3 天）；有設就照該職缺算，履歷覆核與週報一致', () => {
     setRules(() => {}); importInbox(dbPath);
     const od = (name: string) => withDb((db) => listCandidates(db)).find((c) => c.name === name)!;
     assert.equal(od('甲一').overdue, true, '10/01 收件到 10/05 已 4 天 > 3');
@@ -95,7 +95,7 @@ describe('個別職缺的覆核期限', () => {
     assert.match(rep.provisional.join('\n'), /個別職缺另有期限/);
     setRules(() => {});
   });
-  it('評分條件設定：存得進去、檢查範圍、覆核優先欄位只接受認得的欄位', () => {
+  it('評分設定：存得進去、檢查範圍、覆核優先欄位只接受認得的欄位', () => {
     const cur = currentSettings();
     const jobs = structuredClone(cur.rules.jobs) as unknown as Record<string, Record<string, unknown>>;
     jobs.J01.overdue = { days: 2, unit: 'workday' };
@@ -124,7 +124,7 @@ describe('人才庫轉介', () => {
     if (r.ok) { assert.match(r.text, /甲一/); assert.match(r.text, /前端工程師/); assert.match(r.text, /Java 後端工程師/); assert.doesNotMatch(r.text, /\{/); assert.equal(r.to, '0911222001@example.com'); }
   });
   it('建立應徵紀錄：重新匯入後出現在新職缺（管道人才庫轉介），原覆核保留；已應徵過的職缺擋下；可取消', () => {
-    withDb((db) => assert.ok(saveReview(db, { key: keyOf('甲一'), decision: '進面試', reason: '面談' }).ok));
+    withDb((db) => assert.ok(saveReview(db, { key: keyOf('甲一'), decision: '面試', reason: '面談' }).ok));
     assert.equal(withDb((db) => createTransfer(db, { key: keyOf('甲一'), jobCode: 'J02', reason: '' })).ok, false, '理由必填');
     assert.equal(withDb((db) => createTransfer(db, { key: keyOf('甲一'), jobCode: 'J01', reason: '試' })).ok, false, '已應徵');
     const r = withDb((db) => createTransfer(db, { key: keyOf('甲一'), jobCode: 'J02', reason: '已電話確認有意願', date: '2026-10-04' }));
@@ -136,7 +136,7 @@ describe('人才庫轉介', () => {
     assert.equal(sub.channel, '人才庫轉介');
     assert.match(sub.received_at, /^2026-10-04/);
     const old = withDb((db) => listCandidates(db)).find((c) => c.key === keyOf('甲一'))!;
-    assert.equal(old.decision, '進面試', '原職缺覆核保留');
+    assert.equal(old.decision, '面試', '原職缺覆核保留');
     assert.equal((withDb((db) => db.prepare("SELECT COUNT(DISTINCT person_key) n FROM candidates WHERE name = '甲一'").get()) as { n: number }).n, 1, '仍是同一人');
     assert.equal(withDb((db) => createTransfer(db, { key: keyOf('甲一'), jobCode: 'J02', reason: '再一次' })).ok, false, '不重複建立');
     // 重新匯入不會消失
@@ -155,7 +155,7 @@ describe('人才庫轉介', () => {
     const d = await (await fetch(base + '/api/inquiry-draft?key=' + encodeURIComponent(keyOf('乙二')) + '&job=J02')).json() as { ok: boolean; text: string };
     assert.ok(d.ok); assert.match(d.text, /乙二/);
   });
-  it('跨職缺推薦勾選「進面試」（2026-12-11）：整批建立應徵紀錄並標進面試；任何一位不合規定就整批不存', async () => {
+  it('跨職缺推薦勾選「面試」（2026-12-11）：整批建立應徵紀錄並標面試；任何一位不合規定就整批不存', async () => {
     const post = (b: unknown) => fetch(base + '/api/transfer-interview', { method: 'POST', headers: H, body: JSON.stringify(b) });
     assert.equal((await fetch(base + '/api/transfer-interview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
     const n0 = withDb((db) => listTransfers(db)).length;
@@ -169,11 +169,11 @@ describe('人才庫轉介', () => {
     const k2 = keyOf('乙二', 'J02');
     assert.ok(k2, '前端工程師多一筆乙二的應徵');
     const c2 = withDb((db) => listCandidates(db)).find((c) => c.key === k2)!;
-    assert.equal(c2.decision, '進面試');
+    assert.equal(c2.decision, '面試');
     assert.match(c2.reason, /^跨職缺推薦轉入面試：已電話確認/);
     assert.equal(withDb((db) => listCandidates(db)).find((c) => c.key === keyOf('乙二'))!.decision, null, '原應徵職缺的覆核不動');
     importInbox(dbPath);
-    assert.equal(withDb((db) => listCandidates(db)).find((c) => c.key === keyOf('乙二', 'J02'))!.decision, '進面試', '重新匯入後仍在');
+    assert.equal(withDb((db) => listCandidates(db)).find((c) => c.key === keyOf('乙二', 'J02'))!.decision, '面試', '重新匯入後仍在');
   });
 });
 

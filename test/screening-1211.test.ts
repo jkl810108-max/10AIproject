@@ -102,25 +102,25 @@ describe('覆核：一次標多位、各階段備註（2026-12-11）', () => {
   const cOf = (k: string) => withDb((db) => listCandidates(db)).find((x) => x.key === k)!;
   it('一次標多位；其中一位不合規定時全部不存，並說是哪一位', () => {
     const a = keyOf('三年'), b = keyOf('沒寫');
-    const bad = withDb((db) => saveReviews(db, [{ key: a, decision: '進面試', reason: '技能完整' }, { key: b, decision: '進面試', reason: '' }]));
+    const bad = withDb((db) => saveReviews(db, [{ key: a, decision: '面試', reason: '技能完整' }, { key: b, decision: '面試', reason: '' }]));
     assert.equal(bad.ok, false);
     assert.match((bad as { error: string }).error, /沒寫/);
     assert.equal(cOf(a).decision, null, '有錯時第一位也沒存');
-    assert.ok(withDb((db) => saveReviews(db, [{ key: a, decision: '進面試', reason: '技能完整' }, { key: b, decision: '備取', reason: '年資待確認' }])).ok);
-    assert.equal(cOf(a).decision, '進面試');
+    assert.ok(withDb((db) => saveReviews(db, [{ key: a, decision: '面試', reason: '技能完整' }, { key: b, decision: '備取', reason: '年資待確認' }])).ok);
+    assert.equal(cOf(a).decision, '面試');
     assert.equal(cOf(b).decision, '備取');
     assert.equal(cOf(b).reason, '年資待確認');
   });
   it('各階段的備註分開保存：面試寫的備註，改成不適合後仍在；覆核備註不受影響；重新匯入後保留', () => {
     const a = keyOf('三年');
-    assert.ok(withDb((db) => saveReview(db, { key: a, stageNotes: { 進面試: '10/8 面試，溝通佳' } })).ok);
+    assert.ok(withDb((db) => saveReview(db, { key: a, stageNotes: { 面試: '10/8 面試，溝通佳' } })).ok);
     assert.ok(withDb((db) => saveReview(db, { key: a, decision: '不適合', stageNotes: { 不適合: '薪資談不攏' } })).ok);
     importInbox(dbPath);
     const c = cOf(a);
     assert.equal(c.decision, '不適合');
     assert.equal(c.reason, '技能完整');
-    assert.deepEqual(c.stageNotes, { 進面試: '10/8 面試，溝通佳', 不適合: '薪資談不攏' });
-    assert.ok(withDb((db) => saveReview(db, { key: a, stageNotes: { 進面試: '' } })).ok, '清空一個階段');
+    assert.deepEqual(c.stageNotes, { 面試: '10/8 面試，溝通佳', 不適合: '薪資談不攏' });
+    assert.ok(withDb((db) => saveReview(db, { key: a, stageNotes: { 面試: '' } })).ok, '清空一個階段');
     assert.deepEqual(cOf(a).stageNotes, { 不適合: '薪資談不攏' });
     assert.equal(withDb((db) => saveReview(db, { key: a, stageNotes: { 錄取: 'x' } as never })).ok, false, '只接受三種階段');
   });

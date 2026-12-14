@@ -19,7 +19,7 @@ let jobsPath = DEFAULT_JOBS_PATH;
 export const getJobsPath = (): string => jobsPath;
 export function loadJobsFile(path = jobsPath): JobsFile { return JSON.parse(readFileSync(path, 'utf8')) as JobsFile; }
 
-/** 職缺清單。「評分條件設定」儲存後會就地重新載入（陣列本身不換，各模組拿到的都是最新內容）。 */
+/** 職缺清單。「評分設定」儲存後會就地重新載入（陣列本身不換，各模組拿到的都是最新內容）。 */
 export const JOBS: JobDef[] = [...loadJobsFile().jobs];
 export function reloadJobs(): void { JOBS.splice(0, JOBS.length, ...loadJobsFile().jobs); }
 /** 畫面上顯示的職缺名稱（職缺代碼 J01… 只在系統內部使用，不顯示給使用者；2026-12-07 依使用者要求）。 */

@@ -21,14 +21,14 @@ let current: SynonymSet[] = loadSynonyms().sets;
 /** 測試或重新載入設定時使用。 */
 export function setSynonyms(sets: SynonymSet[]): void { current = sets; }
 export const getSynonyms = (): SynonymSet[] => current;
-/** 「評分條件設定」儲存後重新載入。 */
+/** 「評分設定」儲存後重新載入。 */
 export function reloadSynonyms(): void { current = loadSynonyms().sets; }
 /** 測試可改成暫存檔；null 改回正式檔。 */
 export function setSynonymsPath(p: string | null): void { synPath = p ?? DEFAULT_PATH; reloadSynonyms(); }
 
 /** 把規則的每一組詞加上同義詞（不重複）。 */
 export function expandGroups(groups: string[][]): string[][] {
-  if (!POLICY.judge.useSynonyms) return groups.map((g) => [...g]); // 人資規則選項：不使用同義詞表（第 12 題 b）
+  if (!POLICY.judge.useSynonyms) return groups.map((g) => [...g]); // 規則設定：不使用同義詞表（第 12 題 b）
   return groups.map((g) => {
     const out = [...g];
     const seen = new Set(g.map(norm));

@@ -1,4 +1,4 @@
-// 「評分條件設定」分頁：在網頁上調整系統計算評分用的所有設定，並可新增職缺。
+// 「評分設定」分頁：在網頁上調整系統計算評分用的所有設定，並可新增職缺。
 // 一次編輯、一起儲存的四個設定檔：
 //   config/jobs.json      職缺基本資料（名稱、全職／兼職、對應關鍵字、薪資範圍、地點）——匯入時用來把履歷對應到職缺；旗標用薪資與全職／兼職
 //   config/rules.json     各職缺的必要條件與加分條件、開放／關閉、跨職缺推薦門檻、人才庫的決定
@@ -38,8 +38,8 @@ export interface Settings { rules: RulesFile; jobs: JobsFile; synonyms: SynonymF
 
 export const JOB_TYPES = ['全職', '兼職'];
 export const SALARY_UNITS = ['月薪', '底薪', '時薪'];
-/** 人才庫可選的決定（進面試的人不算人才庫）。 */
-export const TALENT_OPTIONS: string[] = DECISIONS.filter((d) => d !== '進面試');
+/** 人才庫可選的決定（面試的人不算人才庫）。 */
+export const TALENT_OPTIONS: string[] = DECISIONS.filter((d) => d !== '面試');
 
 const str = (v: unknown, max = 200): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const num = (v: unknown): number | undefined => {
@@ -194,7 +194,7 @@ export function buildSettings(input: RulesEditInput, current: Settings): { ok: t
     const must = Array.isArray(d.must) ? d.must.slice(0, 20).map((x) => cleanMust(obj(x))) : [];
     const bonus = Array.isArray(d.bonus) ? d.bonus.slice(0, 30).map((x) => cleanBonus(obj(x))) : [];
     out[c] = d.closed === true ? { closed: true, must, bonus } : { must, bonus };
-    // 個別職缺的覆核期限（沒填＝用人資規則選項）與覆核優先欄位
+    // 個別職缺的覆核期限（沒填＝用規則設定）與覆核優先欄位
     const od = obj(d.overdue);
     const days = num(od.days);
     const unit = od.unit === 'calendar' || od.unit === 'workday' ? od.unit : undefined;
@@ -268,7 +268,7 @@ export function diffRules(a: RulesFile, b: RulesFile): string[] {
     if (!a.jobs[code]) continue; // 新職缺在 diffSettings 另外列
     const ca = !!a.jobs[code]?.closed, cb = !!b.jobs[code]?.closed;
     if (ca !== cb) out.push(cb ? `${jobName(code)} 改為已關閉（不再接受其他職缺應徵者的推薦）` : `${jobName(code)} 重新開放（恢復接受跨職缺推薦）`);
-    const odText = (o: JobRules['overdue']): string => (o?.days || o?.unit ? `${o.days ?? '預設天數'} 個${o.unit === 'workday' ? '工作天' : o.unit === 'calendar' ? '日曆天' : '（預設單位）'}` : '用人資規則選項的設定');
+    const odText = (o: JobRules['overdue']): string => (o?.days || o?.unit ? `${o.days ?? '預設天數'} 個${o.unit === 'workday' ? '工作天' : o.unit === 'calendar' ? '日曆天' : '（預設單位）'}` : '用規則設定的設定');
     if (canon(a.jobs[code]?.overdue ?? null) !== canon(b.jobs[code]?.overdue ?? null)) out.push(`${jobName(code)} 覆核期限：${odText(a.jobs[code]?.overdue)} → ${odText(b.jobs[code]?.overdue)}`);
     const rfText = (x?: string[]): string => (x?.length ? x.map((k) => RESUME_FIELDS.find(([f]) => f === k)?.[1] ?? k).join('、') : '（未指定）');
     if ((a.jobs[code]?.reviewFields ?? []).join() !== (b.jobs[code]?.reviewFields ?? []).join()) out.push(`${jobName(code)} 覆核優先欄位：${rfText(a.jobs[code]?.reviewFields)} → ${rfText(b.jobs[code]?.reviewFields)}`);

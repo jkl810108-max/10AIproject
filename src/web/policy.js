@@ -1,6 +1,6 @@
-// 「人資規則選項」分頁（p13，2026-12-08 依使用者要求新增）：《人資確認問題》中尚未定案的做法做成可切換的選項。
-// 預設＝系統原本的做法；人資回覆後在這裡切換。填備註後「儲存」，或「取消」放棄修改（2026-12-14 依使用者要求，版面同評分條件設定；畫面不再有試算）。
-// 已在「評分條件設定」可以切換的做法只顯示目前值與連結，不在這裡重複提供修改。
+// 「規則設定」分頁（p13，2026-12-08 依使用者要求新增）：《人資確認問題》中尚未定案的做法做成可切換的選項。
+// 預設＝系統原本的做法；人資回覆後在這裡切換。填備註後「儲存」，或「取消」放棄修改（2026-12-14 依使用者要求，版面同評分設定；畫面不再有試算）。
+// 已在「評分設定」可以切換的做法只顯示目前值與連結，不在這裡重複提供修改。
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -27,23 +27,18 @@
   ];
   const catOf = (g) => { const i = CATS.findIndex(([, gs]) => gs.includes(g)); return i < 0 ? CATS.length - 1 : i; };
   let cur = 0;
-  const OPEN = new Set(); // 重畫時保留展開狀態（修改紀錄、各範本）
+  let tpl = 0; // 信件範本目前看的子分頁，重畫時保留
   const catBar = el('div', { className: 'bar', style: 'margin:6px 0 10px' });
   const sums = []; // [類型按鈕, 類型名稱, 該類型的選項]
-  const fold = (key, title, ...kids) => {
-    const sm = el('summary', { textContent: title });
-    const d = el('details', { className: 'filters sfold', style: 'margin-bottom:10px', open: OPEN.has(key) }, sm, ...kids);
-    d.addEventListener('toggle', () => { if (d.open) OPEN.add(key); else OPEN.delete(key); });
-    return [d, sm];
-  };
 
-  page.append(el('h1', { textContent: '人資規則選項' }),
+  page.append(el('h1', { textContent: '規則設定' }),
     catBar, body,
     el('fieldset', { className: 'ops' }, el('legend', { textContent: '儲存' }),
       el('div', { style: 'display:flex;gap:10px;align-items:center;margin:4px 0 8px' }, el('span', { style: 'white-space:nowrap', textContent: '備註（必填）' }), reason, btnSave, btnReset),
-      msg),
-    fold('hist', '修改紀錄', hist)[0]);
+      msg));
 
+  // 下拉選項不顯示註解（2026-12-14 依使用者要求）：拿掉全形括號的說明；開頭的括號是算式，保留。完整說明在 Q&A。
+  const plain = (t) => { let x = t, y; do { y = x; x = y.replace(/(.)（[^（）]*）/g, '$1'); } while (x !== y); return x.trim(); };
   function optControl(o) {
     const cur = V[o.key];
     if (o.kind === 'text') {
@@ -63,12 +58,14 @@
       }));
     }
     const sel = el('select', { onchange: () => { const s = sel.value; V[o.key] = o.key === 'maxPerPerson' ? (s === '' ? null : Number(s)) : o.numeric ? Number(s) : s === 'true' ? true : s === 'false' ? false : s; mark(); } },
-      ...o.choices.map(([v, t], i) => new Option(t + (str(meta.defaults[o.key]) === v ? '（原本）' : ''), v)));
+      ...o.choices.map(([v, t], i) => new Option(plain(t), v)));
     sel.value = str(cur);
     return sel;
   }
 
   const marks = [];
+  // 同一封信的主旨與內文合成一個收合區（2026-12-14 依使用者要求）
+  const LETTERS = [['rejectSubject', 'rejectBody', '婉拒信範本'], ['interviewSubject', 'interviewBody', '面試信範本'], ['backupSubject', 'backupBody', '備取信範本']];
   function mark() {
     for (const [o, m] of marks) m.textContent = same(V[o.key], meta.values[o.key]) ? '' : '已改（尚未儲存）';
     for (const [b, name, opts] of sums) { const n = opts.filter((o) => !same(V[o.key], meta.values[o.key])).length; b.textContent = name + (n ? '（已改 ' + n + '）' : ''); }
@@ -81,16 +78,39 @@
       const m = el('span', { className: 'ptag' });
       marks.push([o, m]);
       const changedNote = same(meta.values[o.key], meta.defaults[o.key]) ? '' : el('div', { className: 'dim', style: 'font-size:12px', textContent: o.kind === 'text' ? '目前已不是原本的範本' : '目前已不是原本的做法' });
-      // 範本：一個範本一個收合區，輸入框占滿整列
-      if (o.kind === 'text') return el('div', {}, fold('t:' + o.key, o.label, changedNote, optControl(o))[0], m);
+      // 範本：一個範本一個子分頁（回傳 [分頁名稱, 內容]），輸入框占滿整列
+      if (o.kind === 'text') return [plain(o.label), el('div', {}, changedNote, optControl(o), m)];
       return el('div', { className: 'prow' }, el('div', {}, el('div', { textContent: o.label }), changedNote), el('div', {}, optControl(o), ' ', m));
+    };
+    const letterRow = ([subKey, bodyKey, title]) => {
+      const parts = [subKey, bodyKey].map((k) => meta.options.find((o) => o.key === k));
+      const inputs = parts.map((o, i) => {
+        const box = el(i ? 'textarea' : 'input', { value: str(V[o.key]), style: 'width:100%;box-sizing:border-box;font-family:inherit' });
+        if (i) box.rows = o.rows;
+        box.oninput = () => { V[o.key] = box.value; mark(); };
+        return box;
+      });
+      const back = el('button', { textContent: '改回原本的範本', onclick: () => parts.forEach((o, i) => { V[o.key] = meta.defaults[o.key]; inputs[i].value = str(V[o.key]); mark(); }) });
+      const changed = parts.some((o) => !same(meta.values[o.key], meta.defaults[o.key]));
+      return [title, el('div', {},
+        changed ? el('div', { className: 'dim', style: 'font-size:12px', textContent: '目前已不是原本的範本' }) : '',
+        ...parts.flatMap((o, i) => { const m = el('span', { className: 'ptag' }); marks.push([o, m]); return [el('div', { style: 'margin-top:6px' }, i ? '內文 ' : '主旨 ', m), inputs[i]]; }),
+        el('div', { className: 'bar', style: 'margin-top:4px' }, back))];
+    };
+    const rowsOf = (opts) => opts.filter((o) => !LETTERS.some(([, b]) => b === o.key)).map((o) => { const l = LETTERS.find(([a]) => a === o.key); return l ? letterRow(l) : optRow(o); });
+    // 信件範本用底線子分頁切換（2026-12-14 依使用者要求）
+    const tplCard = (items) => {
+      const btns = items.map(([name], i) => el('button', { type: 'button', textContent: name, onclick: () => pick(i) }));
+      const pick = (i) => { tpl = i; items.forEach(([, v], k) => { v.hidden = k !== i; btns[k].classList.toggle('primary', k === i); btns[k].setAttribute('aria-pressed', String(k === i)); }); };
+      pick(tpl < items.length ? tpl : 0);
+      return el('section', { className: 'pcard' }, el('div', { className: 'bar subtabs' }, ...btns), ...items.map(([, v]) => v));
     };
     const card = (title, ...kids) => el('section', { className: 'pcard' }, el('h2', { textContent: title }), ...kids);
     const panes = CATS.map(() => []);
-    for (const g of groups) panes[catOf(g)].push(card(g, ...meta.options.filter((o) => o.group === g).map(optRow)));
-    panes[0].push(card('已在「評分條件設定」可以切換的相關做法',
+    for (const g of groups) panes[catOf(g)].push(g === '範本' ? tplCard(rowsOf(meta.options.filter((o) => o.group === g))) : card(g, ...rowsOf(meta.options.filter((o) => o.group === g))));
+    panes[0].push(card('已在「評分設定」可以切換的相關做法',
       ...meta.linked.map((l) => el('div', { className: 'prow' }, el('div', { textContent: l.label }), el('div', { textContent: l.value }))),
-      el('button', { textContent: '到評分條件設定', style: 'margin-top:8px', onclick: () => window.showPage('p8') })));
+      el('button', { textContent: '到評分設定', style: 'margin-top:8px', onclick: () => window.showPage('p8') })));
     const views = panes.map((cards) => el('div', {}, ...cards));
     const show = (i) => { cur = i; views.forEach((v, k) => { v.hidden = k !== i; }); sums.forEach(([b], k) => { b.classList.toggle('primary', k === i); b.setAttribute('aria-pressed', String(k === i)); }); };
     CATS.forEach(([name], i) => sums.push([el('button', { type: 'button', onclick: () => show(i) }), name, meta.options.filter((o) => catOf(o.group) === i)]));
@@ -100,6 +120,8 @@
     show(cur);
   }
 
+  // 修改紀錄顯示在「操作紀錄」分頁（2026-12-14 依使用者要求），還原功能不變
+  window.showPolicyHistory = async (box) => { if (!meta) await load(); else renderHistory(); box.replaceChildren(hist); };
   function renderHistory() {
     if (!meta.history.length) { hist.replaceChildren(el('p', { className: 'dim', textContent: '還沒有修改紀錄（目前全部是原本的做法）。' })); return; }
     hist.replaceChildren(window.fit8(el('div', { className: 'wrap' }, window.fxTable([16, 14, 50, 20], el('thead', {}, el('tr', {}, ...['時間', '版本', '修改內容與原因', ''].map((t) => el('th', { textContent: t })))),
@@ -123,7 +145,7 @@
     try {
       const j = await (await fetch('/api/policy-save', { method: 'POST', headers: H, body: JSON.stringify({ values: V, reason: reason.value, baseVersion: meta.version }) })).json();
       if (!j.ok) { say(j.error, false); return; }
-      await after(j, '已儲存並套用' + (j.reimported ? '，已從信件副本重新匯入' : j.rescored ? '，判定已重新計算' : '') + '：' + j.changes.join('；'));
+      await after(j, '已儲存' + (j.reimported ? '，已從信件副本重新匯入' : j.rescored ? '，判定已重新計算' : '') + '；履歷覆核、週報、履歷資料庫都已更新。舊版已備份，可到「操作紀錄」還原。');
     } finally { btnSave.disabled = false; }
   }
 
@@ -131,8 +153,10 @@
     const why = prompt('把選項還原成第 ' + h.fromVersion + ' 版（這次修改之前的樣子）。' + String.fromCharCode(10) + '請輸入還原原因（必填）：');
     if (why === null) return;
     const j = await (await fetch('/api/policy-restore', { method: 'POST', headers: H, body: JSON.stringify({ backup: h.backup, reason: why }) })).json();
-    if (!j.ok) { say(j.error, false); return; }
+    if (!j.ok) { say(j.error, false); window.toast(j.error, false); return; }
     await after(j, '已還原成第 ' + h.fromVersion + ' 版的選項（存為第 ' + j.version + ' 版）。');
+    window.toast('已還原成第 ' + h.fromVersion + ' 版的選項', true);
+    window.reloadRecords();
   }
 
   async function load() {

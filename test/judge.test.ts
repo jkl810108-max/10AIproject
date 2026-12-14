@@ -308,14 +308,14 @@ describe('匯入後自動判定，網頁 API 可查', () => {
   it('重跑匯入不會洗掉人工覆核，且判定會重算', async () => {
     const db = openDb(dbPath);
     const key = (db.prepare("SELECT candidate_key k FROM candidates WHERE name='甲'").get() as { k: string }).k;
-    db.prepare("INSERT INTO manual_review (candidate_key, decision, reason, note, updated_at) VALUES (?, '進面試', '手打理由', '', '2026-10-05T09:00:00+08:00')").run(key);
+    db.prepare("INSERT INTO manual_review (candidate_key, decision, reason, note, updated_at) VALUES (?, '面試', '手打理由', '', '2026-10-05T09:00:00+08:00')").run(key);
     db.close();
     importInbox(dbPath);
     const db2 = openDb(dbPath);
     const j = listJudgements(db2);
     db2.close();
     const row = j.jobs.find((x) => x.code === 'J01')!.rows.find((r) => r.name === '甲')!;
-    assert.deepEqual([row.decision, row.reason, row.status], ['進面試', '手打理由', 'pass']);
+    assert.deepEqual([row.decision, row.reason, row.status], ['面試', '手打理由', 'pass']);
   });
   it('檢視資料庫用的 loadJudgeViews 不含自傳與敏感欄位', () => {
     const db = openDb(dbPath);

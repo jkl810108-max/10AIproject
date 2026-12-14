@@ -20,6 +20,8 @@ import type { ChannelMetric } from './settings.ts';
 import { REPORT_CONFIG, isDate, saveAsOf } from './settings.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
 import { rescore } from './judge.ts';
+import { allRecords } from './records.ts';
+import { SENDERS, SENDER_LABELS, saveSenders } from './senders.ts';
 import { loadRules } from './rules.ts';
 import { defaultCtx, getStatus, listBackups, runClear, runImport, runImportInbox, runRestore } from './actions.ts';
 import { importInbox, inboxDirOf } from './pipeline.ts';
@@ -78,7 +80,7 @@ const WEB_DIR = fileURLToPath(new URL('./web/', import.meta.url));
 const inboxDir = (ctx: Ctx): string => inboxDirOf(ctx.dbPath);
 /** 規則檔的舊版備份與修改紀錄（位於 data/，不會上傳）。 */
 const rulesHistoryDir = (ctx: Ctx): string => join(dirname(ctx.dbPath), 'rules-history');
-/** 人資規則選項的舊版備份與修改紀錄（位於 data/，不會上傳）。 */
+/** 規則設定的舊版備份與修改紀錄（位於 data/，不會上傳）。 */
 const policyHistoryDir = (ctx: Ctx): string => join(dirname(ctx.dbPath), 'policy-history');
 
 export function createReviewServer(opts: string | Ctx): Server {
@@ -141,7 +143,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       if (req.method === 'GET' && url.pathname === '/') return send(res, 200, PAGE, 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/boot') return send(res, 200, { boot: BOOT_ID }); // 網頁用來發現系統已重開（程式已更新）
       if (req.method === 'GET' && url.pathname === '/api/system') return send(res, 200, { db: resolve(ctx.dbPath), inbox: resolve(inboxDir(ctx)), backup: resolve(dirname(ctx.dbPath)), rulesHistory: resolve(rulesHistoryDir(ctx)), asOf: REPORT_CONFIG.asOf, today: dateToIsoTaipei(new Date()).slice(0, 10), backups: listBackups(ctx), retention: { months: POLICY.retention.months, list: retentionDue(db) } });
-      // 人資規則選項（第 9 題）：打開系統時要不要提醒無法判別郵件、職缺到期提醒信（預設都不提醒）
+      // 規則設定（第 9 題）：打開系統時要不要提醒無法判別郵件、職缺到期提醒信（預設都不提醒）
       if (req.method === 'GET' && url.pathname === '/api/notify') {
         const unknown = POLICY.notify.unknownMail ? listMails(db).inbox.length : 0;
         const renewal = POLICY.notify.renewal ? (db.prepare("SELECT summary FROM notices WHERE type = 'job_expiry_reminder'").all() as Array<{ summary: string }>).map((r) => r.summary) : [];
@@ -171,6 +173,17 @@ export function createReviewServer(opts: string | Ctx): Server {
         const r = await aiRun(db, inboxDir(ctx), url.pathname.slice('/api/ai/'.length), JSON.parse(await readBody(req) || '{}') as Record<string, unknown>);
         return send(res, r.ok ? 200 : r.code === 'unknown_task' ? 404 : r.code === 'bad_request' ? 400 : 200, r);
       }
+      // 寄件網域（2026-12-14）：系統頁設定；存檔後從專案內的信件副本重新匯入（人工覆核與修正不動）
+      if (req.method === 'GET' && url.pathname === '/api/senders') return send(res, 200, { senders: SENDERS, labels: SENDER_LABELS });
+      if (req.method === 'POST' && url.pathname === '/api/senders') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const r = saveSenders(JSON.parse(await readBody(req)));
+        if (!r.ok) return send(res, 400, r);
+        const root = inboxDirOf(ctx.dbPath);
+        const rebuilt = existsSync(root) && readdirSync(root).length > 0;
+        if (rebuilt) importInbox(ctx.dbPath);
+        return send(res, 200, { ok: true, rebuilt, senders: r.senders, message: rebuilt ? '寄件網域已儲存，並依新設定重新整理已匯入的信（您的覆核與修正不受影響）。' : '寄件網域已儲存，下次匯入時套用。' });
+      }
       // 從備份還原（需輸入 restore 確認；還原前自動再備份一次）
       if (req.method === 'POST' && url.pathname === '/api/restore') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
@@ -196,7 +209,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         importInbox(ctx.dbPath);
         return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已取消這筆轉介，應徵紀錄已移除（原覆核紀錄保留在資料庫）。' : '已建立應徵紀錄，可到「履歷覆核」該職缺查看（管道：人才庫轉介）。' });
       }
-      // 跨職缺推薦勾選後「進面試」（2026-12-11 依使用者要求）：替每位建立該職缺的應徵紀錄（同人才庫轉介），重新匯入後把新的應徵標為進面試
+      // 跨職缺推薦勾選後「面試」（2026-12-11 依使用者要求）：替每位建立該職缺的應徵紀錄（同人才庫轉介），重新匯入後把新的應徵標為面試
       if (req.method === 'POST' && url.pathname === '/api/transfer-interview') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const root = inboxDirOf(ctx.dbPath);
@@ -211,9 +224,9 @@ export function createReviewServer(opts: string | Ctx): Server {
           const k = db.prepare('SELECT candidate_key k FROM submissions WHERE file = ?').get(c.file) as { k: string } | undefined;
           if (k) keys.push(k.k); else missing.push(c.name);
         }
-        const sv = saveReviews(db, [...new Set(keys)].map((key) => ({ key, decision: '進面試', reason: '跨職缺推薦轉入面試：' + String(body.reason ?? '').trim() })));
-        if (!sv.ok) return send(res, 200, { ok: false, rebuilt: true, error: '已建立應徵紀錄，但標「進面試」失敗：' + sv.error + '。請到「履歷覆核」手動標。' });
-        return send(res, 200, { ok: true, rebuilt: true, count: keys.length, message: `已為 ${keys.length} 位建立應徵紀錄並標為「進面試」` + (missing.length ? `；${missing.join('、')} 的應徵紀錄沒有產生（原履歷可能已不在），請到「履歷覆核」確認` : '') });
+        const sv = saveReviews(db, [...new Set(keys)].map((key) => ({ key, decision: '面試', reason: '跨職缺推薦轉入面試：' + String(body.reason ?? '').trim() })));
+        if (!sv.ok) return send(res, 200, { ok: false, rebuilt: true, error: '已建立應徵紀錄，但標「面試」失敗：' + sv.error + '。請到「履歷覆核」手動標。' });
+        return send(res, 200, { ok: true, rebuilt: true, count: keys.length, message: `已為 ${keys.length} 位建立應徵紀錄並標為「面試」` + (missing.length ? `；${missing.join('、')} 的應徵紀錄沒有產生（原履歷可能已不在），請到「履歷覆核」確認` : '') });
       }
       // 履歷資料庫的常用檢視（2026-12-10）
       if (req.method === 'GET' && url.pathname === '/api/views') return send(res, 200, { views: listViews(db) });
@@ -269,6 +282,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         const r = savePreset(db, String(body.jobCode ?? ''), String(body.conditions ?? ''), Array.isArray(body.scopes) ? (body.scopes as unknown[]).map(String) : []);
         return send(res, r.ok ? 200 : 400, r);
       }
+      if (req.method === 'GET' && url.pathname === '/api/records') return send(res, 200, { categories: allRecords(db, rulesHistoryDir(ctx), policyHistoryDir(ctx)) });
       if (req.method === 'GET' && url.pathname === '/api/dups') return send(res, 200, { suggestions: suggestions(db), ...listDecisions(db), fixLog: correctionLog(db) });
       if (req.method === 'GET' && url.pathname === '/api/fix') return send(res, 200, listFixTargets(db, url.searchParams.get('q') ?? ''));
       if (req.method === 'POST' && (url.pathname === '/api/dup-action' || url.pathname === '/api/fix')) {
@@ -301,7 +315,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         if (scope === 'range' && from && to && from > to) return send(res, 400, { error: '起始日不能晚於結束日' });
         const job = q('job'); const county = q('county'); const channel = q('channel'); const progress = q('progress');
         if (job && !JOBS.some((j) => j.code === job)) return send(res, 400, { error: '沒有這個職缺' });
-        if (progress && !['todo', '進面試', '備取', '不適合'].includes(progress)) return send(res, 400, { error: '進度不正確' });
+        if (progress && !['todo', '面試', '備取', '不適合'].includes(progress)) return send(res, 400, { error: '進度不正確' });
         if ((county && county.length > 20) || (channel && channel.length > 40)) return send(res, 400, { error: '篩選條件太長' });
         return send(res, 200, buildDashboard(db, scope, { from, to, filter: { job, county, channel, progress: progress as 'todo' | undefined } }));
       }
@@ -325,7 +339,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       if (req.method === 'GET' && url.pathname === '/api/rules') return send(res, 200, getRulesForEdit(rulesHistoryDir(ctx)));
       if (req.method === 'POST' && (url.pathname === '/api/rules-preview' || url.pathname === '/api/rules-save' || url.pathname === '/api/rules-restore')) {
-        // 評分條件設定：試算不寫檔；儲存與還原必填原因、先備份舊版，再立即重算判定（人工覆核不受影響）
+        // 評分設定：試算不寫檔；儲存與還原必填原因、先備份舊版，再立即重算判定（人工覆核不受影響）
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const body = JSON.parse(await readBody(req)) as RulesEditInput & { backup?: unknown };
         const r = url.pathname === '/api/rules-preview' ? previewRules(db, body)
@@ -335,7 +349,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       if (req.method === 'GET' && url.pathname === '/api/policy') return send(res, 200, getPolicyForEdit(policyHistoryDir(ctx)));
       if (req.method === 'POST' && (url.pathname === '/api/policy-preview' || url.pathname === '/api/policy-save' || url.pathname === '/api/policy-restore')) {
-        // 人資規則選項：試算不寫檔（在交易內算完整個還原）；儲存與還原必填原因、先備份，判定類選項會立即重算判定（人工覆核不受影響）
+        // 規則設定：試算不寫檔（在交易內算完整個還原）；儲存與還原必填原因、先備份，判定類選項會立即重算判定（人工覆核不受影響）
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const body = JSON.parse(await readBody(req)) as { backup?: unknown; reason?: unknown };
         const r = url.pathname === '/api/policy-preview' ? previewPolicy(db, body)
@@ -346,7 +360,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       if (req.method === 'GET' && url.pathname === '/api/candidates') return send(res, 200, listCandidates(db));
       if (req.method === 'GET' && url.pathname === '/manager-list') return send(res, 200, renderManagerList(), 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/rejection-drafts') return send(res, 200, rejectionDrafts(db)); // 只產草稿，系統不寄信
-      // 面試邀約信／備取通知信／婉拒信草稿（decision＝進面試／備取／不適合；2026-12-11）。只產草稿，系統不寄信
+      // 面試信／備取信／婉拒信草稿（decision＝面試／備取／不適合；2026-12-11）。只產草稿，系統不寄信
       if (req.method === 'GET' && url.pathname === '/api/decision-drafts') return send(res, 200, decisionDrafts(db, url.searchParams.get('decision') ?? ''));
       if (req.method === 'GET' && url.pathname === '/api/decision-draft') {
         const r = decisionDraft(db, url.searchParams.get('key') ?? '', url.searchParams.get('decision') ?? '');
@@ -384,13 +398,13 @@ export function createReviewServer(opts: string | Ctx): Server {
 
   function renderManagerList(): string {
     const rows = managerList(db);
-    const bk = POLICY.review.managerBackup, pf = POLICY.review.managerPortfolio; // 人資規則選項（第 1 題 c、d）
+    const bk = POLICY.review.managerBackup, pf = POLICY.review.managerPortfolio; // 規則設定（第 1 題 c、d）
     const cell = (s: string) => `<td>${esc(s)}</td>`;
     return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>面試名單（給用人主管）</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;margin:24px;color:#222}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;font-size:14px;text-align:left;vertical-align:top}th{background:#2f5d8a;color:#fff}.n{color:#666;font-size:13px}</style></head><body>
-<h1>面試名單（給用人主管）</h1><p class="n">只列招募專員已勾選「進面試」${bk ? '或「備取」' : ''}者；不含聯絡方式，也不含任何受保護的個人屬性（系統依規定不保存）。</p>
+<h1>面試名單（給用人主管）</h1><p class="n">只列招募專員已勾選「面試」${bk ? '或「備取」' : ''}者；不含聯絡方式，也不含任何受保護的個人屬性（系統依規定不保存）。</p>
 <table><tr><th>職缺</th><th>姓名</th>${bk ? '<th>決定</th>' : ''}<th>學歷</th><th>正職年資</th><th>專員理由</th>${pf ? '<th>作品集／連結</th>' : ''}</tr>
-${rows.map((r) => `<tr>${cell(r.job)}${cell(r.name)}${bk ? cell(r.decision) : ''}${cell(r.education)}${cell(r.fulltime)}${cell(r.reason)}${pf ? cell(r.links.join('\n')) : ''}</tr>`).join('') || `<tr><td colspan="${4 + (bk ? 1 : 0) + (pf ? 1 : 0)}">目前沒有勾選進面試的人</td></tr>`}</table></body></html>`;
+${rows.map((r) => `<tr>${cell(r.job)}${cell(r.name)}${bk ? cell(r.decision) : ''}${cell(r.education)}${cell(r.fulltime)}${cell(r.reason)}${pf ? cell(r.links.join('\n')) : ''}</tr>`).join('') || `<tr><td colspan="${4 + (bk ? 1 : 0) + (pf ? 1 : 0)}">目前沒有勾選面試的人</td></tr>`}</table></body></html>`;
   }
   return server;
 }
@@ -434,19 +448,19 @@ body{margin:0;background:#f1f5f9;color:#1e293b}
 .tab[data-p="p12"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6'/></svg>")}
 .tab[data-p="p4"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m9 11 3 3L22 4'/><path d='M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m9 11 3 3L22 4'/><path d='M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'/></svg>")}
 .tab[data-p="p10"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='7' height='9' rx='1'/><rect x='14' y='3' width='7' height='5' rx='1'/><rect x='14' y='12' width='7' height='9' rx='1'/><rect x='3' y='16' width='7' height='5' rx='1'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='7' height='9' rx='1'/><rect x='14' y='3' width='7' height='5' rx='1'/><rect x='14' y='12' width='7' height='9' rx='1'/><rect x='3' y='16' width='7' height='5' rx='1'/></svg>")}
-.tab[data-p="p14"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='17' rx='2'/><path d='M8 2v4M16 2v4M3 10h18M9 15l2 2 4-4'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='17' rx='2'/><path d='M8 2v4M16 2v4M3 10h18M9 15l2 2 4-4'/></svg>")}
-.tab[data-p="p15"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg>")}
-.tab[data-p="p16"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='m15 9-6 6M9 9l6 6'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='m15 9-6 6M9 9l6 6'/></svg>")}
 .tab[data-p="p5"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v18h18'/><path d='M7 16v-4M12 16V8M17 16v-7'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v18h18'/><path d='M7 16v-4M12 16V8M17 16v-7'/></svg>")}
 .tab[data-p="p8"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/></svg>")}
 .tab[data-p="p13"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z'/></svg>")}
-.tab[data-p="p18"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg>")}
+.tab[data-p="p20"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg>")}
 .homebtn{display:flex;gap:10px;align-items:center;background:transparent;border:0;border-radius:8px;padding:2px;color:inherit;text-align:left;cursor:pointer}.homebtn:hover{background:#21503f}
 details.mfold{border:1px solid var(--line);border-radius:10px;padding:6px 14px;margin:0 0 10px;background:#fbfdf9}details.mfold>summary{font-size:16px}details.mfold>.ops{border:0;margin:0;padding:0}
 .bar[hidden]{display:none}
 .pcard{border:1px solid var(--line);border-radius:12px;background:#fff;padding:4px 18px 12px;margin:0 0 14px}.pcard h2{font-size:16px;color:var(--accent);margin:12px 0 4px}
 .prow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.prow select{max-width:100%}.ptag:not(:empty){display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;background:#fff1d6;color:#8a5a00;font-size:12px;line-height:20px}
 @media (max-width:760px){.prow{grid-template-columns:minmax(0,1fr)}}
+/* 第二層分頁：底線樣式，和主按鈕（方框）區分 */
+.jhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 6px}.jhead h2,.jhead h3{margin:0;min-width:58%}.jhead .bar{margin:0}
+.bar.subtabs{gap:2px;margin:0 0 10px;border-bottom:1px solid var(--line)}.bar.subtabs button,.bar.subtabs button:hover{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;box-shadow:none;margin:0 0 -1px;padding:5px 14px;font-size:14px;color:#4C6658}.bar.subtabs button:hover{color:var(--accent)}.bar.subtabs button.primary,.bar.subtabs button.primary:hover{background:none;border-bottom-color:var(--accent);color:var(--accent);font-weight:bold}
 .howto{list-style:none;margin:0;padding:0;max-width:520px;counter-reset:how}.howto li{counter-increment:how;margin:0 0 8px}.howto button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font-size:16px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);cursor:pointer}.howto button::before{content:counter(how);flex:none;width:26px;height:26px;line-height:26px;text-align:center;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:700}.howto button::after{content:'ⓘ';margin-left:auto;color:var(--accent)}.howto button:hover{background:var(--soft)}
 .tab[data-p="p9"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>")}.tab[data-p="p17"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>")}.qa{margin:8px 0 10px;line-height:1.6}.qa b{color:var(--accent)}.tab:hover{background:#273244}.rvcell select,.rvcell input:not([type=checkbox]){width:100%;box-sizing:border-box;margin-bottom:3px}.rvbtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.boottip{position:fixed;right:16px;bottom:16px;z-index:60;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.3);display:flex;gap:10px;align-items:center;font-size:14px}.boottip[hidden]{display:none}.boottip button{padding:3px 10px}.subsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}.acts{white-space:nowrap}.acts button{padding:4px 9px;margin-right:4px}.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.nowrap{white-space:nowrap}#rtable th,#rtable td{padding-left:5px;padding-right:5px}#rtable th{font-size:12.5px}.rvline{display:flex;gap:4px;align-items:center;margin-bottom:3px}.rvline>*{margin:0!important}.rvline select{flex:0 0 38%}.rvline input:not([type=checkbox]){flex:1;min-width:0}.rvline label{white-space:nowrap;font-size:13px}.rvline button{white-space:nowrap;padding:4px 8px}.rvmsg{margin-top:3px;font-size:13px}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;padding:10px 18px;border-radius:10px;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(15,23,42,.3)}.toast.ok{background:#15803d}.toast.err{background:#b91c1c}.toast[hidden]{display:none}.advsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}
 .tab.on{background:#2b3b5c;color:#fff;box-shadow:inset 3px 0 0 #5b8cff}
@@ -479,7 +493,14 @@ select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:ho
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 /* 履歷資料庫＝候選人工作台：上方統計、左側搜尋／篩選／清單、右側所選候選人。右欄只在 1600 以上才並排，1024～1599 放在清單下方，保住 14 欄表格標題全部可見 */
 .rkpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 12px}
-.rsq{display:flex;gap:8px;align-items:stretch;margin:0 0 8px}.rsq textarea{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;resize:vertical}.rsqside{display:flex;flex-direction:column;gap:6px;justify-content:space-between}.rsqside button,.rsqside select{white-space:nowrap}#rscope summary{cursor:pointer;color:var(--muted)}#rscopes label{margin-right:12px;white-space:nowrap}.hitn{font-weight:600;white-space:nowrap}.hitn.ok{color:var(--accent)}.hitn.part{color:#b45309}
+.rsq{border:1px solid var(--line);border-radius:10px;background:var(--paper,#fbfdf9);padding:12px 14px;margin:0 0 10px}
+.rsqtop{display:flex;gap:8px;align-items:stretch}.rsq textarea{flex:1;min-width:0;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;resize:vertical}
+.rsqbtns{display:flex;flex-direction:column;gap:6px;justify-content:center}.rsqbtns button{min-width:76px}.rsqopt{margin:10px 0 8px}
+.rsqgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 12px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.rsqgrid label{display:flex;flex-direction:column;gap:3px;font-size:13px;min-width:0}.rsqgrid input:not([type=checkbox]),.rsqgrid select{width:100%;box-sizing:border-box;min-width:0}
+.rsqgrid .rsqwide{grid-column:span 2}.rsqpair{display:flex;gap:6px;align-items:center}.rsqpair>*{flex:1;min-width:0}.rsqsub{font-size:12px}
+.rsqlist{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 6px}.rsqlist #rcount{flex:1;margin:0;color:#666}
+@media(max-width:520px){.rsqgrid .rsqwide{grid-column:auto}.rsqtop{flex-direction:column}.rsqbtns{flex-direction:row}}
 .rkpi{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:9px 14px;min-width:0}
 .rkpi span{display:block;color:var(--muted);font-size:13px}.rkpi strong{display:block;font-size:24px;line-height:1.25;color:var(--ink)}.rkpi small{display:block;color:var(--muted);font-size:11.5px;overflow-wrap:anywhere}
 .wb{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.wbmain,.wbside{min-width:0}
@@ -506,7 +527,7 @@ select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:ho
 body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}html:has(body.pinned){scroll-padding-top:130px}}
 .aibtn{display:none;border:1px dashed var(--accent);color:var(--accent);background:#f3faf5;white-space:nowrap}body.ai-on .aibtn{display:inline-block}body.ai-off-resume-fields .aibtn-resume-fields,body.ai-off-experience-split .aibtn-experience-split,body.ai-off-ocr .aibtn-ocr,body.ai-off-mail-class .aibtn-mail-class,body.ai-off-evidence .aibtn-evidence,body.ai-off-employment-type .aibtn-employment-type,body.ai-off-summary .aibtn-summary,body.ai-off-mail-polish .aibtn-mail-polish,body.ai-off-search-query .aibtn-search-query,body.ai-off-talent-similar .aibtn-talent-similar,body.ai-off-rules-draft .aibtn-rules-draft,body.ai-off-synonyms .aibtn-synonyms{display:none!important}.ainote{color:#5b4a9e;font-size:12px;margin:4px 0}.aibox{border:1px dashed #b9a7e6;border-radius:8px;padding:6px 10px;margin:6px 0;background:#faf8ff}details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);padding:4px 0}details.sfold[open]>summary{margin-bottom:6px;border-bottom:1px solid var(--line,#CBDED2)}</style></head><body>
 <aside class="side"><div class="brand"><button type="button" class="homebtn" data-go="p19" title="回首頁"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span></button><button type="button" class="pinbtn" id="pinbtn" aria-pressed="false" title="選單在上方時，讓選單固定在畫面頂端，往下捲也看得到">📌 釘選選單</button></div>
-<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝上方切換匯入資料／無法判別／人工履歷／履歷修正／垃圾桶；郵件紀錄＝處理紀錄／修正紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p18">郵件紀錄</button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p14">面試</button><button class="tab" data-p="p15">備取</button><button class="tab" data-p="p16">不適合</button><button class="tab" data-p="p5">週報</button><div class="grp">系統</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p13">人資規則選項</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><button class="tab" data-p="p17">Q&amp;A</button></nav></aside>
+<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝上方切換匯入資料／無法判別／人工履歷／履歷修正／垃圾桶；處理與修正紀錄在「系統」組的操作紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><div class="grp">設定</div><button class="tab" data-p="p8">評分設定</button><button class="tab" data-p="p13">規則設定</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p20">操作紀錄</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><button class="tab" data-p="p17">Q&amp;A</button></nav></aside>
 <main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
 <div class="card">
 <div id="p19" class="page">
@@ -514,11 +535,11 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <ol class="howto">
 <li><button type="button" data-help="點左側「系統」|找到基準日欄位|改好日期後儲存">設定基準日期</button></li>
 <li><button type="button" data-help="點左側「郵件匣」|選擇匯入來源|按「匯入資料」">匯入履歷信件</button></li>
-<li><button type="button" data-help="打開無法判別郵件|按「看原信」確認|轉履歷或丟垃圾桶">處理無法判斷信</button></li>
+<li><button type="button" data-help="打開無法判別郵件|按「看原信」確認|轉履歷或丟垃圾桶">處理無法判別郵件</button></li>
 <li><button type="button" data-help="打開「疑似重複」|比對兩份資料|選合併或不同人">確認疑似重複</button></li>
-<li><button type="button" data-help="點「評分條件設定」|選職缺查看條件|修改要填原因">檢查評分條件</button></li>
+<li><button type="button" data-help="點「評分設定」|選職缺查看條件|修改要填原因">檢查評分設定</button></li>
 <li><button type="button" data-help="點左側「履歷覆核」|先選擇職缺|勾人後標記決定">覆核並標記履歷</button></li>
-<li><button type="button" data-help="點左側「面試」|填寫階段備註|比較面試人選">安排面試人選</button></li>
+<li><button type="button" data-help="履歷覆核選「面試」|填寫階段備註|比較面試人選">安排面試人選</button></li>
 <li><button type="button" data-help="複製信件草稿|用自己信箱寄出|系統不會寄信">自行寄出通知信</button></li>
 <li><button type="button" data-help="點左側「週報」|確認統計截止日|複製草稿後寄出">查看並轉寄週報</button></li>
 </ol>
@@ -528,29 +549,25 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div class="rkpis" id="rkpis" aria-label="統計"></div>
 <div class="wb"><div class="wbmain">
 <!-- 2026-12-11 依使用者要求：原本的搜尋框與下方「進階搜尋」合併成一個多行關鍵字框，結果就在這張表（多一欄「命中」，點開看原文）。id 仍叫 p7，舊的 showPage('p7') 會捲到這裡 -->
-<div id="p7" class="rsq"><textarea id="rq" rows="3" placeholder="關鍵字（姓名、技能、經歷內容…）：每行一個條件；同義詞用「|」或「或」隔開，例如&#10;Java&#10;SQL | MySQL"></textarea>
-<div class="rsqside"><select id="rmode" title="有多行條件時"><option value="all">全部條件都要命中</option><option value="any">命中任一條件</option></select>
-<button id="rfill" type="button" title="把下方所選職缺「評分條件設定」裡的必要條件與加分條件抄進搜尋框（會取代搜尋框原本的內容）">帶入職缺判定條件</button>
-<span><button id="rgo" class="primary" type="button" title="用搜尋框目前的條件搜尋（Ctrl+Enter 也可以）">搜尋</button> <button id="rclr" type="button">清除</button></span></div></div>
-<div class="bar"><details id="rscope"><summary>搜尋範圍（預設不含自我推薦、連結）</summary><div id="rscopes"></div></details>
-<label title="有條件沒命中的人也列出來，在「命中」欄看每個人命中哪些"><input type="checkbox" id="rall"> 也列出沒有全部命中的人</label><span class="msg" id="rsmsg"></span></div>
-<div class="msg" style="margin:-6px 0 6px;color:#666"><span id="rcount"></span></div>
-<div class="bar filters">
-<label>職缺 <select id="rjob"><option value="">全部</option></select></label>
-<label>管道 <select id="rch"><option value="">全部</option></select></label>
-<label>居住縣市 <select id="rcounty"><option value="">全部</option></select></label>
-<label>正職年資至少 <input id="ryr" type="number" min="0" step="0.5" style="width:64px"> 年</label>
-<label><input type="checkbox" id="ryu"> 含年資不明者</label>
-<label>證照 <select id="rcs"><option value="">不限</option><option value="has">有證照</option><option value="none">無證照</option></select><input id="rcert" placeholder="關鍵字，如 TOC-QA" style="width:130px"></label>
-<label>語言 <input id="rlang" placeholder="如 英文、日文" style="width:110px"></label>
-<label>期望薪資 <select id="rsal"><option value="">全部</option><option value="月薪">月薪</option><option value="時薪">時薪</option><option value="面議">面議</option><option value="未填">未填</option></select>
-<input id="rsmin" type="number" min="0" placeholder="最低" style="width:80px" disabled> ～ <input id="rsmax" type="number" min="0" placeholder="最高" style="width:80px" disabled></label>
-<label title="沒有逐段工作經歷：解析不出公司／職稱／期間（例如 C 打工平台沒有經歷欄位、自薦信是敘述文字），年資需人工確認">工作經歷 <select id="rexp"><option value="">全部</option><option value="none">沒有逐段經歷（需人工確認）</option><option value="has">有逐段經歷</option></select></label>
-<label>提醒 <select id="rwarn"><option value="">全部</option><option value="any">有提醒（紅色或灰色）</option><option value="act">有紅色 ⚠（需要處理）</option><option value="info">只有灰色 ⓘ（僅供參考）</option><option value="none">沒有提醒</option></select></label>
-<button id="rreset">重設條件</button>
-<label title="常用檢視：存好的欄位、排序與篩選條件">常用檢視 <select id="rview"><option value="">（預設檢視）</option></select></label>
-<button id="rcols" type="button" title="選擇要顯示的欄位、調整順序，或存成常用檢視">欄位與檢視…</button>
+<div id="p7" class="rsq">
+<div class="rsqgrid">
+<label>職缺<select id="rjob"><option value="">全部</option></select></label>
+<label>管道<select id="rch"><option value="">全部</option></select></label>
+<label>居住縣市<select id="rcounty"><option value="">全部</option></select></label>
+<label>正職年資至少（年）<input id="ryr" type="number" min="0" step="0.5"><span class="rsqsub"><input type="checkbox" id="ryu"> 含年資不明者</span></label>
+<label class="rsqwide">證照<span class="rsqpair"><select id="rcs"><option value="">不限</option><option value="has">有證照</option><option value="none">無證照</option></select><input id="rcert" placeholder="關鍵字，如 TOC-QA" aria-label="證照關鍵字"></span></label>
+<label>語言<input id="rlang" placeholder="如 英文、日文"></label>
+<label class="rsqwide">期望薪資<span class="rsqpair"><select id="rsal"><option value="">全部</option><option value="月薪">月薪</option><option value="時薪">時薪</option><option value="面議">面議</option><option value="未填">未填</option></select><input id="rsmin" type="number" min="0" placeholder="最低" aria-label="期望薪資最低" disabled>～<input id="rsmax" type="number" min="0" placeholder="最高" aria-label="期望薪資最高" disabled></span></label>
+<label title="沒有逐段工作經歷：解析不出公司／職稱／期間（例如 C 打工平台沒有經歷欄位、自薦信是敘述文字），年資需人工確認">工作經歷<select id="rexp"><option value="">全部</option><option value="none">沒有逐段經歷（需人工確認）</option><option value="has">有逐段經歷</option></select></label>
+<label>提醒<select id="rwarn"><option value="">全部</option><option value="any">有提醒（紅色或灰色）</option><option value="act">有紅色 ⚠（需要處理）</option><option value="info">只有灰色 ⓘ（僅供參考）</option><option value="none">沒有提醒</option></select></label>
 </div>
+<div class="bar rsqopt"><select id="rmode" aria-label="多行條件的比對方式" title="有多行條件時"><option value="all">全部條件都要命中</option><option value="any">命中任一條件</option></select>
+<button id="rfill" type="button" title="把上方所選職缺「評分設定」裡的必要條件與加分條件抄進搜尋框（會取代搜尋框原本的內容）">帶入職缺判定條件</button>
+<details id="rscope"><summary>搜尋範圍（預設不含自我推薦、連結）</summary><div id="rscopes"></div></details>
+<label title="有條件沒命中的人也列出來，在「命中」欄看每個人命中哪些"><input type="checkbox" id="rall"> 也列出沒有全部命中的人</label><span class="msg" id="rsmsg"></span></div>
+<div class="rsqtop"><textarea id="rq" rows="2" aria-label="關鍵字" placeholder="搜尋姓名、技能、經歷內容…　每行一個條件；同義詞用「|」或「或」隔開，例如 SQL | MySQL"></textarea>
+<div class="rsqbtns"><button id="rgo" class="primary" type="button" title="用目前的條件搜尋（Ctrl+Enter 也可以）">搜尋</button><button id="rreset" type="button" title="清掉關鍵字與所有篩選條件">清除</button></div></div></div>
+<div class="rsqlist"><span class="msg" id="rcount"></span><button id="rcols" type="button" title="選擇要顯示的欄位、調整順序">欄位檢視</button></div>
 <div class="wrap fit8" id="rwrap"><table id="rtable" class="fx"><colgroup><col style="width:8%"><col style="width:5.5%"><col style="width:16%"><col style="width:8.5%"><col style="width:6%"><col style="width:6.5%"><col style="width:5.5%"><col style="width:5%"><col style="width:5%"><col style="width:7%"><col style="width:7%"><col style="width:5%"><col style="width:6.5%"><col style="width:5.5%"></colgroup><thead><tr><th>職缺</th><th>姓名</th><th>聯絡資料</th><th>投遞</th><th>學歷</th><th>正職年資</th><th>技能</th><th>證照</th><th>語言</th><th>期望薪資</th><th>可到職日</th><th>作品集</th><th>工作經歷</th><th>提醒</th></tr></thead><tbody id="rrows"></tbody></table></div>
 </div><aside class="wbside" id="rdetail" aria-live="polite" aria-label="所選候選人"></aside></div>
 </div>
@@ -579,11 +596,6 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <span class="msg mmsg"></span>
 </div>
 </div>
-<div id="p18" class="page" hidden>
-<h1>郵件紀錄</h1>
-<div class="bar" id="logsw"><button type="button" data-log="dup">處理紀錄</button><button type="button" data-log="fix">修正紀錄</button></div>
-<div id="p18log"></div>
-</div>
 <div id="p4" class="page" hidden><div id="p4main"></div>
 
 </div>
@@ -591,6 +603,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div id="p15" class="page" hidden></div>
 <div id="p16" class="page" hidden></div>
 <div id="p17" class="page" hidden></div>
+<div id="p20" class="page" hidden></div>
 <div id="p5" class="page" hidden></div>
 <div id="p8" class="page" hidden></div>
 <div id="p13" class="page" hidden></div>
@@ -615,4 +628,5 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <script src="/web/resumes.js"></script>
 <script src="/web/mails.js"></script>
 <script src="/web/qa.js"></script>
+<script src="/web/records.js"></script>
 <script>startApp()</script></body></html>`;

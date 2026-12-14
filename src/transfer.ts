@@ -97,12 +97,12 @@ export function createTransfer(db: DatabaseSync, i: { key?: unknown; jobCode?: u
 }
 
 /**
- * 一次替多位建立應徵紀錄（2026-12-11 依使用者要求：跨職缺推薦勾選後「進面試」）。先全部檢查，任何一位不合規定就整批不存並說是哪一位；
+ * 一次替多位建立應徵紀錄（2026-12-11 依使用者要求：跨職缺推薦勾選後「面試」）。先全部檢查，任何一位不合規定就整批不存並說是哪一位；
  * 同一個交易寫入。回傳每筆的轉介 id 與它在匯入後的檔名（`人才庫轉介/<id>.eml`），呼叫端 importInbox 後用檔名找到新的候選人鍵。
  */
 export function createTransfers(db: DatabaseSync, items: Array<{ key?: unknown; jobCode?: unknown }>, reasonIn: unknown, now: Date = new Date()): { ok: true; created: Array<{ id: number; file: string; name: string; jobCode: string }> } | { ok: false; error: string } {
   const reason = String(reasonIn ?? '').trim();
-  if (!Array.isArray(items) || !items.length) return { ok: false, error: '請先勾選要進面試的人' };
+  if (!Array.isArray(items) || !items.length) return { ok: false, error: '請先勾選要面試的人' };
   if (items.length > 200) return { ok: false, error: '一次最多 200 位' };
   if (!reason) return { ok: false, error: '請填理由（例如：已電話確認有意願）' };
   if (reason.length > 1000) return { ok: false, error: '理由太長' };
@@ -126,7 +126,7 @@ export function createTransfers(db: DatabaseSync, items: Array<{ key?: unknown; 
     for (const { p, job } of plan) {
       const r = db.prepare('INSERT INTO job_transfers (source_sha, job_code, name, from_job, received_on, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(p.sha, job, p.name, p.fromJob, date, reason, at);
       const id = Number(r.lastInsertRowid);
-      db.prepare('INSERT INTO job_transfer_log (transfer_id, action, detail, reason, logged_at) VALUES (?, ?, ?, ?, ?)').run(id, 'create', JSON.stringify({ name: p.name, job: jobName(job), from: p.fromJob, date, via: '跨職缺推薦→進面試' }), reason, at);
+      db.prepare('INSERT INTO job_transfer_log (transfer_id, action, detail, reason, logged_at) VALUES (?, ?, ?, ?, ?)').run(id, 'create', JSON.stringify({ name: p.name, job: jobName(job), from: p.fromJob, date, via: '跨職缺推薦→面試' }), reason, at);
       created.push({ id, file: `人才庫轉介/${id}.eml`, name: p.name, jobCode: job });
     }
     db.exec('COMMIT');

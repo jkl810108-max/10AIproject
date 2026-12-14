@@ -11,7 +11,7 @@ import { applyManualResumes, applyReturnedResumes, loadManualResumes, loadReturn
 import { POLICY } from './policy.ts';
 import { applyTransfers, loadTransfers } from './transfer.ts';
 
-/** 人資規則選項（第 4 題）：選「不存」的欄位在匯入時清空（放在人工修正之後，修正填的也不留）。預設都存。 */
+/** 規則設定（第 4 題）：選「不存」的欄位在匯入時清空（放在人工修正之後，修正填的也不留）。預設都存。 */
 function applyPrivacy(results: IngestResult[]): void {
   for (const r of results) {
     const s = r.submission;

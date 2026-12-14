@@ -20,7 +20,7 @@ export interface DashJob {
 export interface Dashboard {
   scope: DashScope; asOf: string; from: string | null; to: string | null;
   filter: ReportFilter; filtered: boolean;
-  /** 這批履歷（期間＋篩選）的後續：投遞封數、人＋職缺、符合必要條件、條件待確認、未達、進面試、備取、不適合、尚未覆核、已回覆。 */
+  /** 這批履歷（期間＋篩選）的後續：投遞封數、人＋職缺、符合必要條件、條件待確認、未達、面試、備取、不適合、待覆核、已回覆。 */
   cohort: { resumes: number; applications: number; pass: number; pending: number; fail: number; unscored: number; interview: number; backup: number; unsuitable: number; undecided: number; replied: number };
   /** 篩選選單的選項（全部資料）。 */
   options: { counties: string[]; channels: string[] };
@@ -74,14 +74,14 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all', opt: 
     jobs,
     todo: {
       overdue: all.overdue.length, ...odAll, undecided: undecidedOf(all.jobs), reviewQueue: reviewQueueOf(db), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length,
-      // 人資規則選項（第 5 題 a）：有設保存期限才列
+      // 規則設定（第 5 題 a）：有設保存期限才列
       ...(POLICY.retention.months ? { retention: { months: POLICY.retention.months, count: retentionDue(db).length } } : {}),
     },
     channelGroups: rep.channelGroups, minSample: rep.minSample, metricLabel: rep.metricLabel, overdueDays: rep.overdueDays,
   };
 }
 
-/** 履歷覆核頁要處理的人數（左側徽章）：尚未覆核、且系統判定不是未達（未達不列在履歷覆核，2026-12-11 依使用者要求）。 */
+/** 履歷覆核頁要處理的人數（左側徽章）：待覆核、且系統判定不是未達（未達不列在履歷覆核，2026-12-11 依使用者要求）。 */
 export function reviewQueueOf(db: DatabaseSync): number {
   const r = db.prepare(`SELECT COUNT(*) n FROM candidates c
     LEFT JOIN evaluations e ON e.candidate_key = c.candidate_key AND e.kind = 'applied'

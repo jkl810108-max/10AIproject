@@ -41,7 +41,7 @@ function splitList(s){const a=String(s).split(/[、，,；;\n]+/).map(x=>x.trim(
 function cellPop(preview,head,lines,wrap){const b=tipBtn('','cellpop',head,lines);b.title='點一下看完整內容，再點一下關閉';b.replaceChildren(wrap?el('span',{className:'pvw',textContent:preview}):el('span',{className:'pv',textContent:'▸ '+preview}));return b}
 const none=()=>el('span',{className:'dim',textContent:'—'});
 window.jobNames={};window.jobName=(c)=>c?(window.jobNames[c]||c):'未對應職缺';window.loadJobNames=async()=>{try{const m=await (await fetch('/api/search-presets')).json();window.jobNames={};(m.jobs||[]).forEach(j=>{window.jobNames[j.code]=j.title})}catch(e){}};window.loadJobNames();
-// 人資規則選項的目前值（理由是否必填、主管名單欄位等畫面要用）；改了選項後重載
+// 規則設定的目前值（理由是否必填、主管名單欄位等畫面要用）；改了選項後重載
 window.POL={};window.loadPolicyValues=async()=>{try{window.POL=(await (await fetch('/api/policy')).json()).values||{}}catch(e){}};window.loadPolicyValues();
 // 系統重開提示：每 5 秒比對啟動代號，不同時在右下角顯示「重新整理」提示（不自動重載，避免打斷操作）
 let bootId=null;const bootTip=el('div',{className:'boottip',hidden:true},el('span',{textContent:'系統已更新。'}),el('button',{className:'primary',textContent:'重新整理',onclick:()=>location.reload()}),el('button',{textContent:'稍後',onclick:()=>{bootTip.hidden=true}}));document.body.append(bootTip);
@@ -51,12 +51,13 @@ window.refreshAfterRules=async()=>{await window.loadJobNames();await window.load
 const H={'X-Requested-By':'recruit-ui'};
 function logIt(r,sel){const l=$(sel||'#log');l.className='log '+(r.ok?'ok':'err');l.textContent=(r.ok?'成功：':'未完成：')+r.message+(r.errors&&r.errors.length?'\n- '+r.errors.join('\n- '):'')}
 async function busy(on){document.querySelectorAll('button').forEach(b=>b.disabled=on)}
-const ALIAS={p7:'p1',p6:'p3',p2:'p4',p11:'p3',p12:'p3',p3u:'p3'},SUBS={p1:['p7'],p3:['p6','p11','p12']};
+const ALIAS={p7:'p1',p6:'p3',p2:'p4',p11:'p3',p12:'p3',p3u:'p3',p18:'p20'},SUBS={p1:['p7'],p3:['p6','p11','p12']};
 // 郵件匣上方的切換按鈕（2026-12-14 依使用者要求）：匯入資料／無法判別／人工履歷／履歷修正／垃圾桶，一次顯示一塊
 const MAILTAB={p6:'fix',p11:'conv',p12:'trash',p3u:'unk'};let mailShown='imp';
 window.showMail=(name)=>{mailShown=name;for(const b of document.querySelectorAll('#mailsw button')){const on=b.dataset.mail===name;b.classList.toggle('primary',on);b.setAttribute('aria-pressed',String(on));if(on&&!$('#p3').hidden)$('#crumb').textContent='郵件匣 / '+b.textContent}for(const x of document.querySelectorAll('.mailpane'))x.hidden=x.dataset.mail!==name};
 document.querySelectorAll('#mailsw button').forEach(b=>b.onclick=()=>window.showMail(b.dataset.mail));
-function showPage(id){if(id==='p6'){const f=document.getElementById('fold-dup');if(f)f.open=true}const mt=MAILTAB[id];const sec=id==='p7'?id:null;if(ALIAS[id])id=ALIAS[id];document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.firstChild.textContent;else if(id==='p19')$('#crumb').textContent='首頁';history.replaceState(null,'','#'+id);if(id==='p3')window.showMail(mt||mailShown);const H2=window.pageHooks||{};const ps=[id,...(SUBS[id]||[])].map(x=>H2[x]?Promise.resolve(H2[x]()).catch(()=>{}):null);if(sec)Promise.all(ps).then(()=>document.getElementById(sec).scrollIntoView({block:'start'}))}
+const RVTAB={p14:'面試',p15:'備取',p16:'不適合'}; // 履歷覆核的子分頁
+function showPage(id){if(id==='p6'){const f=document.getElementById('tab-fold-dup');if(f)f.click()}const mt=MAILTAB[id];const sec=id==='p7'?id:null;if(ALIAS[id])id=ALIAS[id];document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===(RVTAB[id]?'p4':id)));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.firstChild.textContent;else if(id==='p19')$('#crumb').textContent='首頁';if(RVTAB[id])$('#crumb').textContent='履歷覆核 / '+RVTAB[id];history.replaceState(null,'','#'+id);if(id==='p3')window.showMail(mt||mailShown);const H2=window.pageHooks||{};const ps=[id,...(SUBS[id]||[])].map(x=>H2[x]?Promise.resolve(H2[x]()).catch(()=>{}):null);if(sec)Promise.all(ps).then(()=>document.getElementById(sec).scrollIntoView({block:'start'}))}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
 // 首頁（p19，2026-12-14 依使用者要求）：由左上角標誌進入；教學步驟點一下只跳出說明，不換頁
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>showPage(b.dataset.go));
@@ -70,7 +71,7 @@ window.loadAiStatus=async()=>{try{const j=await (await fetch('/api/ai')).json();
 window.aiBtn=(task,label,run)=>{const b=el('button',{type:'button',className:'aibtn aibtn-'+task,textContent:'✦ '+label,title:'AI 建議（僅供參考，要您確認後才會使用）'});b.onclick=async(e)=>{e.preventDefault();e.stopPropagation();await run(b)};return b};
 window.aiCall=async(task,body,btn)=>{const t=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='AI 處理中…'}try{const r=await fetch('/api/ai/'+task,{method:'POST',headers:{'X-Requested-By':'recruit-ui','Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json();if(!j.ok)window.toast(j.error||'AI 呼叫失敗');return j}catch(e){window.toast('AI 呼叫失敗');return {ok:false,error:'AI 呼叫失敗'}}finally{if(btn){btn.disabled=false;btn.textContent=t}}};
 window.aiNote=(t)=>el('div',{className:'ainote',textContent:'✦ '+(t||'AI 建議（僅供參考，請確認後再使用）')});
-function startApp(){notifyOnce();window.loadAiStatus();showPage(/^#p([1-9]|1[0-9])$/.test(location.hash)?location.hash.slice(1):'p19');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}
+function startApp(){notifyOnce();window.loadAiStatus();showPage(/^#p([1-9]|1[0-9]|20)$/.test(location.hash)?location.hash.slice(1):'p19');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}
 
 // 釘選上方選單（2026-12-10）：選單在上方時可固定在頂端；記在這個瀏覽器（localStorage），下次打開沿用
 (function(){const b=document.getElementById('pinbtn');if(!b)return;const set=(on)=>{document.body.classList.toggle('pinned',on);b.setAttribute('aria-pressed',String(on));b.textContent=on?'📌 取消釘選':'📌 釘選選單';try{localStorage.setItem('pinTop',on?'1':'0')}catch(e){}};let on=false;try{on=localStorage.getItem('pinTop')==='1'}catch(e){}set(on);b.onclick=(e)=>{e.stopPropagation();set(!document.body.classList.contains('pinned'))}})();

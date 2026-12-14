@@ -59,7 +59,7 @@ export function parseD(html: string): Submission {
   s.phone = get(/聯絡方式電話[:：]\s*(.+)$/);
   s.email = get(/^Email[:：]\s*(\S+)/);
   s.desiredLocation = get(/^希望工作地[:：]\s*(.+)$/);
-  // D 無居住地欄位，僅有希望工作地。人資規則選項（第 13 題）：預設改看希望工作地；選「當作沒寫」時留空
+  // D 無居住地欄位，僅有希望工作地。規則設定（第 13 題）：預設改看希望工作地；選「當作沒寫」時留空
   if (POLICY.flags.dResidence === 'desired') s.residence = s.desiredLocation;
   s.availableDate = get(/^可到職日[:：]\s*(.+)$/);
   s.desiredSalary = get(/^希望待遇[:：]\s*(.+)$/);
@@ -70,7 +70,7 @@ export function parseD(html: string): Submission {
   const li = lines.findIndex((l) => l.startsWith('語言能力'));
   if (li >= 0) s.languages = [lines[li].replace(/^語言能力/, ''), lines[li + 1] ?? ''].filter(Boolean).join('；');
   s.autobiography = get(/^自傳與備註(.+)$/);
-  s.warnings.push(POLICY.flags.dResidence === 'desired' ? 'D 人才網：無居住地欄位，通勤判斷以希望工作地為準時需人工確認' : 'D 人才網：無居住地欄位，依人資規則選項當作沒寫居住地');
+  s.warnings.push(POLICY.flags.dResidence === 'desired' ? 'D 人才網：無居住地欄位，通勤判斷以希望工作地為準時需人工確認' : 'D 人才網：無居住地欄位，依規則設定當作沒寫居住地');
 
   // 工作經驗：「Taiwan－公司 ：職稱 (2022年)」後接工作內容，可能多段連在一起
   const wi = lines.findIndex((l) => l.startsWith('工作經驗'));

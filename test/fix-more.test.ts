@@ -48,10 +48,10 @@ before(async () => {
 after(async () => { await new Promise((r) => server.close(r)); rmSync(tmp, { recursive: true, force: true }); });
 
 describe('#43 修正應徵職缺、學歷、經歷', () => {
-  it('應徵職缺：改成其他職缺後，新職缺是尚未覆核；紀錄顯示職缺名稱', async () => {
+  it('應徵職缺：改成其他職缺後，新職缺是待覆核；紀錄顯示職缺名稱', async () => {
     const before = candOf('0955000001');
     assert.equal(before[0].job_code, 'J01');
-    assert.equal((await post('/api/review', { key: before[0].candidate_key, decision: '進面試', reason: '條件符合' })).status, 200);
+    assert.equal((await post('/api/review', { key: before[0].candidate_key, decision: '面試', reason: '條件符合' })).status, 200);
     const r = await post('/api/fix', { sha: shaOf('0955000001'), field: 'jobCode', value: 'J02', reason: '信件主旨寫錯，實際應徵前端' });
     assert.equal(r.status, 200, await r.clone().text());
     const now = candOf('0955000001');
@@ -59,7 +59,7 @@ describe('#43 修正應徵職缺、學歷、經歷', () => {
     assert.equal(now[0].job_code, 'J02');
     assert.equal(withDb((db) => db.prepare('SELECT decision FROM manual_review WHERE candidate_key = ?').get(now[0].candidate_key as string)), undefined, '新職缺不沿用原決定');
     const c = ((await (await fetch(`${base}/api/candidates`)).json()) as Array<{ key: string; previousReviews: Array<{ decision: string }> }>).find((x) => x.key === now[0].candidate_key)!;
-    assert.equal(c.previousReviews[0]?.decision, '進面試', '原職缺的覆核紀錄列為僅供查閱');
+    assert.equal(c.previousReviews[0]?.decision, '面試', '原職缺的覆核紀錄列為僅供查閱');
     const log = withDb(correctionLog).find((l) => l.field === '應徵職缺')!;
     assert.equal(log.oldValue, 'Java 後端工程師');
     assert.equal(log.newValue, '前端工程師');

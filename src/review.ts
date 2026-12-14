@@ -1,4 +1,4 @@
-// 人工覆核：專員勾「進面試／備取／不適合」並寫理由；婉拒信只產草稿；主管名單只含進面試者且不含聯絡方式與敏感欄位。
+// 人工覆核：專員勾「面試／備取／不適合」並寫理由；婉拒信只產草稿；主管名單只含面試者且不含聯絡方式與敏感欄位。
 import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
@@ -8,7 +8,7 @@ import { POLICY, fillTemplate, overdueOf } from './policy.ts';
 import { loadRules } from './rules.ts';
 import { rankWarnings } from './lib/warnings.ts';
 
-export const DECISIONS = ['進面試', '備取', '不適合'] as const;
+export const DECISIONS = ['面試', '備取', '不適合'] as const;
 export type Decision = (typeof DECISIONS)[number];
 
 type Row = Record<string, unknown>;
@@ -21,9 +21,9 @@ export interface CandidateRow {
   firstReceivedAt: string; overdue: boolean; daysElapsed: number; warnings: string[]; warnAction: number; securityFlags: string[];
   /** 逾期且是上週以前收件的積件（收件日早於統計期間＝基準日前 7 天；與週報的「逾期積件」同一算法）。 */
   overdueBacklog: boolean;
-  /** 逾期天數的單位（人資規則選項：日曆天＝「天」、工作天＝「個工作天」）。 */
+  /** 逾期天數的單位（規則設定：日曆天＝「天」、工作天＝「個工作天」）。 */
   dayUnit: string;
-  /** 這個職缺的覆核期限（天數；個別職缺可在評分條件設定改）。 */ overdueLimit: number;
+  /** 這個職缺的覆核期限（天數；個別職缺可在評分設定改）。 */ overdueLimit: number;
   decision: Decision | null; reason: string; note: string; repliedAt: string | null;
   /** 各階段備註（面試／備取／不適合各自一則；覆核階段的備註是 reason）。 */
   stageNotes: StageNotes;
@@ -174,7 +174,7 @@ export function listCandidates(db: DatabaseSync): CandidateRow[] {
   }).map((o) => o.p);
   const rulesJobs = loadRules().jobs;
   return rows.map((r) => {
-    // 逾期：與週報同一套算法（人資規則選項：日曆天／工作天、標了決定是否停止提醒；預設＝日曆天、標決定或勾已回覆就停）
+    // 逾期：與週報同一套算法（規則設定：日曆天／工作天、標了決定是否停止提醒；預設＝日曆天、標決定或勾已回覆就停）
     const od = overdueOf(REPORT_CONFIG.asOf, (r.first_received_at as string).slice(0, 10), { decision: r.decision, replied_at: r.replied_at }, rulesJobs[r.job_code as string]?.overdue);
     return {
       key: r.candidate_key as string, jobCode: r.job_code as string, jobTitle: jobTitle(r.job_code as string), name: r.name as string,
@@ -209,7 +209,7 @@ function prepareReview(db: DatabaseSync, input: ReviewInput, stamp: string): Pre
   if (decision !== null && !(DECISIONS as readonly string[]).includes(decision)) return `決定只能是：${DECISIONS.join('、')}`;
   const reason = String(input.reason ?? (cur.reason as string) ?? '').trim();
   const note = String(input.note ?? (cur.note as string) ?? '').trim();
-  // 人資規則選項（第 6 題 a）
+  // 規則設定（第 6 題 a）
   const need = POLICY.review.reasonRequired === 'all' ? decision !== null : POLICY.review.reasonRequired === 'unsuitable' ? decision === '不適合' : false;
   if (need && !reason) return POLICY.review.reasonRequired === 'unsuitable' ? '請寫一句理由（標「不適合」時理由必填）' : '請寫一句理由（勾選決定時理由必填）';
   const replied = input.replied === undefined ? ((cur.replied_at as string) ?? null) : input.replied ? ((cur.replied_at as string) ?? stamp) : null;
@@ -233,7 +233,7 @@ function writeReview(db: DatabaseSync, p: Prepared, stamp: string): void {
   db.prepare('INSERT INTO review_log (candidate_key, decision, reason, note, replied_at, logged_at, stage_notes) VALUES (?,?,?,?,?,?,?)').run(p.key, p.decision, p.reason, p.note, p.replied, stamp, p.stage);
 }
 
-/** 儲存人工覆核。只改有傳進來的欄位；理由是否必填依人資規則選項。每次異動另存歷史。 */
+/** 儲存人工覆核。只改有傳進來的欄位；理由是否必填依規則設定。每次異動另存歷史。 */
 export function saveReview(db: DatabaseSync, input: ReviewInput, now: Date = new Date()): SaveResult {
   return saveReviews(db, [input], now);
 }
@@ -258,15 +258,15 @@ export function saveReviews(db: DatabaseSync, inputs: ReviewInput[], now: Date =
   return { ok: true };
 }
 
-/** 婉拒信內文範本（config/rejection-template.txt，在「人資規則選項」編輯）。 */
+/** 婉拒信內文範本（config/rejection-template.txt，在「規則設定」編輯）。 */
 const currentTemplate = (): string => POLICY.templates.rejectionBody ?? '';
 
-/** 各決定的信件草稿（2026-12-11 依使用者要求：面試邀約信、備取通知信、婉拒信）。範本在「人資規則選項」→範本。 */
-export const DRAFT_KINDS = { 進面試: '面試邀約信', 備取: '備取通知信', 不適合: '婉拒信' } as const;
+/** 各決定的信件草稿（2026-12-11 依使用者要求：面試信、備取信、婉拒信）。範本在「規則設定」→範本。 */
+export const DRAFT_KINDS = { 面試: '面試信', 備取: '備取信', 不適合: '婉拒信' } as const;
 export type DraftDecision = keyof typeof DRAFT_KINDS;
 const draftTemplate = (d: DraftDecision): { subject: string; body: string } => {
   const t = POLICY.templates;
-  return d === '進面試' ? { subject: t.interviewSubject, body: t.interviewBody } : d === '備取' ? { subject: t.backupSubject, body: t.backupBody } : { subject: t.rejectionSubject, body: currentTemplate() };
+  return d === '面試' ? { subject: t.interviewSubject, body: t.interviewBody } : d === '備取' ? { subject: t.backupSubject, body: t.backupBody } : { subject: t.rejectionSubject, body: currentTemplate() };
 };
 /** 信件草稿：只有專員已標該決定（代表已看過）才產生；不含判斷理由；系統絕不寄送。 */
 export function decisionDraft(db: DatabaseSync, key: string, decision: string): { ok: true; subject: string; to: string; body: string } | { ok: false; error: string } {
@@ -318,12 +318,12 @@ export function rejectionDrafts(db: DatabaseSync, template: string = currentTemp
 
 export interface ManagerRow { name: string; jobCode: string; job: string; decision: string; education: string; fulltime: string; reason: string; links: string[] }
 
-/** 給用人主管的名單：預設只含「進面試」（人資規則選項可加「備取」、可不列作品集）；不含電話、Email、性別、年齡等。 */
+/** 給用人主管的名單：預設只含「面試」（規則設定可加「備取」、可不列作品集）；不含電話、Email、性別、年齡等。 */
 export function managerList(db: DatabaseSync): ManagerRow[] {
   const rows = db.prepare(`SELECT c.candidate_key k, c.name, c.job_code, c.fulltime_months, c.fulltime_unknown_count, c.fulltime_tentative_count, c.primary_submission_id pid,
     (SELECT free_text_experience FROM submissions WHERE id = c.primary_submission_id) free_text, (SELECT COUNT(*) FROM experiences WHERE submission_id = c.primary_submission_id) exp_count, m.reason, m.decision
     FROM manual_review m JOIN candidates c ON c.candidate_key = m.candidate_key
-    WHERE m.decision IN (${POLICY.review.managerBackup ? "'進面試','備取'" : "'進面試'"}) ORDER BY c.job_code, m.decision DESC, c.first_received_at`).all() as Row[];
+    WHERE m.decision IN (${POLICY.review.managerBackup ? "'面試','備取'" : "'面試'"}) ORDER BY c.job_code, m.decision DESC, c.first_received_at`).all() as Row[];
   const sub = db.prepare('SELECT education, portfolio_urls FROM submissions WHERE id = ?');
   return rows.map((r) => {
     const s = sub.get(r.pid as number) as Row;

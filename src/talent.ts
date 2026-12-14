@@ -1,6 +1,6 @@
 // 人才庫回撈（暫定，config/rules.json 的 talentPool）：
 // - 名單：曾在任一職缺被您標「備取」或「不適合」的人，目前符合其他「開放中」職缺的全部必要條件（＝建議推薦）。
-// - 主動提醒：在「評分條件設定」試算或儲存時（例如重新開放職缺、放寬條件），列出「原本不符合、依新條件變成符合」的這些人。
+// - 主動提醒：在「評分設定」試算或儲存時（例如重新開放職缺、放寬條件），列出「原本不符合、依新條件變成符合」的這些人。
 // 只提醒，不改任何人工決定與理由；同一人投多個職缺時，以「人」為單位合併。
 import type { DatabaseSync } from 'node:sqlite';
 import { personGroupsOf } from './dupes.ts';
@@ -36,7 +36,7 @@ function pastDecisions(db: DatabaseSync, decisions: string[]): { root: (k: strin
 
 /** 人才庫名單：曾標備取／不適合、目前符合其他開放中職缺（已關閉的職缺本來就不產生推薦）。 */
 export function talentPool(db: DatabaseSync, rules: RulesFile): TalentRow[] {
-  if (!POLICY.retention.talentPool) return []; // 人資規則選項（第 5 題 c）
+  if (!POLICY.retention.talentPool) return []; // 規則設定（第 5 題 c）
   const { root, byRoot } = pastDecisions(db, talentDecisions(rules));
   if (!byRoot.size) return [];
   const recs = db.prepare(`SELECT e.candidate_key k, e.job_code, e.detail, c.name FROM evaluations e JOIN candidates c ON c.candidate_key = e.candidate_key
@@ -55,7 +55,7 @@ export function talentPool(db: DatabaseSync, rules: RulesFile): TalentRow[] {
 
 /** 主動提醒：改條件前後比較，列出「依新條件才變成符合」的備取／不適合者（原應徵職缺或其他職缺）。 */
 export function newlyQualified(db: DatabaseSync, rules: RulesFile, before: JudgeOutput, after: JudgeOutput): TalentAlert[] {
-  if (!POLICY.retention.talentPool) return []; // 人資規則選項（第 5 題 c）
+  if (!POLICY.retention.talentPool) return []; // 規則設定（第 5 題 c）
   const { root, byRoot } = pastDecisions(db, talentDecisions(rules));
   if (!byRoot.size) return [];
   const passes = (o: JudgeOutput): Map<string, { key: string; job: string; via: TalentAlert['via'] }> => {

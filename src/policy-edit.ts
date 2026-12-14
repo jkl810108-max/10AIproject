@@ -1,5 +1,5 @@
-// 「人資規則選項」分頁的後端（2026-12-08）：讀取、試算（不寫檔）、儲存（原因必填、版本要對上、先備份）、還原。
-// 做法比照「評分條件設定」（src/rules-edit.ts）。試算：在交易裡用新選項重算判定並寫入，算完週報與覆核清單後整個 ROLLBACK，資料庫不會改變。
+// 「規則設定」分頁的後端（2026-12-08）：讀取、試算（不寫檔）、儲存（原因必填、版本要對上、先備份）、還原。
+// 做法比照「評分設定」（src/rules-edit.ts）。試算：在交易裡用新選項重算判定並寫入，算完週報與覆核清單後整個 ROLLBACK，資料庫不會改變。
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -49,7 +49,7 @@ const judgeChanged = changed(JUDGE_KEYS);
 const reimportChanged = changed(REIMPORT_KEYS);
 const hasInbox = (dbPath: string): boolean => existsSync(inboxDirOf(dbPath)) && readdirSync(inboxDirOf(dbPath)).length > 0;
 
-/** 已在「評分條件設定」可以切換的相關做法（這一頁只顯示目前值，不重複提供修改）。 */
+/** 已在「評分設定」可以切換的相關做法（這一頁只顯示目前值，不重複提供修改）。 */
 function linked(rules: RulesFile): Array<{ q: string; label: string; value: string }> {
   const sched = Object.entries(rules.jobs).flatMap(([code, j]) => j.must.filter((m) => m.type === 'schedule' || (m.type === 'manual' && m.showSchedule)).map((m) => ({ code, m })));
   return [
@@ -150,7 +150,7 @@ export function previewPolicy(db: DatabaseSync, input: unknown) {
 function formatPolicy(v: PolicyValues, version: number): string {
   const f = toFile(v, { ...POLICY, version });
   delete f.templates.rejectionBody; // 婉拒信內文另存在 rejection-template.txt
-  return JSON.stringify({ ...f, note: f.note ?? '【暫定】人資確認問題中尚未定案的做法；預設＝系統原本的做法。請在網頁「人資規則選項」分頁修改（會留修改紀錄、可還原）。' }, null, 2) + '\n';
+  return JSON.stringify({ ...f, note: f.note ?? '【暫定】人資確認問題中尚未定案的做法；預設＝系統原本的做法。請在網頁「規則設定」分頁修改（會留修改紀錄、可還原）。' }, null, 2) + '\n';
 }
 
 function writeValues(db: DatabaseSync, next: PolicyValues, reason: string, historyDir: string, dbPath: string | undefined, restoredFrom?: string) {

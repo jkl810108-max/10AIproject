@@ -1,4 +1,4 @@
-// 人資規則選項（2026-12-08 第二批，《人資確認問題》第 4、5、6、9、10、13 題）：預設＝原本的做法，切換後才改變。
+// 規則設定（2026-12-08 第二批，《人資確認問題》第 4、5、6、9、10、13 題）：預設＝原本的做法，切換後才改變。
 // 一律用 withPolicy() 暫時套用（不寫檔）；匯入用暫存資料庫（data/test-*），不動正式資料與 config。
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -34,7 +34,7 @@ const texts = (f: ReturnType<typeof computeFlags>, kind: string) => f.filter((x)
 const J01 = JOBS.find((j) => j.code === 'J01')!;
 const J06 = JOBS.find((j) => j.code === 'J06')!;
 
-describe('人資規則選項：年資（第 10 題）', () => {
+describe('規則設定：年資（第 10 題）', () => {
   it('頭尾月份：預設都算；可改只算相差', () => {
     assert.equal(monthsBetween('2024-01', '2024-12'), 12);
     withPolicy(with_({ monthCount: 'exclusive' }), () => {
@@ -55,7 +55,7 @@ describe('人資規則選項：年資（第 10 題）', () => {
   });
 });
 
-describe('人資規則選項：提醒（第 13 題）', () => {
+describe('規則設定：提醒（第 13 題）', () => {
   it('沒寫居住地：預設提醒；可關', () => {
     const v = view({ residence: '' });
     assert.match(texts(computeFlags(v, J01, '2026-10-05'), 'commute'), /居住地未提供/);
@@ -86,7 +86,7 @@ describe('人資規則選項：提醒（第 13 題）', () => {
   });
 });
 
-describe('人資規則選項：個資（第 4 題）', () => {
+describe('規則設定：個資（第 4 題）', () => {
   it('駕照不存：駕照條件一律電話確認', () => {
     const rules = loadRules();
     const v = view({ jobCode: 'J06', appliedJobs: ['J06'], driverLicense: '普通小型車' });
@@ -111,7 +111,7 @@ describe('人資規則選項：個資（第 4 題）', () => {
   });
 });
 
-describe('人資規則選項：投遞時間（第 6 題）', { skip: SKIP }, () => {
+describe('規則設定：投遞時間（第 6 題）', { skip: SKIP }, () => {
   it('A 人力銀行可改用通知信時間；B 可不補時分', () => {
     const files = readdirSync(SAMPLE_DIR as string).filter((f) => f.endsWith('.eml')).map((f) => join(SAMPLE_DIR as string, f));
     const res = files.map((f) => ({ f, r: ingestFile(f) }));
@@ -130,7 +130,7 @@ describe('人資規則選項：投遞時間（第 6 題）', { skip: SKIP }, () 
   });
 });
 
-describe('人資規則選項：保存與再聯絡（第 5 題，範例信件）', { skip: SKIP }, () => {
+describe('規則設定：保存與再聯絡（第 5 題，範例信件）', { skip: SKIP }, () => {
   const p = join(tmp, 'ret.db');
   it('不比對沒投的職缺：沒有跨職缺推薦；人才庫可關', () => {
     importDir(SAMPLE_DIR as string, p);
@@ -142,7 +142,7 @@ describe('人資規則選項：保存與再聯絡（第 5 題，範例信件）'
       withPolicy(with_({ talentPool: false }), () => assert.deepEqual(talentPool(db, loadRules()), []));
     } finally { db.close(); }
   });
-  it('保存期限：預設不設；設了只列最後投遞早於期限、沒進面試的人', () => {
+  it('保存期限：預設不設；設了只列最後投遞早於期限、沒面試的人', () => {
     assert.equal(monthsBefore('2026-10-05', 1), '2026-09-05');
     assert.equal(monthsBefore('2026-03-31', 1), '2026-02-28');
     const db = openDb(p);

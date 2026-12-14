@@ -26,7 +26,7 @@ export interface MustRule {
 
 /** weight：加分權重（2026-12-10 依使用者要求；不設＝1 分，排序與原本相同）。 */
 export interface BonusRule { id: string; label: string; type: BonusType; groups?: string[][]; min?: number; weight?: number }
-/** 個別職缺的覆核期限（2026-12-10 依使用者要求）：沒設＝用人資規則選項的天數與單位。 */
+/** 個別職缺的覆核期限（2026-12-10 依使用者要求）：沒設＝用規則設定的天數與單位。 */
 export interface JobOverdue { days?: number; unit?: 'calendar' | 'workday' }
 /** closed：職缺已關閉（招滿或下架）→ 不再把其他職缺的應徵者推薦過來；原本投這個職缺的人仍照常判定（暫定）。
  *  overdue：這個職缺「履歷待覆核」的期限；reviewFields：履歷覆核時優先顯示的履歷欄位（RESUME_FIELD_KEYS）。 */

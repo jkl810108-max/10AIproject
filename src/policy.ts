@@ -1,6 +1,6 @@
-// 人資規則選項（2026-12-08 依使用者要求新增；config/policy.json，皆為暫定）。
+// 規則設定（2026-12-08 依使用者要求新增；config/policy.json，皆為暫定）。
 // 《人資確認問題》中系統原本寫死的暫定做法，做成可切換的選項：**預設值＝原本的做法**（不切換時結果完全不變），
-// 人資回覆後由專員在「人資規則選項」分頁切換。逾期天數、管道指標、樣本門檻仍存在 config/report.json（REPORT_CONFIG），
+// 人資回覆後由專員在「規則設定」分頁切換。逾期天數、管道指標、樣本門檻仍存在 config/report.json（REPORT_CONFIG），
 // 這一頁一起編輯。程式要用這些做法時一律讀這裡（POLICY／policyValues()），不要在別處再寫死。
 import { existsSync, readFileSync } from 'node:fs';
 import { configFile } from './lib/config-dir.ts';
@@ -42,7 +42,7 @@ export interface PolicyFile {
   review: { reasonRequired: 'all' | 'unsuitable' | 'none'; managerBackup: boolean; managerPortfolio: boolean };
   /** 範本。婉拒信內文另存在 config/rejection-template.txt（rejectionBody 只在記憶體，不寫進 policy.json）。 */
   templates: { rejectionSubject: string; managerMail: string; rejectionBody?: string; inquiryMail: string;
-    /** 面試邀約信、備取通知信（2026-12-11 依使用者要求，面試／備取頁的信件草稿）。系統只產生草稿、不寄信。 */
+    /** 面試信、備取信（2026-12-11 依使用者要求，面試／備取頁的信件草稿）。系統只產生草稿、不寄信。 */
     interviewSubject: string; interviewBody: string; backupSubject: string; backupBody: string };
 }
 
@@ -74,7 +74,7 @@ export const REJECTION_VARS = ['姓名', '職缺'];
 /** 人才庫轉介：詢問應徵意願的信件草稿（2026-12-10）。只寫職缺名稱，不替公司做承諾；系統不寄信。 */
 export const DEFAULT_INQUIRY_MAIL = '主旨：{職缺} 職缺應徵意願詢問\n\n{姓名} 您好：\n\n感謝您先前應徵本公司的「{原應徵職缺}」職缺。\n我們目前有「{職缺}」職缺，想請問您是否有意願應徵？\n如有意願，請直接回覆此信告知。\n\n謝謝。';
 export const INQUIRY_VARS = ['姓名', '職缺', '原應徵職缺'];
-/** 面試邀約信、備取通知信的預設內容（2026-12-11）。只寫事實與待填欄位，不替公司做對外承諾；面試時間等由專員自行填寫。 */
+/** 面試信、備取信的預設內容（2026-12-11）。只寫事實與待填欄位，不替公司做對外承諾；面試時間等由專員自行填寫。 */
 export const DEFAULT_INTERVIEW_SUBJECT = '面試邀約｜{職缺}';
 export const DEFAULT_INTERVIEW_BODY = '{姓名} 您好：\n\n感謝您應徵本公司「{職缺}」職務。\n我們看過您的資料後，想邀請您參加面試，安排如下：\n\n面試時間：（請填寫）\n面試地點／方式：（請填寫）\n聯絡人：（請填寫）\n\n如時間不便，請直接回覆此信告知。\n\n招募團隊 敬上';
 export const DEFAULT_BACKUP_SUBJECT = '應徵進度通知｜{職缺}';
@@ -120,12 +120,12 @@ const YES_NO = (yes: string, no: string): Choice[] => [['false', no], ['true', y
 export const OPTIONS: OptionDef[] = [
   { key: 'overdueDays', group: '逾期與回覆', q: '第 9 題', label: '收到幾天沒處理算逾期', kind: 'number', min: 1, max: 30, help: '預設 3 天。' },
   { key: 'overdueUnit', group: '逾期與回覆', q: '第 9 題 a（G24）', label: '天數怎麼算', kind: 'select', choices: [['calendar', '日曆天（含週末）'], ['workday', '工作天（週一到週五，不扣國定假日）']], help: '工作天只扣週六日；國定假日系統不知道，仍會算進去。' },
-  { key: 'overdueStopOn', group: '逾期與回覆', q: '第 9 題 c（G25a）', label: '什麼時候停止逾期提醒', kind: 'select', choices: [['decision_or_replied', '標了決定（進面試／備取／不適合）或勾「已回覆」'], ['replied', '一定要勾「已回覆」']], help: '選「一定要勾已回覆」時，標了決定但還沒回覆應徵者的人仍算逾期。' },
+  { key: 'overdueStopOn', group: '逾期與回覆', q: '第 9 題 c（G25a）', label: '什麼時候停止逾期提醒', kind: 'select', choices: [['decision_or_replied', '標了決定（面試／備取／不適合）或勾「已回覆」'], ['replied', '一定要勾「已回覆」']], help: '選「一定要勾已回覆」時，標了決定但還沒回覆應徵者的人仍算逾期。' },
   { key: 'maxPerPerson', group: '跨職缺推薦', q: '第 14 題 b（E17）', label: '每人最多推薦幾個職缺', kind: 'select', choices: [['', '不設上限'], ['1', '1 個'], ['2', '2 個'], ['3', '3 個'], ['4', '4 個'], ['5', '5 個']], help: '超過時保留：建議推薦優先，再比加分多、投遞早。' },
   { key: 'reportTiers', group: '跨職缺推薦', q: '第 14 題 c', label: '週報「推薦自其他職缺」算哪幾層', kind: 'select', choices: [['recommend', '只算建議推薦（必要條件全符合）'], ['both', '建議推薦＋可能適合都算']], help: '' },
   { key: 'driverLicense', group: '個資', q: '第 4 題', label: '駕照', kind: 'select', choices: [['keep', '存下來，業務專員的駕照條件照履歷判定'], ['drop', '不存（匯入時就不留）；駕照條件一律「條件待確認」，電話確認']], help: '改了會從信件副本重新匯入，人工紀錄不受影響。' },
   { key: 'autobiography', group: '個資', q: '第 4 題', label: '自傳原文（可能寫到家人、排行）', kind: 'select', choices: [['keep', '存下來（不拿來判定、也搜尋不到）'], ['drop', '不存（匯入時就不留）']], help: '「自我介紹／自我推薦」欄不受影響。改了會重新匯入。' },
-  { key: 'retentionMonths', group: '保存與再聯絡', q: '第 5 題 a', label: '沒錄取的人資料留多久', kind: 'number', min: 0, max: 120, help: '0＝不設期限（原本）。填月數時，最後一次投遞超過這麼久、而且沒被標「進面試」的人，會列在儀表板「待辦」與「系統」分頁提醒您刪除；系統不會自己刪。' },
+  { key: 'retentionMonths', group: '保存與再聯絡', q: '第 5 題 a', label: '沒錄取的人資料留多久', kind: 'number', min: 0, max: 120, help: '0＝不設期限（原本）。填月數時，最後一次投遞超過這麼久、而且沒被標「面試」的人，會列在儀表板「待辦」與「系統」分頁提醒您刪除；系統不會自己刪。' },
   { key: 'crossJob', group: '保存與再聯絡', q: '第 5 題 b', label: '拿應徵者資料比對他沒投的職缺（跨職缺推薦）', kind: 'select', choices: [['true', '可以'], ['false', '不行（不產生跨職缺推薦）']], help: '關掉後人才庫回撈也只剩原應徵職缺。' },
   { key: 'talentPool', group: '保存與再聯絡', q: '第 5 題 c', label: '備取、不適合的人之後再找回來（人才庫回撈）', kind: 'select', choices: [['true', '可以（符合其他職缺時提醒）'], ['false', '不行（不列人才庫、不提醒）']], help: '' },
   { key: 'consent', group: '保存與再聯絡', q: '第 5 題 d', label: '主動聯絡之前要不要先問過本人', kind: 'select', choices: [['none', '不用'], ['beforeContact', '要（跨職缺推薦與人才庫上方提醒「聯絡前先徵得本人同意」）']], help: '「比對前就要問」請把上面「比對他沒投的職缺」改成不行。' },
@@ -133,15 +133,15 @@ export const OPTIONS: OptionDef[] = [
   { key: 'bFill', group: '投遞時間', q: '第 6 題', label: 'B 人力銀行應徵時間只有日期', kind: 'select', choices: [['true', '和通知信同一天時，用通知信的時間補上幾點幾分'], ['false', '不補，只記日期']], help: '改了會重新匯入。' },
   { key: 'notifyUnknown', group: '打開系統時的提醒', q: '第 9 題 a', label: '有無法判別郵件時', kind: 'select', choices: [['false', '不另外提醒（看郵件匣的數字）'], ['true', '打開系統時跳出提醒']], help: '' },
   { key: 'notifyRenewal', group: '打開系統時的提醒', q: '第 9 題 b', label: '收到職缺到期提醒信時', kind: 'select', choices: [['false', '列在週報「待決事項」就好'], ['true', '打開系統時也跳出提醒']], help: '' },
-  { key: 'reasonRequired', group: '覆核與主管名單', q: '第 6 題 a', label: '標決定時要不要寫理由', kind: 'select', choices: [['all', '進面試／備取／不適合都要寫理由'], ['unsuitable', '只有「不適合」要寫理由'], ['none', '都不必寫理由']], help: '已經寫好的理由不受影響。' },
-  { key: 'managerBackup', group: '覆核與主管名單', q: '第 1 題 c', label: '給主管的面試名單列哪些人', kind: 'select', choices: [['false', '只列「進面試」'], ['true', '「進面試」＋「備取」（另標決定）']], help: '履歷覆核的「面試」表與唯讀網址 /manager-list 都跟著改；一律不含電話、Email。' },
+  { key: 'reasonRequired', group: '覆核與主管名單', q: '第 6 題 a', label: '標決定時要不要寫理由', kind: 'select', choices: [['all', '面試／備取／不適合都要寫理由'], ['unsuitable', '只有「不適合」要寫理由'], ['none', '都不必寫理由']], help: '已經寫好的理由不受影響。' },
+  { key: 'managerBackup', group: '覆核與主管名單', q: '第 1 題 c', label: '給主管的面試名單列哪些人', kind: 'select', choices: [['false', '只列「面試」'], ['true', '「面試」＋「備取」（另標決定）']], help: '履歷覆核的「面試」表與唯讀網址 /manager-list 都跟著改；一律不含電話、Email。' },
   { key: 'managerPortfolio', group: '覆核與主管名單', q: '第 1 題 d', label: '給主管的面試名單要不要列作品集／GitHub 連結', kind: 'select', choices: [['true', '列出'], ['false', '不列（連結常含本名或個人資料）']], help: '' },
   { key: 'week', group: '週報與管道', q: '第 7 題（G22）', label: '週報的「這一週」', kind: 'select', choices: [['rolling7', '統計截止日的前 7 天'], ['monSun', '統計截止日之前的上一個週一到週日']], help: '儀表板的「本週」也跟著改。' },
   { key: 'forwardTime', group: '週報與管道', q: '第 7 題（G22）', label: '同事轉寄的履歷，週報依哪個時間歸到哪一週', kind: 'select', choices: [['original', '原始投遞時間（轉寄前；原投遞在期間前就不算本週）'], ['forwarded', '同事轉寄的時間']], help: '只影響週報與儀表板的「本週」歸屬；履歷上顯示的投遞時間不變。' },
-  { key: 'available', group: '週報與管道', q: '第 16 題 a', label: '週報的「符合（可約）」是指', kind: 'select', choices: [['pass', '必要條件全部符合（系統判定）'], ['interview', '專員標了「進面試」']], help: '只影響各職缺的「可約」人數與最缺人；管道品質仍看系統判定。' },
+  { key: 'available', group: '週報與管道', q: '第 16 題 a', label: '週報的「符合（可約）」是指', kind: 'select', choices: [['pass', '必要條件全部符合（系統判定）'], ['interview', '專員標了「面試」']], help: '只影響各職缺的「可約」人數與最缺人；管道品質仍看系統判定。' },
   { key: 'failNames', group: '週報與管道', q: '第 16 題 b', label: '週報的「未達」要不要列姓名', kind: 'select', choices: [['false', '只列人數'], ['true', '專員版週報也列姓名（給主管的版本一律不列）']], help: '' },
-  { key: 'excludeClosed', group: '週報與管道', q: '第 16 題 d（E18a）', label: '已關閉的職缺', kind: 'select', choices: YES_NO('從各職缺統計與「最缺人」排除', '照常列入統計'), help: '職缺關閉在「評分條件設定」設定。' },
-  { key: 'quota', group: '週報與管道', q: '第 16 題 c（H26、J3）', label: '各職缺招募名額', kind: 'quota', help: '有填名額的職缺，「最缺人」改用「名額－已進面試人數」；都沒填時照舊用符合人數最少者推估。' },
+  { key: 'excludeClosed', group: '週報與管道', q: '第 16 題 d（E18a）', label: '已關閉的職缺', kind: 'select', choices: YES_NO('從各職缺統計與「最缺人」排除', '照常列入統計'), help: '職缺關閉在「評分設定」設定。' },
+  { key: 'quota', group: '週報與管道', q: '第 16 題 c（H26、J3）', label: '各職缺招募名額', kind: 'quota', help: '有填名額的職缺，「最缺人」改用「名額－已面試人數」；都沒填時照舊用符合人數最少者推估。' },
   { key: 'metric', group: '週報與管道', q: '第 17 題 a（H27）', label: '管道品質怎麼算', kind: 'select', choices: [['pass_rate', '符合率（符合封數 ÷ 履歷封數）'], ['pass_pending_rate', '（符合＋條件待確認）÷ 履歷封數'], ['pass_count', '直接比符合封數']], help: '週報頁的暫時調整仍可用；這裡改的是預設。' },
   { key: 'minSample', group: '週報與管道', q: '第 17 題', label: '履歷少於幾封的管道不參與「最好」的比較', kind: 'number', min: 1, max: 100, help: '' },
   { key: 'channelGroup', group: '週報與管道', q: '第 17 題 b（J2）', label: '管道要怎麼分組比較', kind: 'select', choices: [['type', '依職缺類型（全職／兼職）分開比'], ['all', '全部職缺一起比'], ['job', '每個職缺分開比']], help: '' },
@@ -149,9 +149,9 @@ export const OPTIONS: OptionDef[] = [
   { key: 'advice', group: '週報與管道', q: '第 17 題 d', label: '給主管的信最後一句「下週建議」', kind: 'select', choices: [['true', '依數字寫建議'], ['false', '不寫建議，只放數字']], help: '' },
   { key: 'unspecifiedType', group: '判定細節', q: '第 11 題 d', label: '履歷沒寫工作性質（正職或兼職）的經歷', kind: 'select', choices: [['tentative', '先照期間計入，標「正職待確認」（12/03 紀錄）'], ['declaredOnly', '不計入，只算明寫正職的經歷（12/01 紀錄）']], help: '選「不計入」時，靠這些經歷才達到年數的人會從「條件待確認」變成「未達」。' },
   { key: 'representative', group: '判定細節', q: '第 8 題 d', label: '同一人同一職缺投了好幾份、內容不同時', kind: 'select', choices: [['complete', '以經歷寫得最完整的那份判定（一樣完整用最新的）'], ['best', '每份各自判定，以結果最好的一份為準']], help: '選「結果最好」時，理由會註明用的是哪一份（管道、日期）。' },
-  { key: 'useSynonyms', group: '判定細節', q: '第 12 題 b', label: '判定時用同義詞表', kind: 'select', choices: [['true', '使用（理由註明「依同義詞表視同」）'], ['false', '不使用，必須寫一模一樣的字']], help: '同義詞表內容在「評分條件設定」編輯。' },
+  { key: 'useSynonyms', group: '判定細節', q: '第 12 題 b', label: '判定時用同義詞表', kind: 'select', choices: [['true', '使用（理由註明「依同義詞表視同」）'], ['false', '不使用，必須寫一模一樣的字']], help: '同義詞表內容在「評分設定」編輯。' },
   { key: 'manualMode', group: '判定細節', q: 'J1（第 12 題 a-4）', label: '需電話確認的條件（例如客服系統導入顧問的出差）', kind: 'select', choices: [['phone', '一律「條件待確認」，電話確認（A1）'], ['resume', '依履歷：寫可以＝符合、寫明不行＝未達、沒寫或正反都有＝條件待確認（訪談逐字稿）']], help: '' },
-  { key: 'weekendHours', group: '判定細節', q: 'J4（第 13 題）', label: '兼職排班：平日＋週末都可排的人，週末的時數', kind: 'select', choices: [['count', '照算，只在引用中提醒'], ['exclude', '不算（只加營業日的時數）']], help: '營業日在「評分條件設定」的排班條件勾選。' },
+  { key: 'weekendHours', group: '判定細節', q: 'J4（第 13 題）', label: '兼職排班：平日＋週末都可排的人，週末的時數', kind: 'select', choices: [['count', '照算，只在引用中提醒'], ['exclude', '不算（只加營業日的時數）']], help: '營業日在「評分設定」的排班條件勾選。' },
   { key: 'yearOnly', group: '年資計算', q: '第 11 題 e', label: '經歷只寫年份（例如「2021～2022」）', kind: 'select', choices: [['unknown', '不推算，標「月數不明」，必要條件判條件待確認'], ['estimateTentative', '依整年推算月數並計入，但標「正職待確認」'], ['estimate', '依整年推算月數，照一般經歷計入']], help: '推算：2021～2022＝2021/01～2022/12 共 24 個月（不超過基準日）。改了會從信件副本重新匯入，人工紀錄不受影響。' },
   { key: 'contractType', group: '年資計算', q: '第 11 題 f', label: '約聘、派遣算不算正職', kind: 'select', choices: [['asIs', '沒有特別規則（標全職就算，沒標或標約聘的當正職待確認）'], ['fulltime', '約聘、派遣算正職'], ['exclude', '約聘、派遣不算正職']], help: '依工作性質或職稱裡的「約聘、派遣、契約」判斷。改了會重新匯入。' },
   { key: 'gapMonths', group: '年資計算', q: '第 11 題', label: '正職經歷之間空窗幾個月以上要標提醒', kind: 'number', min: 0, max: 60, help: '0＝不標（原本）。提醒列在履歷資料庫（灰色 ⓘ，僅供參考）。改了會重新匯入。' },
@@ -169,10 +169,10 @@ export const OPTIONS: OptionDef[] = [
   { key: 'unitMismatch', group: '旗標', q: '第 13 題', label: '期望薪資的算法和職缺不同（例如寫時薪、職缺是月薪）', kind: 'select', choices: [['true', '提醒「要確認」'], ['false', '不提醒']], help: '' },
   { key: 'rejectSubject', group: '範本', q: '第 6 題 b', label: '婉拒信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
   { key: 'rejectBody', group: '範本', q: '第 6 題 b', label: '婉拒信內文', kind: 'text', rows: 11, vars: REJECTION_VARS, help: '系統只產生草稿、不寄信。請勿寫入公司尚未同意的對外承諾（例如「資料會保留」「之後有職缺會再聯絡」）。' },
-  { key: 'interviewSubject', group: '範本', q: '面試頁', label: '面試邀約信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
-  { key: 'interviewBody', group: '範本', q: '面試頁', label: '面試邀約信內文', kind: 'text', rows: 12, vars: REJECTION_VARS, help: '在「面試」頁按「面試邀約信草稿」時使用。面試時間、地點請在範本留空白讓專員逐封填寫。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾。' },
-  { key: 'backupSubject', group: '範本', q: '備取頁', label: '備取通知信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
-  { key: 'backupBody', group: '範本', q: '備取頁', label: '備取通知信內文', kind: 'text', rows: 9, vars: REJECTION_VARS, help: '在「備取」頁按「備取通知信草稿」時使用。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾（例如「之後一定會再聯絡」）。' },
+  { key: 'interviewSubject', group: '範本', q: '面試頁', label: '面試信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
+  { key: 'interviewBody', group: '範本', q: '面試頁', label: '面試信內文', kind: 'text', rows: 12, vars: REJECTION_VARS, help: '在「面試」頁按「面試信草稿」時使用。面試時間、地點請在範本留空白讓專員逐封填寫。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾。' },
+  { key: 'backupSubject', group: '範本', q: '備取頁', label: '備取信主旨', kind: 'text', rows: 1, vars: REJECTION_VARS, help: '' },
+  { key: 'backupBody', group: '範本', q: '備取頁', label: '備取信內文', kind: 'text', rows: 9, vars: REJECTION_VARS, help: '在「備取」頁按「備取信草稿」時使用。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾（例如「之後一定會再聯絡」）。' },
   { key: 'inquiryMail', group: '範本', q: '人才庫轉介', label: '詢問應徵意願的信（人才庫轉介草稿）', kind: 'text', rows: 9, vars: INQUIRY_VARS, help: '在履歷覆核的人才庫、履歷資料庫所選候選人面板按「詢問意願草稿」時使用。系統只產生草稿、不寄信；請勿寫入公司尚未同意的對外承諾。' },
   { key: 'managerMail', group: '範本', q: '第 17 題 d', label: '給主管的信（週報草稿）', kind: 'text', rows: 7, vars: MANAGER_MAIL_VARS, help: '{重點摘要}＝系統依數字產生的 3–5 行（已編號）。最上方「【草稿｜…系統不會自動寄送】」固定保留。給主管的信不可放姓名。' },
 ];
@@ -349,7 +349,7 @@ export const handled = (m: { decision?: unknown; replied_at?: unknown } | undefi
 
 /** 逾期：經過天數超過設定、而且還沒處理；backlog＝收件日在本週之前（積件）。 */
 export function overdueOf(asOf: string, first: string, m: { decision?: unknown; replied_at?: unknown } | undefined, job?: { days?: number; unit?: PolicyFile['overdue']['unit'] } | null, defDays: number = REPORT_CONFIG.overdue.days): { days: number; overdue: boolean; backlog: boolean; limit: number; unit: PolicyFile['overdue']['unit'] } {
-  // 個別職缺的覆核期限（評分條件設定）優先；沒設＝人資規則選項的天數與單位
+  // 個別職缺的覆核期限（評分設定）優先；沒設＝規則設定的天數與單位
   const unit = job?.unit ?? POLICY.overdue.unit;
   const limit = job?.days ?? defDays;
   const days = elapsedDays(asOf, first, unit);

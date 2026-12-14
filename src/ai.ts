@@ -21,8 +21,8 @@ export const AI_TASKS = [
   { id: 'mail-polish', label: '信件草稿：潤飾措辭', where: '面試／備取／不適合 → 信件草稿' },
   { id: 'search-query', label: '自然語言轉成搜尋條件', where: '履歷資料庫 → 搜尋框旁' },
   { id: 'talent-similar', label: '人才庫：找意思相近的人選', where: '履歷覆核 → 人才庫回撈' },
-  { id: 'rules-draft', label: '從職缺說明產生條件草稿', where: '評分條件設定 → 必要條件' },
-  { id: 'synonyms', label: '同義詞建議', where: '評分條件設定 → 同義詞表' },
+  { id: 'rules-draft', label: '從職缺說明產生條件草稿', where: '評分設定 → 必要條件' },
+  { id: 'synonyms', label: '同義詞建議', where: '評分設定 → 同義詞表' },
 ] as const;
 export type AiTaskId = (typeof AI_TASKS)[number]['id'];
 export const isAiTask = (s: string): s is AiTaskId => AI_TASKS.some((t) => t.id === s);

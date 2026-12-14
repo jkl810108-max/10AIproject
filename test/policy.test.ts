@@ -1,4 +1,4 @@
-// 人資規則選項（p13）：預設＝原本做法、每個選項切換後的效果、試算不寫檔、儲存要原因／版本／備份／紀錄、可還原。
+// 規則設定（p13）：預設＝原本做法、每個選項切換後的效果、試算不寫檔、儲存要原因／版本／備份／紀錄、可還原。
 // policy.json、report.json、rules.json、rejection-template.txt 都改用暫存副本，不動正式的 config。
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -66,7 +66,7 @@ const view = (o: Partial<JudgeView> = {}): JudgeView => ({
 });
 const must = (j: ReturnType<typeof judge>, id: string) => j.must.find((m) => m.id === id)!;
 
-describe('人資規則選項：預設值＝原本的做法', () => {
+describe('規則設定：預設值＝原本的做法', () => {
   it('測試用設定檔全部是預設值；沒有檔案時也補成預設值', () => {
     assert.deepEqual(policyValues(), defaultValues());
     const missing = join(tmp, 'nope.json');
@@ -80,7 +80,7 @@ describe('人資規則選項：預設值＝原本的做法', () => {
   });
 });
 
-describe('人資規則選項：逾期與週報期間', () => {
+describe('規則設定：逾期與週報期間', () => {
   it('第 9 題 a：工作天不算週六日（週五收件到週一＝1 個工作天）', () => {
     withPolicy(with_({ overdueUnit: 'workday' }), () => assert.equal(elapsedDays('2026-10-05', '2026-10-02'), 1));
   });
@@ -95,7 +95,7 @@ describe('人資規則選項：逾期與週報期間', () => {
   });
 });
 
-describe('人資規則選項：判定細節', () => {
+describe('規則設定：判定細節', () => {
   const sql = { skills: 'MySQL' };
   it('第 11 題 d：只算明寫正職 → 工作性質未註明的經歷不計入，年資不足判未達並寫明', () => {
     const v = view({ ...sql, experiences: [exp({ start: '2020-01', months: 48, typeBasis: 'assumed' })] });
@@ -103,7 +103,7 @@ describe('人資規則選項：判定細節', () => {
     withPolicy(with_({ unspecifiedType: 'declaredOnly' }), () => {
       const m = must(judge(v, 'J01', rules.jobs.J01), 'java-years');
       assert.equal(m.status, 'fail');
-      assert.match(m.reason + m.evidence.join(''), /人資規則選項|只算明寫/);
+      assert.match(m.reason + m.evidence.join(''), /規則設定|只算明寫/);
     });
   });
   it('第 12 題 b：不使用同義詞表時只比對原詞', () => {
@@ -116,7 +116,7 @@ describe('人資規則選項：判定細節', () => {
     withPolicy(with_({ manualMode: 'resume' }), () => {
       const yes = must(judge(cs('，可配合出差'), 'J04', rules.jobs.J04), 'travel');
       assert.equal(yes.status, 'pass');
-      assert.match(yes.reason, /依人資規則選項/);
+      assert.match(yes.reason, /依規則設定/);
       assert.equal(must(judge(cs('，無法配合出差'), 'J04', rules.jobs.J04), 'travel').status, 'fail');
       assert.equal(must(judge(cs(''), 'J04', rules.jobs.J04), 'travel').status, 'pending');
     });
@@ -137,7 +137,7 @@ const xp = (o: Partial<Experience>): Experience => ({
   monthsStated: null, monthsComputed: 24, months: 24, industry: null, duties: '', evidence: '', notes: [], ...o,
 });
 
-describe('人資規則選項：年資計算', () => {
+describe('規則設定：年資計算', () => {
   it('第 11 題 e：只寫年份——預設月數不明；推算＝整年計入（可選標正職待確認）', () => {
     const y = xp({ start: '2021', end: '2022', precision: 'year', months: null, monthsComputed: null });
     assert.equal(tenureKind(y).kind, 'unknownPeriod');
@@ -167,7 +167,7 @@ describe('人資規則選項：年資計算', () => {
   });
 });
 
-describe('人資規則選項：代表份、旗標、範本', () => {
+describe('規則設定：代表份、旗標、範本', () => {
   it('第 8 題 d：結果最好的一份——代表份未達、另一份符合時改用另一份並註明', () => {
     const weak = view({ skills: 'MySQL', experiences: [exp({ start: '2025-01', months: 12 })] });
     const strong = view({ skills: 'MySQL', channels: ['A人力銀行'], firstReceivedAt: '2026-09-20T10:00:00+08:00', experiences: [exp({ start: '2020-01', months: 48 })] });
@@ -202,7 +202,7 @@ describe('人資規則選項：代表份、旗標、範本', () => {
   });
 });
 
-describe('人資規則選項：推薦與週報（範例信件）', { skip: SKIP }, () => {
+describe('規則設定：推薦與週報（範例信件）', { skip: SKIP }, () => {
   it('第 14 題 b：每人最多推薦 1 個職缺', () => {
     const db = openDb(ctx.dbPath);
     try {
@@ -216,12 +216,12 @@ describe('人資規則選項：推薦與週報（範例信件）', { skip: SKIP 
       assert.ok(one.length <= all.length);
     } finally { db.close(); }
   });
-  it('週報：可約改「已進面試」、管道合併內推自薦、全部一起比較、不寫建議、名額、排除已關閉職缺', () => {
+  it('週報：可約改「已面試」、管道合併內推自薦、全部一起比較、不寫建議、名額、排除已關閉職缺', () => {
     const db = openDb(ctx.dbPath);
     try {
       const r0 = buildReport(db);
       const r1 = withPolicy(with_({ available: 'interview', mergeReferral: true, channelGroup: 'all', advice: false, quota: { J01: 5 } }), () => buildReport(db));
-      assert.equal(r1.labels.available, '已進面試');
+      assert.equal(r1.labels.available, '已面試');
       assert.ok(r1.channels.every((c) => c.name !== '內推' && c.name !== '自薦'));
       if (r0.channels.some((c) => c.name === '內推' || c.name === '自薦')) assert.ok(r1.channels.some((c) => c.name === '內推／自薦'));
       assert.ok(r1.channelGroups.filter((g) => g.type !== '未對應職缺').length <= 1);
@@ -242,7 +242,7 @@ describe('人資規則選項：推薦與週報（範例信件）', { skip: SKIP 
   });
 });
 
-describe('人資規則選項：覆核、主管名單、週報（範例信件）', { skip: SKIP }, () => {
+describe('規則設定：覆核、主管名單、週報（範例信件）', { skip: SKIP }, () => {
   it('第 6 題 a：理由必填範圍；第 1 題 c、d：主管名單含備取、不列作品集；婉拒信用範本', () => {
     const db = openDb(ctx.dbPath);
     try {
@@ -253,8 +253,8 @@ describe('人資規則選項：覆核、主管名單、週報（範例信件）'
         assert.equal(saveReview(db, { key: keys[1], decision: '不適合', reason: '' }).ok, false);
       });
       withPolicy(with_({ reasonRequired: 'none' }), () => assert.equal(saveReview(db, { key: keys[1], decision: '不適合', reason: '' }).ok, true));
-      assert.equal(saveReview(db, { key: keys[2], decision: '進面試', reason: '測試' }).ok, true);
-      assert.ok(managerList(db).every((r) => r.decision === '進面試'));
+      assert.equal(saveReview(db, { key: keys[2], decision: '面試', reason: '測試' }).ok, true);
+      assert.ok(managerList(db).every((r) => r.decision === '面試'));
       withPolicy(with_({ managerBackup: true, managerPortfolio: false }), () => {
         const ml = managerList(db);
         assert.ok(ml.some((r) => r.decision === '備取'));
@@ -284,13 +284,13 @@ describe('人資規則選項：覆核、主管名單、週報（範例信件）'
   });
 });
 
-describe('人資規則選項：網頁 API', () => {
+describe('規則設定：網頁 API', () => {
   type Meta = { version: number; values: PolicyValues; defaults: PolicyValues; options: Array<{ key: string }>; jobs: Array<{ code: string }>; linked: unknown[]; history: Array<{ backup: string; fromVersion: number; reason: string; changes: string[] }> };
   const getMeta = async () => (await (await fetch(base + '/api/policy')).json()) as Meta;
 
-  it('首頁有「人資規則選項」分頁與 policy.js；讀得到選項、預設值與已在評分條件設定的項目', async () => {
+  it('首頁有「規則設定」分頁與 policy.js；讀得到選項、預設值與已在評分設定的項目', async () => {
     const html = await (await fetch(base)).text();
-    assert.ok(html.includes('data-p="p13">人資規則選項') && html.includes('/web/policy.js'));
+    assert.ok(html.includes('data-p="p13">規則設定') && html.includes('/web/policy.js'));
     assert.equal((await fetch(base + '/web/policy.js')).status, 200);
     const m = await getMeta();
     assert.deepEqual(m.values, m.defaults);

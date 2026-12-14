@@ -1,5 +1,5 @@
-// 人資規則選項（第 5 題 a，暫定）：沒錄取的人資料保存期限。預設 0＝不設期限（不提醒）。
-// 只提醒專員，系統不會自己刪任何資料。以「人」合併（personGroupsOf），任一職缺被標「進面試」的人不列。
+// 規則設定（第 5 題 a，暫定）：沒錄取的人資料保存期限。預設 0＝不設期限（不提醒）。
+// 只提醒專員，系統不會自己刪任何資料。以「人」合併（personGroupsOf），任一職缺被標「面試」的人不列。
 import type { DatabaseSync } from 'node:sqlite';
 import { personGroupsOf } from './dupes.ts';
 import { asOf } from './lib/exp.ts';
@@ -17,7 +17,7 @@ export function monthsBefore(iso: string, months: number): string {
   return `${ny}-${String(nm + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
 }
 
-/** 最後一次投遞早於「基準日－保存月數」、而且沒有被標進面試的人。 */
+/** 最後一次投遞早於「基準日－保存月數」、而且沒有被標面試的人。 */
 export function retentionDue(db: DatabaseSync, months: number = POLICY.retention.months): RetentionRow[] {
   if (!months) return [];
   const cutoff = monthsBefore(asOf(), months);
@@ -30,7 +30,7 @@ export function retentionDue(db: DatabaseSync, months: number = POLICY.retention
     const cur = people.get(p) ?? { name: (r.name as string) || '（無姓名）', jobs: new Set<string>(), last: '', interview: false };
     if (r.job_code) cur.jobs.add(jobName(r.job_code));
     if ((r.last ?? '') > cur.last) cur.last = r.last as string;
-    if (r.decision === '進面試') cur.interview = true;
+    if (r.decision === '面試') cur.interview = true;
     people.set(p, cur);
   }
   return [...people.values()].filter((p) => !p.interview && p.last && p.last.slice(0, 10) < cutoff)

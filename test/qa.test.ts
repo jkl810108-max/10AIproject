@@ -20,7 +20,7 @@ const MOVED: [string, string][] = [
   ['工作內容已先帶入履歷的經歷原文', 'dupes.js'],
   ['給用人主管看的版本：不含電話', 'judge.js'],
   ['依投遞先後排。這個階段的備註', 'judge.js'],
-  ['常用檢視會一起記住欄位、排序', 'resumes.js'],
+  ['排序：直接點表格的欄位標題', 'resumes.js'],
   ['《人資確認問題》裡還沒定案的做法', 'policy.js'],
   ['計算評分用的所有設定：各職缺', 'rules.js'],
   ['同一組的詞視為相同', 'rules.js'],
@@ -48,7 +48,7 @@ describe('Q&A 分頁', () => {
       assert.ok(!src.includes(text), file + ' 仍有：' + text);
     });
   }
-  it('人資規則選項每一項的說明由 /api/policy 讀進 Q&A，不在原頁面顯示', () => {
+  it('規則設定每一項的說明由 /api/policy 讀進 Q&A，不在原頁面顯示', () => {
     assert.match(qa, /\/api\/policy/);
     assert.ok(!/o\.help \? el\(/.test(web('policy.js')));
   });

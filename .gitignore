@@ -6,5 +6,8 @@ node_modules/
 data/
 
 
+# 寄件網域（含公司自己的網域），不上傳
+config/senders.json
+
 # Claude Code 本機設定（完成通知 hook）
 .claude/settings.local.json

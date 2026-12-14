@@ -1,4 +1,4 @@
-// #39 覆核決定跟著人：在「重複與修正」改電話／Email、合併、取消合併後，進面試等決定不可變成「未決定」，也不可跑到別人身上。
+// #39 覆核決定跟著人：在「重複與修正」改電話／Email、合併、取消合併後，面試等決定不可變成「未決定」，也不可跑到別人身上。
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -55,15 +55,15 @@ after(async () => {
 });
 
 describe('#39 修正電話／Email 後，覆核決定跟著人', () => {
-  it('補上電話：候選人鍵改變，進面試、理由、已回覆都還在，並記入覆核歷史', async () => {
+  it('補上電話：候選人鍵改變，面試、理由、已回覆都還在，並記入覆核歷史', async () => {
     const [c] = rowsOf('陳一');
     assert.match(c.key, /c1@example\.com/);
-    review(c.key, '進面試', '經歷符合', true);
+    review(c.key, '面試', '經歷符合', true);
     const r = await post('/api/fix', { sha: shaOf('c1@example.com'), field: 'phone', value: '0988000001', reason: '履歷內文漏抓電話' });
     assert.equal(r.status, 200);
     const [n] = rowsOf('陳一');
     assert.match(n.key, /0988000001/);
-    assert.deepEqual([n.decision, n.reason, !!n.repliedAt], ['進面試', '經歷符合', true]);
+    assert.deepEqual([n.decision, n.reason, !!n.repliedAt], ['面試', '經歷符合', true]);
     const log = withDb((db) => db.prepare('SELECT note FROM review_log WHERE candidate_key = ?').all(n.key) as Array<{ note: string }>);
     assert.ok(log.some((l) => /識別資料變更/.test(l.note)));
   });
@@ -71,17 +71,17 @@ describe('#39 修正電話／Email 後，覆核決定跟著人', () => {
     await post('/api/fix', { sha: shaOf('c1@example.com'), field: 'phone', value: '', reason: '' });
     const [n] = rowsOf('陳一');
     assert.match(n.key, /c1@example\.com/);
-    assert.equal(n.decision, '進面試');
+    assert.equal(n.decision, '面試');
   });
   it('改電話後和另一位已有決定的人合併：不蓋掉對方的決定，只在備註註明一次；重新匯入不重複寫', async () => {
     const [a, b] = rowsOf('吳四').sort((x, y) => x.key.localeCompare(y.key));
-    review(a.key, '進面試', '年資足');
+    review(a.key, '面試', '年資足');
     review(b.key, '不適合', '技能不符');
     const r = await post('/api/fix', { sha: shaOf('w2@example.com'), field: 'phone', value: '0977000001', reason: '同一人，電話打錯' });
     assert.equal(r.status, 200);
     const rows = rowsOf('吳四');
     assert.equal(rows.length, 1);
-    assert.deepEqual([rows[0].decision, rows[0].reason], ['進面試', '年資足']);
+    assert.deepEqual([rows[0].decision, rows[0].reason], ['面試', '年資足']);
     assert.match(rows[0].note, /合併前另一份履歷標示：不適合，理由：技能不符/);
     importInbox(dbPath);
     const again = rowsOf('吳四')[0].note;
@@ -107,11 +107,11 @@ describe('#39 取消合併：合併期間的決定複製到拆開後的每一筆
   });
   it('判定「不是同一人」拆開：決定只留給原本那位，不複製給另一人', async () => {
     const [m] = rowsOf('周三').length ? rowsOf('周三') : rowsOf('周小三');
-    review(m.key, '進面試', '經歷符合');
+    review(m.key, '面試', '經歷符合');
     const r = await post('/api/dup-action', { action: 'different', shaA: shaOf('s1@example.com'), shaB: shaOf('s2@example.com'), note: '家人共用電話' });
     assert.equal(r.status, 200);
     const all = withDb(listCandidates).filter((c) => c.phone === '0966000001');
     assert.equal(all.length, 2);
-    assert.equal(all.filter((c) => c.decision === '進面試').length, 1);
+    assert.equal(all.filter((c) => c.decision === '面試').length, 1);
   });
 });

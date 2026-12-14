@@ -1,7 +1,7 @@
 // 設定檔資料夾（rules、jobs、synonyms、flags、report 五個評分／統計設定）。
 // 正式執行：專案的 config/。
 // 自動測試（node --test 會在子程序設 NODE_TEST_CONTEXT）：改用 test/fixtures/config/ 的固定副本，
-// 人資在「評分條件設定」或系統分頁改了正式設定，測試結果也不會跟著變。
+// 人資在「評分設定」或系統分頁改了正式設定，測試結果也不會跟著變。
 // 也可用環境變數 RECRUIT_CONFIG_DIR 指定其他資料夾。
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';

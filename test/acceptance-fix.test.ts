@@ -71,7 +71,7 @@ describe('F1 年資無法判斷時顯示「待確認」，並可人工補經歷'
   });
   it('面試名單（主管版）也顯示「待確認」', async () => {
     const key = withDb((db) => (db.prepare("SELECT candidate_key k FROM candidates WHERE name = '周測試'").get() as { k: string }).k);
-    assert.equal((await post('/api/review', { key, decision: '進面試', reason: '測試' })).status, 200);
+    assert.equal((await post('/api/review', { key, decision: '面試', reason: '測試' })).status, 200);
     const html = await (await fetch(`${base}/manager-list`)).text();
     assert.ok(html.includes(TENURE_FREE_TEXT), '主管名單的正職年資');
     assert.ok(!html.includes('zhou.test@example.com'), '主管名單不含 Email');

@@ -11,6 +11,7 @@ import { parseC, parseD } from './parsers/platforms.ts';
 import { parseAttachmentText, parseReferralDocx, parseSelfPitch } from './parsers/freetext.ts';
 import { blankSubmission, scanInjection } from './parsers/common.ts';
 import { POLICY } from './policy.ts';
+import { SENDERS, inDomains } from './senders.ts';
 
 export interface Notice {
   type: EmailKind;
@@ -35,11 +36,20 @@ const CHANNEL_BY_DOMAIN: Array<[RegExp, 'A' | 'B' | 'C' | 'D']> = [
   [/@bank-a\./, 'A'], [/@bank-b\./, 'B'], [/@parttime-c\./, 'C'], [/@talent-d\./, 'D'],
 ];
 
+const isCompany = (addr: string): boolean => addr.toLowerCase().endsWith(COMPANY_DOMAIN) || inDomains(addr, SENDERS.company);
+/** 寄件者屬於哪個版面：內建範例網域，或專員在「系統」分頁填的網域（custom）。 */
+function channelOf(addr: string): { chan: 'A' | 'B' | 'C' | 'D'; custom: boolean } | null {
+  const builtin = CHANNEL_BY_DOMAIN.find(([re]) => re.test(addr))?.[1];
+  if (builtin) return { chan: builtin, custom: false };
+  const added = (['A', 'B', 'C', 'D'] as const).find((k) => inDomains(addr, SENDERS[k]));
+  return added ? { chan: added, custom: true } : null;
+}
+
 /** 寄件者是人力銀行等平台、公司自己的信箱，或 noreply 一類的系統信箱（不是應徵者本人）。「轉成履歷」預填 Email 時不採用這些地址（2026-12-09 驗收第 2 項）。 */
 export function isSystemSender(addr: string): boolean {
   const a = (addr ?? '').trim().toLowerCase();
   if (!a || !a.includes('@')) return true;
-  if (a.endsWith(COMPANY_DOMAIN) || CHANNEL_BY_DOMAIN.some(([re]) => re.test(a))) return true;
+  if (isCompany(a) || channelOf(a)) return true;
   return /^(no-?reply|do-?not-?reply|donotreply|notify|notification|notifications|system|mailer-daemon|postmaster|bounce|service|news(letter)?)([._+-]|@)/.test(a);
 }
 
@@ -51,7 +61,7 @@ interface Forward {
 
 /** 同事轉寄信：還原原寄件者與原投遞時間（不是轉寄時間）。 */
 function unwrapForward(mail: ParsedMail, lines: string[]): Forward | null {
-  if (!mail.fromAddr.endsWith(COMPANY_DOMAIN)) return null;
+  if (!isCompany(mail.fromAddr)) return null;
   if (!/^(轉寄|FW|FWD)\s*[:：]/i.test(mail.subject.trim())) return null;
   const text = lines.join('\n');
   const from = /寄件者[:：]\s*.*?<([^>]+)>/.exec(text);
@@ -115,7 +125,8 @@ export function ingestFile(path: string): IngestResult {
   // 2. 轉寄還原
   const fwd = unwrapForward(mail, lines);
   const senderAddr = fwd ? fwd.origAddr : mail.fromAddr;
-  const chan = CHANNEL_BY_DOMAIN.find(([re]) => re.test(senderAddr))?.[1];
+  const route = channelOf(senderAddr);
+  const chan = route?.chan;
   const plain = mail.textPlain;
 
   let sub: Submission | null = null;
@@ -188,6 +199,14 @@ export function ingestFile(path: string): IngestResult {
     };
   }
 
+  // 專員自己加的網域：版面不一定和該解析器相同，讀不到姓名或聯絡方式就不建立空白履歷，改列無法判別讓人處理
+  if (route?.custom && (!sub.name || (!sub.phone && !sub.email))) {
+    return {
+      ...base, kind: 'unknown',
+      notice: { type: 'unknown', senderName: mail.fromName, senderEmail: mail.fromAddr, summary: `寄件網域已設定為 ${route.chan} 版面，但讀不出姓名或聯絡方式（版面不同）：${subj}` },
+    };
+  }
+
   // 3. 共通後處理
   const inj = ['A', 'B', 'C', 'D'].includes(chan ?? '') ? scanInjection(bodyForScan) : { hits: [] as string[] };
   sub.securityFlags.push(...inj.hits.map((h) => `信件內疑似夾帶指令，已忽略：${h}`));
@@ -202,9 +221,9 @@ export function ingestFile(path: string): IngestResult {
   } else if (!parserTime || sub.channel === 'D人才網' || sub.channel === '內推' || sub.channel === '自薦') {
     sub.receivedAt = base.mailDate ?? '';
     sub.receivedAtSource = '信件標頭 Date';
-  } else if (sub.channel === 'A人力銀行' && POLICY.time.aSource === 'notice' && base.mailDate) { // 人資規則選項（第 6 題）
+  } else if (sub.channel === 'A人力銀行' && POLICY.time.aSource === 'notice' && base.mailDate) { // 規則設定（第 6 題）
     sub.receivedAt = base.mailDate;
-    sub.receivedAtSource = `信件標頭 Date（依人資規則選項用通知信時間；應徵快照 ${parserTime}）`;
+    sub.receivedAtSource = `信件標頭 Date（依規則設定用通知信時間；應徵快照 ${parserTime}）`;
   } else if (sub.channel === 'B人力銀行' && POLICY.time.bFill && base.mailDate && dayOf(base.mailDate) === dayOf(parserTime)) {
     sub.receivedAt = base.mailDate;
     sub.receivedAtSource = 'B 信件標頭 Date（與應徵日期相符，補上時分）';

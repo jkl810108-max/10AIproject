@@ -98,20 +98,20 @@ describe('「正職」與「全職」寫法結果一致', () => {
 });
 
 describe('改派職缺：保留原職缺的覆核紀錄供查閱，新職缺是待覆核', () => {
-  it('職缺對應改變後，新職缺沒有決定，畫面列出原職缺的「進面試」紀錄', () => {
+  it('職缺對應改變後，新職缺沒有決定，畫面列出原職缺的「面試」紀錄', () => {
     put('r1.eml', { name: '周八', job: J01, phone: '0966000001', email: 'r1@example.com' });
     importInbox(dbPath);
-    withDb((db) => assert.equal(saveReview(db, { key: 'J01:0966000001', decision: '進面試', reason: 'Java 經歷完整' }).ok, true));
-    // 同一封信改成對應到前端工程師（例如評分條件設定改了對應關鍵字），重新匯入
+    withDb((db) => assert.equal(saveReview(db, { key: 'J01:0966000001', decision: '面試', reason: 'Java 經歷完整' }).ok, true));
+    // 同一封信改成對應到前端工程師（例如評分設定改了對應關鍵字），重新匯入
     put('r1.eml', { name: '周八', job: J02, phone: '0966000001', email: 'r1@example.com' });
     importInbox(dbPath);
     const c = withDb((db) => listCandidates(db).find((x) => x.name === '周八'))!;
     assert.equal(c.jobCode, 'J02');
-    assert.equal(c.decision, null, '不自動沿用原先的「進面試」');
-    assert.deepEqual(c.previousReviews.map((p) => [p.jobCode, p.decision, p.reason]), [['J01', '進面試', 'Java 經歷完整']]);
+    assert.equal(c.decision, null, '不自動沿用原先的「面試」');
+    assert.deepEqual(c.previousReviews.map((p) => [p.jobCode, p.decision, p.reason]), [['J01', '面試', 'Java 經歷完整']]);
     assert.ok(!withDb((db) => managerList(db)).some((m) => m.name === '周八'), '主管名單只看目前職缺的決定');
     const old = withDb((db) => db.prepare("SELECT decision FROM manual_review WHERE candidate_key = 'J01:0966000001'").get() as { decision: string });
-    assert.equal(old.decision, '進面試', '人工表原紀錄保留');
+    assert.equal(old.decision, '面試', '人工表原紀錄保留');
   });
 });
 
@@ -166,26 +166,26 @@ describe('婉拒草稿：複製全部預設只複製尚未回覆的人', () => {
   });
 });
 
-describe('面試邀約信、備取通知信草稿（2026-12-11 依使用者要求，和婉拒信一樣只產草稿）', () => {
+describe('面試信、備取信草稿（2026-12-11 依使用者要求，和婉拒信一樣只產草稿）', () => {
   it('只有標了該決定的人才有草稿；代入姓名與職缺、標示草稿、不寄信；決定改了就換成對應的信', async () => {
     const k = withDb((db) => (db.prepare('SELECT candidate_key k FROM candidates ORDER BY candidate_key LIMIT 1').get() as { k: string }).k);
     const get = async (d: string) => (await fetch(`${base}/api/decision-draft?decision=${encodeURIComponent(d)}&key=${encodeURIComponent(k)}`)).json() as Promise<{ ok: boolean; subject?: string; body?: string }>;
-    withDb((db) => saveReview(db, { key: k, decision: '進面試', reason: '測試' }));
-    const iv = await get('進面試');
+    withDb((db) => saveReview(db, { key: k, decision: '面試', reason: '測試' }));
+    const iv = await get('面試');
     assert.ok(iv.ok);
     assert.match(iv.subject ?? '', /^面試邀約｜/);
     assert.match(iv.body ?? '', /^【草稿｜請您確認後自行寄出，系統不會自動寄送】/);
     assert.match(iv.body ?? '', /面試時間：（請填寫）/);
     assert.doesNotMatch(iv.body ?? '', /\{姓名\}|\{職缺\}/, '欄位都已代入');
-    assert.equal((await get('備取')).ok, false, '標進面試的人沒有備取通知信');
-    const all = (await (await fetch(`${base}/api/decision-drafts?decision=${encodeURIComponent('進面試')}`)).json()) as Array<{ key: string }>;
+    assert.equal((await get('備取')).ok, false, '標面試的人沒有備取信');
+    const all = (await (await fetch(`${base}/api/decision-drafts?decision=${encodeURIComponent('面試')}`)).json()) as Array<{ key: string }>;
     assert.ok(all.some((x) => x.key === k));
     withDb((db) => saveReview(db, { key: k, decision: '備取', reason: '測試' }));
     const bk = await get('備取');
     assert.ok(bk.ok);
     assert.match(bk.subject ?? '', /^應徵進度通知｜/);
     assert.match(bk.body ?? '', /備取人選/);
-    assert.equal((await get('進面試')).ok, false);
+    assert.equal((await get('面試')).ok, false);
     assert.equal((await get('亂寫')).ok, false);
     withDb((db) => saveReview(db, { key: k, decision: null, reason: '' }));
   });

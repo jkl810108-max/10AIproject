@@ -119,7 +119,7 @@ export function dedupe(results: IngestResult[], dec: Decisions = { same: [], dif
       const ft = tenure(primary.sub.experiences.map((e) => ({ ...e, declaredType: e.declaredType, title: e.title }))); // 與判定頁同一個計算函式
       const warnings = [...new Set(list.flatMap((e) => e.sub.warnings))];
       if (overlaps(primary.sub.experiences.filter((e) => e.employmentType === '正職'))) warnings.push('正職經歷期間有重疊，重疊的月份只算一次（規則 Q10 待確認）');
-      for (const g of gaps(primary.sub.experiences)) warnings.push(`正職經歷之間有 ${g.months} 個月空窗（${g.from}～${g.to}），僅供參考（依人資規則選項標示）`);
+      for (const g of gaps(primary.sub.experiences)) warnings.push(`正職經歷之間有 ${g.months} 個月空窗（${g.from}～${g.to}），僅供參考（依規則設定標示）`);
       if (ft.unknownCount) warnings.push(`有 ${ft.unknownCount} 段經歷月數不明（僅年份），未計入年資加總`);
       if (ft.invalidCount) warnings.push(`有 ${ft.invalidCount} 段經歷日期異常（起始晚於基準日或結束早於起始），可能誤植，未計入年資，請確認`);
       if (ft.tentativeCount) warnings.push(`有 ${ft.tentativeCount} 段經歷未註明工作性質，年資已照期間計入，但標示「正職待確認」`);

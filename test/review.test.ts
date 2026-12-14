@@ -36,23 +36,23 @@ describe('覆核介面', { skip: SKIP }, () => {
   it('列出全部 100 位候選人', () => assert.equal(people.length, 100));
   it('首頁可開啟', async () => assert.match(await (await fetch(base)).text(), /履歷覆核/));
   it('勾選決定但沒寫理由 → 拒絕', async () => {
-    const r = await post({ key: people[0].key, decision: '進面試', reason: '  ' });
+    const r = await post({ key: people[0].key, decision: '面試', reason: '  ' });
     assert.equal(r.status, 400);
     assert.match(((await r.json()) as { error: string }).error, /理由/);
     assert.equal((await list())[0].decision, null);
   });
-  it('決定只能是進面試／備取／不適合', async () => {
+  it('決定只能是面試／備取／不適合', async () => {
     assert.equal((await post({ key: people[0].key, decision: '錄取', reason: 'x' })).status, 400);
   });
   it('寫理由後可儲存，且重新匯入（重跑）不會被洗掉', async () => {
     const [a, b, c] = people;
-    assert.equal((await post({ key: a.key, decision: '進面試', reason: '年資符合、技能相符', note: '週三可約' })).status, 200);
+    assert.equal((await post({ key: a.key, decision: '面試', reason: '年資符合、技能相符', note: '週三可約' })).status, 200);
     assert.equal((await post({ key: b.key, decision: '備取', reason: '年資略少' })).status, 200);
     assert.equal((await post({ key: c.key, decision: '不適合', reason: '無相關經驗' })).status, 200);
     importDir(MAIL, dbPath);
     const after2 = await list();
     const get = (k: string) => after2.find((x) => x.key === k) as unknown as Record<string, unknown>;
-    assert.deepEqual([get(a.key).decision, get(a.key).reason, get(a.key).note], ['進面試', '年資符合、技能相符', '週三可約']);
+    assert.deepEqual([get(a.key).decision, get(a.key).reason, get(a.key).note], ['面試', '年資符合、技能相符', '週三可約']);
     assert.equal(get(b.key).decision, '備取');
     assert.equal(get(c.key).decision, '不適合');
   });
@@ -60,7 +60,7 @@ describe('覆核介面', { skip: SKIP }, () => {
     const a = people[0];
     await post({ key: a.key, note: '改備註' });
     const x = (await list()).find((p) => p.key === a.key) as unknown as Record<string, unknown>;
-    assert.deepEqual([x.decision, x.reason, x.note], ['進面試', '年資符合、技能相符', '改備註']);
+    assert.deepEqual([x.decision, x.reason, x.note], ['面試', '年資符合、技能相符', '改備註']);
   });
   it('每次異動都留歷史紀錄', () => {
     const db = openDb(dbPath);
@@ -93,7 +93,7 @@ describe('婉拒信：只產草稿，不寄送', { skip: SKIP }, () => {
 });
 
 describe('主管名單', { skip: SKIP }, () => {
-  it('只含「進面試」者，不含電話、Email、備取與不適合者', async () => {
+  it('只含「面試」者，不含電話、Email、備取與不適合者', async () => {
     const html = await (await fetch(`${base}/manager-list`)).text();
     assert.ok(html.includes(people[0].name));
     assert.ok(!html.includes(people[1].name) || people[1].name === people[0].name);

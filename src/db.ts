@@ -27,6 +27,23 @@ const EVALUATIONS_DDL = `CREATE TABLE IF NOT EXISTS evaluations (
 /** 人工確認為同一人、但投遞不同職缺的候選人連結（機器表，匯入時依人工判定重建） */
 const LINKS_DDL = 'CREATE TABLE IF NOT EXISTS candidate_links (a TEXT NOT NULL, b TEXT NOT NULL)';
 
+/** 決定「進面試」改名為「面試」（2026-12-14 依使用者要求）：舊資料庫（含從備份還原的）開啟時轉換一次，內容與順序不變。 */
+function renameDecision(db: DatabaseSync): void {
+  const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'manual_review'").get() as { sql: string }).sql;
+  if (!sql.includes("'進面試'")) return;
+  const cols = (db.prepare("SELECT name FROM pragma_table_info('manual_review')").all() as Array<{ name: string }>).map((c) => c.name);
+  const conv = (c: string): string => c === 'decision' ? "CASE decision WHEN '進面試' THEN '面試' ELSE decision END" : c === 'stage_notes' ? `replace(stage_notes, '"進面試":', '"面試":')` : c;
+  db.exec('BEGIN');
+  try {
+    db.exec(sql.replace('manual_review', 'manual_review_new').replace("'進面試'", "'面試'"));
+    db.exec(`INSERT INTO manual_review_new (${cols.join(', ')}) SELECT ${cols.map(conv).join(', ')} FROM manual_review`);
+    db.exec('DROP TABLE manual_review');
+    db.exec('ALTER TABLE manual_review_new RENAME TO manual_review');
+    db.exec(`UPDATE review_log SET ${['decision', 'stage_notes'].map((c) => c + ' = ' + conv(c)).join(', ')}`);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
 export function openDb(path: string): DatabaseSync {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -34,7 +51,7 @@ export function openDb(path: string): DatabaseSync {
   // 人工作業表：專員的決定與備註。以候選人穩定 key 對應，重跑匯入不會被洗掉。
   db.exec(`CREATE TABLE IF NOT EXISTS manual_review (
     candidate_key TEXT PRIMARY KEY,
-    decision TEXT CHECK (decision IN ('進面試','備取','不適合') OR decision IS NULL),
+    decision TEXT CHECK (decision IN ('面試','備取','不適合') OR decision IS NULL),
     reason TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     replied_at TEXT,
@@ -55,10 +72,11 @@ export function openDb(path: string): DatabaseSync {
     decision TEXT, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', replied_at TEXT,
     logged_at TEXT NOT NULL
   )`);
-  // 各階段備註（2026-12-11）：JSON {"進面試": "...", "備取": "...", "不適合": "..."}；覆核階段的備註仍是 reason 欄
+  // 各階段備註（2026-12-11）：JSON {"面試": "...", "備取": "...", "不適合": "..."}；覆核階段的備註仍是 reason 欄
   for (const t of ['manual_review', 'review_log']) {
     if (!(db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all() as Array<{ name: string }>).some((c) => c.name === 'stage_notes')) db.exec(`ALTER TABLE ${t} ADD COLUMN stage_notes TEXT`);
   }
+  renameDecision(db);
   // 非履歷郵件的垃圾桶：以信件內容 sha256 為鍵，重新匯入不會被洗掉。
   db.exec(`CREATE TABLE IF NOT EXISTS mail_trash (
     sha256 TEXT PRIMARY KEY,

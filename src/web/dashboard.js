@@ -8,7 +8,7 @@
   const page = document.querySelector('#p10');
   if (!page) return;
   const go = (id) => { if (window.showPage) window.showPage(id); };
-  // 前往履歷覆核並套用「覆核」篩選（todo＝尚未覆核、od＝逾期全部、odw＝逾期本週收件、odb＝逾期積件）
+  // 前往履歷覆核並套用「覆核」篩選（todo＝待覆核、od＝逾期全部、odw＝逾期本週收件、odb＝逾期積件）
   const goReview = (rv) => { if (window.openReview) window.openReview(rv); else go('p4'); };
   const pct = (x) => (x === null || x === undefined ? '—' : Math.round(x * 100) + '%');
   const C = { pass: '#2e9d5b', pending: '#e6a23c', fail: '#d9534f', unscored: '#cbd5e1', bar: '#2f4fb0' };
@@ -79,7 +79,7 @@
   const fJob = el('select', {}, opt('', '全部職缺'));
   const fCounty = el('select', {}, opt('', '全部縣市'));
   const fChannel = el('select', {}, opt('', '全部管道'));
-  const fProg = el('select', {}, opt('', '全部'), opt('todo', '尚未覆核'), opt('進面試', '進面試'), opt('備取', '備取'), opt('不適合', '不適合'));
+  const fProg = el('select', {}, opt('', '全部'), opt('todo', '待覆核'), opt('面試', '面試'), opt('備取', '備取'), opt('不適合', '不適合'));
   const dates = el('span', { style: { display: 'none', gap: '8px' } }, el('label', {}, '起', fFrom), el('label', {}, '迄', fTo));
   const clear = el('button', { type: 'button', textContent: '清除篩選', onclick: () => { fJob.value = fCounty.value = fChannel.value = fProg.value = ''; load(); } });
   for (const x of [fFrom, fTo, fJob, fCounty, fChannel, fProg]) x.onchange = () => load();
@@ -100,7 +100,7 @@
         el('div', { className: 'nm', title: j.title, textContent: j.title + (j.closed ? '（不再招募）' : '') }),
         el('div', { className: 'track', title: '符合 ' + j.pass + '、條件待確認 ' + j.pending + '、未達 ' + j.fail + (j.unscored ? '、未評分 ' + j.unscored : '') }, seg(j.pass, C.pass, '符合'), seg(j.pending, C.pending, '條件待確認'), seg(j.fail, C.fail, '未達'), seg(j.unscored, C.unscored, '未評分')),
         el('div', { className: 'num', textContent: String(j.people) }),
-        el('div', { className: 'dec' }, '進面試 ', el('b', { textContent: String(j.interview) }), '　備取 ', el('b', { textContent: String(j.backup) }), '　不適合 ', el('b', { textContent: String(j.unsuitable) })));
+        el('div', { className: 'dec' }, '面試 ', el('b', { textContent: String(j.interview) }), '　備取 ', el('b', { textContent: String(j.backup) }), '　不適合 ', el('b', { textContent: String(j.unsuitable) })));
     });
     const head = el('div', { className: 'frow h' }, el('div', { textContent: '職缺' }), el('div', { textContent: '必要條件判定（系統，人數去重）' }), el('div', { className: 'num', textContent: '人數' }), el('div', { className: 'dec', textContent: '覆核決定（人資）' }));
     const c = card('各職缺招募漏斗', legend, head, ...rows);
@@ -114,7 +114,7 @@
     return card('待辦',
       row('逾期：本週收件（超過 ' + d.overdueDays + ' 天、未決定且未勾已回覆）', t.overdueWeek, () => goReview('odw'), true),
       row('逾期積件：上週以前收件、仍未處理', t.overdueBacklog, () => goReview('odb'), true),
-      row('尚未覆核（人資還沒標決定）', t.undecided, () => goReview('todo')),
+      row('待覆核（人資還沒標決定）', t.undecided, () => goReview('todo')),
       row('待確認的疑似重複', t.dupPending, 'p6'),
       row('無法判別郵件（郵件匣）', t.unknownMails, 'p3u'),
       t.retention ? row('超過保存期限（' + t.retention.months + ' 個月）的應徵者', t.retention.count, 'p9') : '');
@@ -144,10 +144,10 @@
         step('合格（符合必要條件）', c.pass, '占應徵 ' + rate(c.pass), '系統判定必要條件全部符合；跨職缺推薦另列，不計入'),
         step('條件待確認', c.pending, '占應徵 ' + rate(c.pending)),
         step('未達', c.fail, '占應徵 ' + rate(c.fail)),
-        step('進面試', c.interview, '占應徵 ' + rate(c.interview), '人資覆核決定'),
+        step('面試', c.interview, '占應徵 ' + rate(c.interview), '人資覆核決定'),
         step('備取', c.backup, '占應徵 ' + rate(c.backup)),
         step('不適合', c.unsuitable, '占應徵 ' + rate(c.unsuitable)),
-        step('尚未覆核', c.undecided, '人資還沒標決定'),
+        step('待覆核', c.undecided, '人資還沒標決定'),
         step('已回覆', c.replied, '已勾「已回覆」')),
       el('div', { className: 'hint', style: { marginTop: '6px' }, textContent: (c.unscored ? '另有 ' + c.unscored + ' 筆未評分。' : '') }));
   }
@@ -167,14 +167,14 @@
     fill(fChannel, d.options.channels.map((x) => [x, x]), '全部管道');
     if (d.asOf !== asOfSeen) { asOfSeen = d.asOf; if (scope !== 'range' || !fTo.value) fTo.value = d.asOf; }
     const fl = d.filter || {};
-    const tags = [fl.job && window.jobName(fl.job), fl.county, fl.channel, fl.progress && (fl.progress === 'todo' ? '尚未覆核' : fl.progress)].filter(Boolean);
+    const tags = [fl.job && window.jobName(fl.job), fl.county, fl.channel, fl.progress && (fl.progress === 'todo' ? '待覆核' : fl.progress)].filter(Boolean);
     sub.replaceChildren((scope === 'all' ? '全部已匯入資料' : (scope === 'week' ? '本週 ' : '期間 ') + (d.from === '0000-01-01' ? '最早' : d.from) + ' ～ ' + (d.to === '9999-12-31' ? '最新' : d.to)) + '　·　統計截止日 ' + d.asOf, ...tags.map((t) => el('span', { className: 'ftag', textContent: t })));
     const k = d.kpi;
     body.replaceChildren(
       el('div', { className: 'kpis' },
         kpi('投遞人數', k.people, '不重複的人；履歷信 ' + k.resumes + ' 封（同一人投多封、多個職缺都算 1 位）', 'p1'),
         kpi('符合人數', k.pass, '各職缺合計；同一人投兩職缺各計 1', 'p4'),
-        kpi('尚未覆核（人資）', k.undecided, '人資還沒標決定', () => goReview('todo')),
+        kpi('待覆核（人資）', k.undecided, '人資還沒標決定', () => goReview('todo')),
         kpi('逾期未回覆', k.overdue, '本週收件 ' + k.overdueWeek + '、積件 ' + k.overdueBacklog + '（超過 ' + d.overdueDays + ' 天仍未處理）', () => goReview('od'), k.overdue > 0)),
       cohort(d), funnel(d), todo(d), channels(d),
       el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: '週報' }),

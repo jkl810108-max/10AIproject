@@ -1,4 +1,4 @@
-// 評分條件設定分頁：試算不寫檔、儲存必填原因並備份舊版、立即重算判定、人工覆核不受影響、可還原；
+// 評分設定分頁：試算不寫檔、儲存必填原因並備份舊版、立即重算判定、人工覆核不受影響、可還原；
 // 可新增、刪除職缺（刪除的代碼不再重複使用）、可改同義詞表、旗標、跨職缺推薦門檻、人才庫的決定。
 // 四個設定檔都改用暫存副本（setRulesPath 等），不動正式的 config/*.json。
 import assert from 'node:assert/strict';
@@ -61,10 +61,10 @@ after(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-describe('評分條件設定（網頁調整規則）', () => {
-  it('首頁有「評分條件設定」分頁；讀得到 7 個職缺的條件', async () => {
+describe('評分設定（網頁調整規則）', () => {
+  it('首頁有「評分設定」分頁；讀得到 7 個職缺的條件', async () => {
     const html = await (await fetch(base)).text();
-    assert.ok(html.includes('data-p="p8">評分條件設定') && html.includes('/web/rules.js'));
+    assert.ok(html.includes('data-p="p8">評分設定') && html.includes('/web/rules.js'));
     assert.equal((await fetch(base + '/web/rules.js')).status, 200);
     // 「刪除這個職缺」與系統頁「刪除全部資料」共用 .clr 樣式：刪除全部資料只能綁在系統頁自己的按鈕
     const sys = await (await fetch(base + '/web/system.js')).text();
@@ -225,7 +225,7 @@ describe('評分條件設定（網頁調整規則）', () => {
     const db = new DatabaseSync(ctx.dbPath);
     try {
       let r = await getRules();
-      const bad = await post('/api/rules-preview', all(r, { synonyms: [{ name: '只有一個', words: ['A'] }], flags: { ...r.flags, commuteOk: [] }, recommend: { possible: { enabled: true, minPassMust: 0 } }, talentPool: { decisions: ['進面試'] } }));
+      const bad = await post('/api/rules-preview', all(r, { synonyms: [{ name: '只有一個', words: ['A'] }], flags: { ...r.flags, commuteOk: [] }, recommend: { possible: { enabled: true, minPassMust: 0 } }, talentPool: { decisions: ['面試'] } }));
       assert.equal(bad.status, 400);
       const errs = bad.j.errors.join('\n');
       for (const w of ['至少要有兩個詞', '全職的通勤範圍', '可能適合', '人才庫']) assert.ok(errs.includes(w), w + '：' + errs);
@@ -288,14 +288,14 @@ describe('評分條件設定（網頁調整規則）', () => {
       // 專案內有信件副本 → 儲存時重新匯入；人工覆核不受影響
       cpSync(SAMPLE_DIR as string, join(inboxDirOf(ctx.dbPath), 'batch1'), { recursive: true });
       const key = (db.prepare("SELECT candidate_key k FROM candidates WHERE job_code = 'J02' LIMIT 1").get() as { k: string }).k;
-      assert.equal((await post('/api/review', { key, decision: '進面試', reason: '新增職缺前的決定' })).status, 200);
+      assert.equal((await post('/api/review', { key, decision: '面試', reason: '新增職缺前的決定' })).status, 200);
       const nCand = (db.prepare('SELECT COUNT(*) n FROM candidates').get() as { n: number }).n;
       const s = await post('/api/rules-save', { ...all(r, { jobs: rules08, jobDefs: [...r.jobs, j08] }), baseVersion: r.version, reason: '新開資料工程師' });
       assert.equal(s.status, 200, JSON.stringify(s.j));
       assert.equal(s.j.reimported, true);
       assert.equal((db.prepare('SELECT COUNT(*) n FROM candidates').get() as { n: number }).n, nCand);
       const m = db.prepare('SELECT decision, reason FROM manual_review WHERE candidate_key = ?').get(key) as { decision: string; reason: string };
-      assert.deepEqual([m.decision, m.reason], ['進面試', '新增職缺前的決定']);
+      assert.deepEqual([m.decision, m.reason], ['面試', '新增職缺前的決定']);
       assert.ok(JOBS.some((j) => j.code === 'J08' && j.title === '資料工程師'), '職缺清單立即重新載入');
       assert.ok(readFileSync(jobsFile, 'utf8').includes('"code": "J08"'));
       // 連動：判定結果、週報、進階搜尋

@@ -139,7 +139,7 @@ describe('逾期未處理', () => {
   it('已標決定、或勾了已回覆，就不算逾期', () => {
     const db = openDb(dbPath);
     const key = (n: string) => (db.prepare('SELECT candidate_key k FROM candidates WHERE name = ?').get(n) as { k: string }).k;
-    db.prepare("INSERT INTO manual_review (candidate_key, decision, reason, note, updated_at) VALUES (?, '進面試', '符合', '', '2026-10-05T09:00:00+08:00')").run(key('甲一'));
+    db.prepare("INSERT INTO manual_review (candidate_key, decision, reason, note, updated_at) VALUES (?, '面試', '符合', '', '2026-10-05T09:00:00+08:00')").run(key('甲一'));
     db.prepare("INSERT INTO manual_review (candidate_key, decision, reason, note, replied_at, updated_at) VALUES (?, NULL, '', '', '2026-10-02T10:00:00+08:00', '2026-10-05T09:00:00+08:00')").run(key('甲二'));
     db.close();
     assert.deepEqual(report().overdue.map((x) => x.name).sort(), ['乙一', '甲三', '週外一'].sort());

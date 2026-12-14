@@ -154,10 +154,10 @@ describe('同職缺合併時，帶入先前的覆核決定', () => {
   it('carryReview：新鍵已有不同決定時，不蓋掉，只在備註註明', () => {
     withDb((db) => {
       db.prepare("INSERT OR REPLACE INTO manual_review (candidate_key, decision, reason, note, updated_at) VALUES ('K-OLD', '不適合', '無經驗', '', '2026-10-02T09:00:00+08:00')").run();
-      db.prepare("INSERT OR REPLACE INTO manual_review (candidate_key, decision, reason, note, updated_at) VALUES ('K-NEW', '進面試', '符合', '', '2026-10-03T09:00:00+08:00')").run();
+      db.prepare("INSERT OR REPLACE INTO manual_review (candidate_key, decision, reason, note, updated_at) VALUES ('K-NEW', '面試', '符合', '', '2026-10-03T09:00:00+08:00')").run();
       carryReview(db, ['K-OLD'], 'K-NEW');
       const n = db.prepare("SELECT decision, reason, note FROM manual_review WHERE candidate_key = 'K-NEW'").get() as { decision: string; reason: string; note: string };
-      assert.deepEqual([n.decision, n.reason], ['進面試', '符合']);
+      assert.deepEqual([n.decision, n.reason], ['面試', '符合']);
       assert.match(n.note, /不適合.*無經驗/);
     });
   });

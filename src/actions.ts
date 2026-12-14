@@ -80,9 +80,9 @@ export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
     rebuildMachineTables(db);
     rmSync(inboxDirOf(ctx.dbPath), { recursive: true, force: true }); // 一併清掉專案內的信件副本，否則下次匯入會把資料救回來
     // 全部刪除＝所有含應徵者個資的人工紀錄都清掉（覆核、垃圾桶、轉成履歷、重複判定、欄位修正及其歷史），否則重新匯入時會自動套回。
-    // 不刪：各職缺儲存的搜尋條件、評分條件設定（只有關鍵字，不含個資）。
+    // 不刪：各職缺儲存的搜尋條件、評分設定（只有關鍵字，不含個資）。
     if (includeReview) for (const t of PERSONAL_MANUAL_TABLES) db.exec(`DELETE FROM ${t}`);
-    return { ok: true, files: [], message: `已清除${includeReview ? '全部資料（含人工覆核、重複判定與欄位修正紀錄；搜尋條件與評分條件設定保留）' : '匯入資料（人工覆核紀錄保留）'}，專案內的信件副本也已刪除（原始信件不受影響）。刪除前已備份資料庫：${backup}（內含個資，不需要時請自行刪除）。` };
+    return { ok: true, files: [], message: `已清除${includeReview ? '全部資料（含人工覆核、重複判定與欄位修正紀錄；搜尋條件與評分設定保留）' : '匯入資料（人工覆核紀錄保留）'}，專案內的信件副本也已刪除（原始信件不受影響）。刪除前已備份資料庫：${backup}（內含個資，不需要時請自行刪除）。` };
   } catch (e) { return fail(`清除失敗：${msg(e)}`); } finally { db?.close(); }
 }
 

@@ -32,7 +32,7 @@ export interface JudgeView extends MatchView {
 }
 
 export interface MustResult { id: string; label: string; status: Status; reason: string; evidence: string[] /* 已跳脫的 HTML */ }
-/** weight：這條加分的權重（評分條件設定，預設 1）。 */
+/** weight：這條加分的權重（評分設定，預設 1）。 */
 export interface BonusHit { id: string; label: string; evidence: string; weight?: number }
 /** 加分權重（不設＝1 分）。 */
 export const weightOf = (b: { weight?: number }): number => b.weight ?? 1;
@@ -127,7 +127,7 @@ const quote = (x: RelatedItem): string => `原文：${snippet(x.text, x.hits, 40
 function evalYears(r: MustRule, v: JudgeView): MustResult {
   const need = (r.minYears as number) * 12;
   const items = relatedItems(r, v);
-  // 人資規則選項（第 11 題 d）：預設把未註明工作性質的經歷先計入並標正職待確認；選「只算明寫正職」時不計入
+  // 規則設定（第 11 題 d）：預設把未註明工作性質的經歷先計入並標正職待確認；選「只算明寫正職」時不計入
   const onlyDeclared = POLICY.judge.unspecifiedType === 'declaredOnly';
   const counted = items.filter((x) => !x.excluded.length && (x.kind === 'confirmed' || (!onlyDeclared && x.kind === 'tentative')));
   const dropped = onlyDeclared ? items.filter((x) => !x.excluded.length && x.kind === 'tentative') : [];
@@ -143,7 +143,7 @@ function evalYears(r: MustRule, v: JudgeView): MustResult {
   for (const x of items) {
     if (x.excluded.length) ev.push(`不計入：${esc(x.label)}（含「${esc(x.excluded.join('、'))}」，依規則不列計）－${quote(x)}`);
     else if (x.kind === 'excluded') ev.push(`不計入：${esc(x.label)}（${esc(x.why)}）－${quote(x)}`);
-    else if (dropped.includes(x)) ev.push(`不計入：${esc(x.label)}（${esc(x.why)}；依人資規則選項只算明寫正職）－${quote(x)}`);
+    else if (dropped.includes(x)) ev.push(`不計入：${esc(x.label)}（${esc(x.why)}；依規則設定只算明寫正職）－${quote(x)}`);
     else if (x.kind === 'invalidDate') ev.push(`待確認：${esc(x.label)}（${esc(x.why)}）－${quote(x)}`);
     else if (x.kind === 'unknownPeriod') ev.push(`待確認：${esc(x.label)}（${esc(x.why)}）－${quote(x)}`);
   }
@@ -157,7 +157,7 @@ function evalYears(r: MustRule, v: JudgeView): MustResult {
   }
   if (unknown.length || invalid.length) return { ...base, status: 'pending', reason: `可計算的相關經驗 ${fmtMonths(gotAll)}${tentative.length ? '（含正職待確認）' : ''}；另有${[unknown.length && ` ${unknown.length} 段經歷只寫年份，月數待確認`, invalid.length && ` ${invalid.length} 段經歷日期異常（可能誤植），需確認`].filter(Boolean).join('；')}` };
   if (!v.hasStructuredExp) return { ...base, status: 'pending', reason: v.freeText ? '經歷為敘述文字，無法逐段計算，需人工確認' : '履歷沒有條列工作經歷，需詢問' };
-  return { ...base, status: 'fail', reason: `相關經驗 ${fmtMonths(gotAll)}${tentative.length ? '（已含正職待確認的經歷）' : ''}，未達 ${r.minYears} 年${dropped.length ? `（另有 ${dropped.length} 段未註明工作性質的經歷，依人資規則選項只算明寫正職，不計入）` : ''}` };
+  return { ...base, status: 'fail', reason: `相關經驗 ${fmtMonths(gotAll)}${tentative.length ? '（已含正職待確認的經歷）' : ''}，未達 ${r.minYears} 年${dropped.length ? `（另有 ${dropped.length} 段未註明工作性質的經歷，依規則設定只算明寫正職，不計入）` : ''}` };
 }
 
 /** 否定句的引用（不採計）：讓專員看到系統讀到了「不會…」，而不是漏讀。 */
@@ -181,8 +181,8 @@ function evalKeyword(r: MustRule, v: JudgeView): MustResult {
 }
 
 function evalLicense(r: MustRule, v: JudgeView): MustResult {
-  // 人資規則選項（第 4 題）：選「不存駕照」時一律電話確認
-  if (POLICY.privacy.driverLicense === 'drop') return { id: r.id, label: r.label, status: 'pending', reason: '依人資規則選項不存駕照資料，需電話確認', evidence: [] };
+  // 規則設定（第 4 題）：選「不存駕照」時一律電話確認
+  if (POLICY.privacy.driverLicense === 'drop') return { id: r.id, label: r.label, status: 'pending', reason: '依規則設定不存駕照資料，需電話確認', evidence: [] };
   const lic = v.driverLicense.trim();
   const base = { id: r.id, label: r.label, evidence: lic ? [`駕照：${esc(lic)}`] : [] };
   if (lic && groupsMatch(lic, r.groups ?? [])) return { ...base, status: 'pass', reason: `持有駕照：${lic}` };
@@ -207,8 +207,8 @@ function evalSchedule(r: MustRule, v: JudgeView, forceManual: boolean): MustResu
     if (!usable.length) return { id: r.id, label: r.label, status: 'fail', reason: `可排班的日子（${dayNames(s.days)}）都不是營業日（營業日：${dayNames(bd)}）`, evidence: ev };
     // 平日與週末都有：目前只明訂「僅能週六日」為未達（依職缺說明），週末時數要不要扣掉尚未確認 → 照原本算法，只在引用中提醒（待人資確認）
     if (usable.length < s.days.length && POLICY.judge.weekendHours === 'exclude') {
-      weekly = Math.round(s.hours * usable.length * 10) / 10; // 人資規則選項（J4）：非營業日的時數不計
-      ev.push(`依人資規則選項，非營業日（${dayNames(s.days.filter((d) => !bd.includes(d)))}）的時數不計：只算營業日（${dayNames(usable)}）每週最多 ${weekly} 小時`);
+      weekly = Math.round(s.hours * usable.length * 10) / 10; // 規則設定（J4）：非營業日的時數不計
+      ev.push(`依規則設定，非營業日（${dayNames(s.days.filter((d) => !bd.includes(d)))}）的時數不計：只算營業日（${dayNames(usable)}）每週最多 ${weekly} 小時`);
     } else if (usable.length < s.days.length) ev.push(`提醒：含非營業日（${dayNames(s.days.filter((d) => !bd.includes(d)))}）；若只算營業日（${dayNames(usable)}）每週最多 ${Math.round(s.hours * usable.length * 10) / 10} 小時（週末時數是否扣除待人資確認）`);
   }
   const wOk = weekly >= (r.minWeeklyHours ?? 24);
@@ -225,7 +225,7 @@ function evalManual(r: MustRule, v: JudgeView): MustResult {
   }
   const evidence: string[] = [];
   let said = '';
-  const byResume = POLICY.judge.manualMode === 'resume'; // 人資規則選項（J1）：預設一律電話確認（A1）
+  const byResume = POLICY.judge.manualMode === 'resume'; // 規則設定（J1）：預設一律電話確認（A1）
   if (r.hintGroups?.length) {
     const crs = matchResume(v, expandGroups(r.hintGroups), JUDGE_SCOPES);
     if (crs.every((c) => c.matched)) { evidence.push(...crs.flatMap((c) => c.hits.slice(0, 1).map((h) => `履歷提到${byResume ? '' : '（仍需電話確認）'}－${esc(h.field)}：${h.snippet}`))); said = '履歷寫可以'; }
@@ -233,7 +233,7 @@ function evalManual(r: MustRule, v: JudgeView): MustResult {
     if (neg.length) { evidence.push(...neg); said = said ? '履歷正反都有寫' : '履歷寫明不行'; }
   }
   if (byResume) {
-    const note = '（依人資規則選項：依履歷判定）';
+    const note = '（依規則設定：依履歷判定）';
     if (said === '履歷寫可以') return { id: r.id, label: r.label, status: 'pass', reason: `履歷寫可以：${r.question}${note}`, evidence };
     if (said === '履歷寫明不行') return { id: r.id, label: r.label, status: 'fail', reason: `履歷寫明不行：${r.question}${note}`, evidence };
     return { id: r.id, label: r.label, status: 'pending', reason: `${said ? '履歷正反都有寫' : '履歷沒有寫'}，需電話確認：${r.question}${note}`, evidence };
@@ -268,7 +268,7 @@ function evalBonus(r: BonusRule, v: JudgeView): BonusHit | null {
 }
 
 /**
- * 判定一位候選人。人資規則選項（第 8 題 d）：預設以代表份（經歷最完整、一樣完整用最新）判定；
+ * 判定一位候選人。規則設定（第 8 題 d）：預設以代表份（經歷最完整、一樣完整用最新）判定；
  * 選「結果最好」時，同一候選人的每份投遞各自判定，取符合＞條件待確認＞未達、加分多、代表份優先的那份，理由註明用的是哪一份。
  */
 export function judge(v: JudgeView, job: string, rules: JobRules): Judgement {
@@ -276,7 +276,7 @@ export function judge(v: JudgeView, job: string, rules: JobRules): Judgement {
   const all = [v, ...v.others].map((x, i) => ({ x, i, j: i === 0 ? judgeOne(v, job, rules) : judgeOne({ ...x, key: v.key, others: undefined }, job, rules) }));
   const best = [...all].sort((a, b) => STATUS_ORDER[a.j.status] - STATUS_ORDER[b.j.status] || b.j.score - a.j.score || a.i - b.i)[0];
   if (best.i === 0) return best.j;
-  return { ...best.j, notes: [`依人資規則選項以結果最好的一份判定（${best.x.channels.join('、')}，${best.x.firstReceivedAt.slice(0, 10)}）`] };
+  return { ...best.j, notes: [`依規則設定以結果最好的一份判定（${best.x.channels.join('、')}，${best.x.firstReceivedAt.slice(0, 10)}）`] };
 }
 
 /** 找不到可引用的原文時顯示的文字（2026-12-11 依使用者要求：每條判定都要有理由與原文，沒有原文就寫明）。 */
@@ -369,9 +369,9 @@ export function judgeAll(views: JudgeView[], rules: RulesFile): JudgeOutput {
       if (better) best.set(id, { candidateKey: v.key, jobCode: job, tier, j, at: v.firstReceivedAt });
     }
   }
-  // 人資規則選項（第 5 題 b）：不可比對沒投的職缺時，不產生跨職缺推薦
+  // 規則設定（第 5 題 b）：不可比對沒投的職缺時，不產生跨職缺推薦
   let picked = POLICY.retention.crossJob ? [...best.values()] : [];
-  const cap = POLICY.recommend.maxPerPerson; // 人資規則選項（第 14 題 b）：每人最多推薦幾個職缺；預設不設上限
+  const cap = POLICY.recommend.maxPerPerson; // 規則設定（第 14 題 b）：每人最多推薦幾個職缺；預設不設上限
   if (cap) {
     const pOf = new Map(views.map((v) => [v.key, personOf(v)]));
     const byP = new Map<string, typeof picked>();
@@ -426,7 +426,7 @@ export function rescore(db: DatabaseSync, rules: RulesFile): JudgeOutput {
   return out;
 }
 
-/** 把判定結果寫進 evaluations（不開交易；呼叫端負責交易。人資規則選項的試算會在交易內寫入、算完整個還原）。 */
+/** 把判定結果寫進 evaluations（不開交易；呼叫端負責交易。規則設定的試算會在交易內寫入、算完整個還原）。 */
 export function writeEvaluations(db: DatabaseSync, views: JudgeView[], out: JudgeOutput, rules: RulesFile): void {
   const byKey = new Map(views.map((v) => [v.key, v]));
   // 旗標：只標示，不影響判定
