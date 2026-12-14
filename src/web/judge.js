@@ -273,6 +273,7 @@
   }
 
   let rtok = 0;
+  const NOPICK = '-'; // 尚未挑職缺
   async function render() {
     if (cur !== 'p4') return renderDecision();
     ++rtok;
@@ -281,6 +282,9 @@
     shownKeys = [];
     if (!data) return;
     const job = $('#jjob').value, st = $('#jst').value;
+    // 起始畫面不列表格（2026-12-14 依使用者要求）：先從「職缺」選單挑職缺（或選「全部」）
+    $('#jbatch').hidden = job === NOPICK;
+    if (job === NOPICK) { root.append(el('p', { className: 'msg', style: 'font-size:16px', textContent: '請從上方「職缺」下拉式選單挑選職缺' })); return; }
     let shown = 0, total = 0;
     for (const j of data.jobs) {
       if (job && j.code !== job) continue;
@@ -624,8 +628,8 @@
     for (const d of Array.isArray(res) ? res : []) for (const x of d.jobs) byKey.set(x.candidateKey, d);
     for (const k of [...pick.keys()]) if (!byKey.has(k)) pick.delete(k); // 重新匯入後已不存在的人取消勾選
     pickMsg();
-    const sel = $('#jjob'), selv = sel.value;
-    sel.replaceChildren(new Option('全部', ''));
+    const sel = $('#jjob'), selv = sel.options.length ? sel.value : NOPICK;
+    sel.replaceChildren(new Option('請選擇職缺', NOPICK), new Option('全部', ''));
     if (data) data.jobs.forEach((x) => sel.add(new Option(x.title, x.code)));
     sel.value = selv;
     for (const P of Object.values(PG)) { const v0 = P.job.value; P.job.replaceChildren(new Option('全部', '')); if (data) data.jobs.forEach((x) => P.job.add(new Option(x.title, x.code))); P.job.value = v0; }
@@ -648,18 +652,25 @@
   window.pageHooks.p4 = () => { cur = 'p4'; return load(); };
   for (const pid of Object.keys(DEC)) window.pageHooks[pid] = () => { cur = pid; return load(); };
   window.reloadJudge = load;
+  // 由其他頁指定職缺（''＝全部）；第一次進本頁前選單還沒載入，先放一個選項，load() 會保留
+  function pickJob(job) {
+    const sel = $('#jjob');
+    if (![...sel.options].some((o) => o.value === job)) sel.add(new Option(job ? window.jobName(job) : '全部', job));
+    sel.value = job;
+  }
   // 儀表板的卡片與待辦：切到履歷覆核並套用逾期篩選；進面試／備取／不適合切到該分頁
   window.openReview = (rv) => {
     const pid = Object.keys(DEC).find((k) => DEC[k] === rv);
     if (pid) { if (window.showPage) window.showPage(pid); return; }
     $('#jrv').value = ['od', 'odw', 'odb'].includes(rv) ? rv : '';
+    pickJob(''); // 從儀表板過來直接列出全部職缺
     if (window.showPage) window.showPage('p4');
   };
   // 履歷資料庫右側「所選候選人」的「到履歷覆核處理」：切到本頁並篩出這個人（職缺＋姓名搜尋），在這裡標決定（2026-12-09）
   window.openReviewFor = (job, name) => {
     const sel = $('#jjob');
-    if (job && ![...sel.options].some((o) => o.value === job)) sel.add(new Option(window.jobName(job), job)); // 第一次進本頁前選單還沒載入，先放一個，load() 會保留
-    sel.value = job || ''; $('#jrv').value = ''; $('#jst').value = ''; focusName = name || '';
+    pickJob(job || '');
+    $('#jrv').value = ''; $('#jst').value = ''; focusName = name || '';
     // 已標決定的人在該決定的分頁
     const c = [...cand.values()].find((x) => x.name === name && (!job || x.jobCode === job));
     const pid = c && Object.keys(DEC).find((k) => DEC[k] === c.decision);

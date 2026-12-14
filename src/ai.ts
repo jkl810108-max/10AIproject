@@ -12,7 +12,7 @@ import { maskSensitive } from './lib/sensitive.ts';
 /** 導入 AI 後可用的功能（依評估結果「中」以上）。where＝在畫面的哪裡。 */
 export const AI_TASKS = [
   { id: 'resume-fields', label: '轉成履歷：預填欄位', where: '郵件匣 → 無法判斷郵件 → 轉成履歷' },
-  { id: 'experience-split', label: '敘述經歷整理成逐段', where: '郵件匣 → 重複與修正 → 修正履歷欄位 → ＋ 新增一段經歷' },
+  { id: 'experience-split', label: '敘述經歷整理成逐段', where: '郵件匣 → 履歷修正 → 修正履歷欄位 → ＋ 新增一段經歷' },
   { id: 'ocr', label: '掃描 PDF／圖片讀出文字', where: '郵件匣 → 看原信 → 附件' },
   { id: 'mail-class', label: '無法判斷郵件：建議分類', where: '郵件匣 → 無法判斷郵件' },
   { id: 'evidence', label: '「履歷沒寫到」的條件：找可能相關的原文', where: '履歷覆核 → 看逐條理由' },

@@ -1,4 +1,4 @@
-// 「郵件匣」（p3：匯入資料＋無法判斷郵件；重複與修正在 dupes.js）、「已人工轉成履歷的信」（p11）、「垃圾桶」（p12）。
+// 「郵件匣」（p3：匯入資料＋無法判斷郵件；履歷修正在 dupes.js）、「已人工轉成履歷的信」（p11，在「郵件紀錄」頁內）、「垃圾桶」（p12）。
 // 2026-12-07 從 server.ts 的 PAGE 拆出。三頁共用 .mmsg 訊息；看原信用彈出視窗；「轉成履歷」是表單，仍在該列下方展開。
 (function () {
 const below=(row,c)=>{let n=row.nextElementSibling;while(n&&(n.classList.contains('mailrow')||n.classList.contains('convrow'))){if(n.classList.contains(c))return n;n=n.nextElementSibling}return null};

@@ -383,7 +383,7 @@ export function returnResume(db: DatabaseSync, sha: string, reason: string, now:
   const row = db.prepare('SELECT e.kind, s.name FROM emails e LEFT JOIN submissions s ON s.file = e.file WHERE e.sha256 = ? LIMIT 1').get(sha) as Row | undefined;
   if (!row) return { ok: false, error: '找不到這封信' };
   if (row.kind !== 'resume') return { ok: false, error: '這封信已經不是履歷' };
-  if (db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?').get(sha)) return { ok: false, error: '這封是人工轉入的履歷，請到「已人工轉成履歷的信」按「改回」' };
+  if (db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?').get(sha)) return { ok: false, error: '這封是人工轉入的履歷，請到「郵件紀錄」的「已人工轉成履歷的信」按「改回」' };
   const why = String(reason ?? '').trim();
   if (!why) return { ok: false, error: '請填理由（為什麼這封不是履歷）' };
   if (why.length > 1000) return { ok: false, error: '理由太長' };

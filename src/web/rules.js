@@ -1,7 +1,7 @@
 // 「評分條件設定」分頁：系統計算評分用的所有設定都在這裡確認與修改，也可以新增職缺。
 // - 職缺：基本資料（名稱、全職／兼職、對應關鍵字、薪資、地點）、開放／關閉、必要條件、加分條件
 // - 全部職缺共用：同義詞表、跨職缺推薦門檻、人才庫的決定、旗標
-// 先「試算」看各職缺人數怎麼變，再填原因「儲存」；儲存後判定立即重算（職缺對應有變時會重新匯入信件），人工覆核不受影響；舊版自動備份、可還原。
+// 上方切換「各職缺設定／全部職缺共用設定」；下方只有備註、儲存、取消（2026-12-14 依使用者要求）。填備註後「儲存」；儲存後判定立即重算（職缺對應有變時會重新匯入信件），人工覆核不受影響；舊版自動備份、可還原。
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -17,7 +17,7 @@
     d.addEventListener('toggle', () => { if (d.open) OPEN.add(key); else OPEN.delete(key); });
     return d;
   };
-  const FOLD_KEYS = ['how', 'job', 'state', 'review', 'must', 'bonus', 'syn', 'rec', 'talent', 'flags', 'hist'];
+  const FOLD_KEYS = ['job', 'review', 'must', 'bonus', 'syn', 'rec', 'talent', 'flags', 'hist'];
   const foldAll = (open) => { FOLD_KEYS.forEach((k) => (open ? OPEN.add(k) : OPEN.delete(k))); document.querySelectorAll('#p8 details.sfold').forEach((d) => { d.open = open; }); };
   const page = $('#p8');
   let meta = null, orig = null, S = null, job = 'J01';
@@ -42,19 +42,24 @@
   const msg = el('div', { className: 'msg' });
   const result = el('div');
   const hist = el('div');
-  const ver = el('span');
   const delBox = el('div');
 
+  // 兩個介面：各職缺設定／全部職缺共用設定（儲存與修改紀錄兩邊共用）
+  const jobView = el('div', {}, el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', jobSel), el('button', { textContent: '＋ 新增職缺', onclick: addJob }), el('button', { className: 'clr', textContent: '刪除這個職缺', title: '刪除目前選的職缺（儲存後才生效，可還原）', onclick: deleteJob })), delBox), body);
+  const sharedView = el('div', {}, shared);
+  const tabs = [['job', '各職缺設定', jobView], ['shared', '全部職缺共用設定', sharedView]].map(([k, t, view]) => ({ k, view, b: el('button', { type: 'button', textContent: t, onclick: () => showView(k) }) }));
+  function showView(k) {
+    for (const x of tabs) { x.view.hidden = x.k !== k; x.b.classList.toggle('primary', x.k === k); x.b.setAttribute('aria-pressed', String(x.k === k)); }
+  }
   page.append(el('h1', { textContent: '評分條件設定' }),
-    el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', jobSel), el('button', { textContent: '＋ 新增職缺', onclick: addJob }), el('button', { className: 'clr', textContent: '刪除這個職缺', title: '刪除目前選的職缺（儲存後才生效，可還原）', onclick: deleteJob }), ver, el('button', { textContent: '全部展開', onclick: () => foldAll(true) }), el('button', { textContent: '全部收合', onclick: () => foldAll(false) })), delBox),
-    body,
-    el('h2', { textContent: '全部職缺共用的評分設定' }),
-    shared,
+    el('div', { className: 'bar' }, ...tabs.map((x) => x.b), el('button', { textContent: '全部展開', style: 'margin-left:auto', onclick: () => foldAll(true) }), el('button', { textContent: '全部收合', onclick: () => foldAll(false) })),
+    jobView, sharedView,
     el('fieldset', { className: 'ops' }, el('legend', { textContent: '儲存' }),
-      el('label', {}, '修改原因（必填，會留在修改紀錄）', reason),
-      el('div', { className: 'bar' }, el('button', { textContent: '試算（不儲存）', onclick: preview }), el('button', { className: 'primary', textContent: '儲存並重新判定', onclick: save }), el('button', { textContent: '放棄所有修改', onclick: discard })),
+      el('label', {}, '備註（必填，會留在修改紀錄）', reason),
+      el('div', { className: 'bar' }, el('button', { className: 'primary', textContent: '儲存', onclick: save }), el('button', { textContent: '取消', title: '放棄尚未儲存的修改', onclick: discard })),
       msg, result),
     fold('hist', '修改紀錄', hist));
+  showView('job');
 
   window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -68,7 +73,6 @@
     renderAll();
   }
   function renderAll() {
-    ver.textContent = '　目前第 ' + meta.version + ' 版（暫定）';
     renderJobSel(); renderDeleted(); renderJob(); renderShared(); renderHistory();
   }
   function renderJobSel() {
@@ -160,7 +164,7 @@
     };
     const del = () => {
       if (kind === 'must' && list.length <= 1 && !confirm('刪掉後這個職缺就沒有必要條件：所有應徵者都會列為「條件待確認」並標示「尚未設定必要條件」，交由人資確認。確定嗎？')) return;
-      if (!confirm('刪除「' + (r.label || '未命名') + '」？（儲存前都可以按「放棄所有修改」復原）')) return;
+      if (!confirm('刪除「' + (r.label || '未命名') + '」？（儲存前都可以按「取消」復原）')) return;
       list.splice(i, 1); changed(); renderJob();
     };
     const kwKey = r.type === 'manual' ? 'hintGroups' : 'groups';
@@ -189,13 +193,19 @@
     const sal = j.salary;
     const typeSel = selectIn(j, 'type', meta.options.jobTypes);
     const unitSel = selectIn(sal, 'unit', meta.options.salaryUnits);
-    const salNum = (k) => el('input', { type: 'number', min: 0, value: sal[k] ?? '', style: 'width:100px', oninput: (e) => { sal[k] = e.target.value === '' ? undefined : Number(e.target.value); changed(); } });
-    return fold('job', '職缺資料',
-      row('職缺名稱', el('input', { value: j.title || '', placeholder: '例如：資料工程師', style: full, oninput: (e) => { j.title = e.target.value; changed(); h2.textContent = heading(); } })),
-      row('全職／兼職', typeSel), // 說明文字已依使用者要求移除（2026-12-11）
-      row('對應關鍵字', wordsIn(j, 'keywords', '例如：資料工程師、Data Engineer（用「、」隔開）')), // 下方說明已依使用者要求移除（2026-12-11）
-      row('薪資範圍', unitSel, ' ', salNum('min'), ' ～ ', salNum('max')),
-      row('工作地點', textIn(j, 'location', '例如：臺北市內湖區')));
+    const salNum = (k) => el('input', { type: 'number', min: 0, value: sal[k] ?? '', style: 'width:72px;min-width:0;flex:1', oninput: (e) => { sal[k] = e.target.value === '' ? undefined : Number(e.target.value); changed(); } });
+    const d = S.rules[job];
+    const state = el('div', { style: 'padding:4px 0' }, ...[[false, '開放中'], [true, '已關閉（招滿或下架）']].map(([v, t]) => el('label', { style: 'margin-right:14px;white-space:nowrap' }, el('input', { type: 'radio', name: 'jstate', checked: !!d.closed === v, onchange: () => { if (v) d.closed = true; else delete d.closed; changed(); renderJob(); } }), ' ' + t)));
+    const cell = (label, ...k) => el('div', {}, el('div', { className: 'dim', style: 'font-size:13px;margin-bottom:3px', textContent: label }), ...k);
+    const salary = el('div', { style: 'display:flex;gap:4px;align-items:center' }, unitSel, salNum('min'), el('span', { textContent: '～' }), salNum('max'));
+    return fold('job', '職缺資料' + (d.closed ? '（已關閉）' : ''),
+      el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 20px;padding:4px 0 8px' },
+        cell('職缺名稱', el('input', { value: j.title || '', placeholder: '例如：資料工程師', style: full, oninput: (e) => { j.title = e.target.value; changed(); h2.textContent = heading(); } })),
+        cell('全職／兼職', typeSel),
+        cell('職缺狀態', state),
+        cell('工作地點', textIn(j, 'location', '例如：臺北市內湖區')),
+        cell('薪資範圍', salary),
+        cell('對應關鍵字', wordsIn(j, 'keywords', '例如：資料工程師、Data Engineer（用「、」隔開）'))));
   }
   let h2 = null;
   const heading = () => { const j = jobDef(job); return j.title || '（未命名的新職缺）'; }; // 標題不再附（全職／兼職）（2026-12-11 依使用者要求）
@@ -214,11 +224,8 @@
     body.textContent = '';
     body.append(
       h2,
-      isNewJob(job) ? el('div', { style: BOX + ';background:#e8f4ea;border-color:#8cc79a' }, el('b', { textContent: '這是新增的職缺，尚未儲存。' }), ' 請填好職缺資料與至少一條必要條件，試算後填原因儲存。 ', el('button', { textContent: '移除這個新職缺', onclick: removeNewJob })) : '',
+      isNewJob(job) ? el('div', { style: BOX + ';background:#e8f4ea;border-color:#8cc79a' }, el('b', { textContent: '這是新增的職缺，尚未儲存。' }), ' 請填好職缺資料與至少一條必要條件，填備註後儲存。 ', el('button', { textContent: '移除這個新職缺', onclick: removeNewJob })) : '',
       jobBox(j),
-      fold('state', '職缺狀態：' + (d.closed ? '已關閉' : '開放中'), el('div', { className: 'filters', style: d.closed ? 'background:#fff4e5;border-color:#e0b070' : '' },
-        el('label', { style: 'margin:0 12px' }, el('input', { type: 'radio', name: 'jstate', checked: !d.closed, onchange: () => { delete d.closed; changed(); renderJob(); } }), ' 開放中'),
-        el('label', {}, el('input', { type: 'radio', name: 'jstate', checked: !!d.closed, onchange: () => { d.closed = true; changed(); renderJob(); } }), ' 已關閉（招滿或下架）'))),
       reviewBox(d),
       banner,
       fold('must', '必要條件（' + d.must.length + ' 條）',
@@ -240,7 +247,7 @@
       if (!x.ok) return;
       const items = [...x.result.must.map((c) => ({ kind: 'must', c })), ...x.result.bonus.map((c) => ({ kind: 'bonus', c }))];
       const boxes = items.map((it) => el('input', { type: 'checkbox', checked: true }));
-      out.replaceChildren(window.aiNote('AI 草稿（暫定；勾選要加入的條件，加入後仍可修改，要按「試算」並填原因儲存才生效）'),
+      out.replaceChildren(window.aiNote('AI 草稿（暫定；勾選要加入的條件，加入後仍可修改，要填備註儲存才生效）'),
         ...items.map((it, i) => el('label', { style: 'display:block;margin:3px 0' }, boxes[i], ' ' + (it.kind === 'must' ? '必要：' : '加分：') + it.c.label, el('span', { className: 'dim', textContent: '　關鍵字：' + it.c.groups.map((g) => g.join(' | ')).join('；') }))),
         items.length ? el('button', { type: 'button', className: 'primary', textContent: '加入勾選的條件', onclick: () => {
           items.forEach((it, i) => { if (boxes[i].checked) d[it.kind].push({ id: '', label: it.c.label, type: 'keyword', groups: it.c.groups }); });
@@ -290,7 +297,7 @@
     if (isNewJob(job)) return removeNewJob();
     if (S.jobDefs.length <= 1) { alert('至少要保留一個職缺'); return; }
     const t = jobDef(job).title;
-    if (!confirm('刪除職缺「' + t + '」？\n\n・投這個職缺的人會改列「未對應職缺」（在履歷覆核的「無法判定的履歷」，可用「修正履歷欄位」改應徵職缺）\n・這個職缺的人資決定會保留在資料庫，但不再顯示\n・儲存前可以按「復原」；按「試算」可以先看影響幾個人\n\n只是暫停招募的話，請改設「已關閉」。')) return;
+    if (!confirm('刪除職缺「' + t + '」？\n\n・投這個職缺的人會改列「未對應職缺」（在履歷覆核的「無法判定的履歷」，可用「修正履歷欄位」改應徵職缺）\n・這個職缺的人資決定會保留在資料庫，但不再顯示\n・儲存前可以按「復原」；按「儲存」時會先列出影響幾個人\n\n只是暫停招募的話，請改設「已關閉」。')) return;
     S.jobDefs = S.jobDefs.filter((j) => j.code !== job);
     delete S.rules[job];
     job = S.jobDefs[0].code;
@@ -338,7 +345,7 @@
           if (!x.ok) return;
           const have = new Set(S.synonyms.flatMap((g) => (g.words || []).map((w) => w.toLowerCase())));
           const gs = x.result.groups.filter((g) => g.words.some((w) => !have.has(w.toLowerCase())));
-          synAi.replaceChildren(el('div', { className: 'aibox' }, window.aiNote('AI 建議的同義詞（按「加入」放進上面的同義詞表；要試算並填原因儲存才生效）'),
+          synAi.replaceChildren(el('div', { className: 'aibox' }, window.aiNote('AI 建議的同義詞（按「加入」放進上面的同義詞表；要填備註儲存才生效）'),
             ...(gs.length ? gs.map((g) => { const b = el('button', { type: 'button', textContent: '加入' }); b.onclick = () => { S.synonyms.push({ name: g.name, words: g.words }); changed(); drawSyn(); b.disabled = true; b.textContent = '已加入'; }; return el('div', { className: 'bar', style: 'margin:3px 0' }, el('b', { textContent: g.name || '（未命名）' }), el('span', { textContent: g.words.join(' | ') }), b); }) : [el('div', { className: 'dim', textContent: 'AI 沒有新的建議' })])));
         }), synAi),
       fold('rec', '跨職缺推薦',
@@ -381,43 +388,33 @@
     if (!ms || !ms.length) return el('p', { className: 'msg', textContent: '名次與狀態：沒有任何人變動。' });
     return el('details', { open: ms.length <= 15 }, el('summary', { textContent: '名次或狀態有變動的人（' + ms.length + ' 位，只在您的畫面顯示）' }), changesList(ms));
   }
-  function remapBox(j) {
-    if (!j.remapNeeded) return '';
-    return el('div', { style: BOX + ';background:#eef4fb' }, el('b', { textContent: '職缺對應：' }),
-      j.remap && j.remap.length
-        ? el('span', {}, '儲存時會重新匯入信件，下列投遞會改對應到別的職缺（上方人數尚未反映這項變動，儲存後才會）：', changesList(j.remap))
-        : el('span', { textContent: '新增職缺或對應關鍵字有改，儲存時會重新匯入信件；以目前的信件來看，沒有投遞會改變職缺對應。' }));
-  }
   const payload = () => ({ jobs: S.rules, jobDefs: S.jobDefs, synonyms: S.synonyms, flags: S.flags, recommend: S.recommend, talentPool: S.talentPool });
 
-  async function preview() {
-    msg.className = 'msg'; msg.textContent = '試算中…'; result.textContent = '';
-    const j = await (await fetch('/api/rules-preview', { method: 'POST', headers: H, body: JSON.stringify(payload()) })).json();
-    if (!j.ok) return showErr(j);
-    if (!j.changes.length) { msg.textContent = '設定沒有任何變更。'; return; }
-    msg.className = 'msg ok'; msg.textContent = '試算結果（尚未儲存）：黃底是人數有變動的地方。';
-    if (j.deleted && j.deleted.length) result.append(el('div', { style: BOX + ';background:#fdecec;border-color:#e8a0a0' }, el('b', { textContent: '刪除職缺的影響：' }), changesList(j.deleted)));
-    result.append(el('b', { textContent: '修改內容' }), changesList(j.changes), remapBox(j), countsTable(j.before, j.after), talentBox(j.talent), movesBox(j.moves));
-  }
   async function refreshOthers() {
     if (window.refreshAfterRules) await window.refreshAfterRules();
     if (window.refreshSearchJobs) await window.refreshSearchJobs();
   }
   function doneMsg(j, what) {
     msg.className = 'msg ok';
-    msg.textContent = what + '第 ' + j.version + ' 版，' + (j.reimported ? '已重新匯入信件、重新對應職缺並重新判定' : '判定已重新計算') + '；履歷覆核、週報、履歷資料庫都已更新。舊版已備份，可在下方還原。';
+    msg.textContent = what + '，' + (j.reimported ? '已重新匯入信件、重新對應職缺並重新判定' : '判定已重新計算') + '；履歷覆核、週報、履歷資料庫都已更新。舊版已備份，可在下方還原。';
     if (j.note) msg.append(el('div', { className: 'err', textContent: j.note }));
     result.append(el('b', { textContent: '修改內容' }), changesList(j.changes), countsTable(j.before, j.after), talentBox(j.talent), movesBox(j.moves));
   }
   async function save() {
     if (!dirty()) { msg.className = 'msg'; msg.textContent = '設定沒有任何變更。'; return; }
-    if (!reason.value.trim()) { msg.className = 'msg err'; msg.textContent = '請填寫修改原因'; reason.focus(); return; }
+    if (!reason.value.trim()) { msg.className = 'msg err'; msg.textContent = '請填寫備註'; reason.focus(); return; }
+    // 刪除職缺影響較大：存檔前先列出受影響的人，按確定才存
+    if (orig.jobDefs.some((o) => !jobDef(o.code))) {
+      const p = await (await fetch('/api/rules-preview', { method: 'POST', headers: H, body: JSON.stringify(payload()) })).json();
+      if (!p.ok) return showErr(p);
+      if (p.deleted && p.deleted.length && !confirm('刪除職缺的影響：\n' + p.deleted.join('\n') + '\n\n確定儲存？')) return;
+    }
     msg.className = 'msg'; msg.textContent = '儲存中…（若需要重新匯入信件，會花幾秒鐘）'; result.textContent = '';
     const j = await (await fetch('/api/rules-save', { method: 'POST', headers: H, body: JSON.stringify({ ...payload(), baseVersion: meta.version, reason: reason.value }) })).json();
     if (!j.ok) return showErr(j);
     reason.value = '';
     await load(true);
-    doneMsg(j, '已儲存為');
+    doneMsg(j, '已儲存');
     await refreshOthers();
   }
   function discard() {
@@ -434,7 +431,7 @@
     const j = await (await fetch('/api/rules-restore', { method: 'POST', headers: H, body: JSON.stringify({ backup: h.backup, reason: why }) })).json();
     if (!j.ok) return showErr(j);
     await load(true);
-    doneMsg(j, '已還原並儲存為');
+    doneMsg(j, '已還原並儲存');
     await refreshOthers();
   }
   function renderHistory() {

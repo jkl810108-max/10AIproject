@@ -1,4 +1,5 @@
-// 「重複與修正」分頁：疑似重複（由您確認才合併）、已做的判定（可取消）、紀錄；以及人工修正履歷欄位。
+// 「履歷修正」（郵件匣下方 #p6）：疑似重複（由您確認才合併）、已做的判定（可取消）、人工修正履歷欄位。
+// 處理紀錄與修正紀錄在左側「郵件紀錄」分頁（p18，2026-12-14 依使用者要求移出；同頁可切換看「已人工轉成履歷的信」）。
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -11,8 +12,10 @@
   const msg = el('div', { id: 'p6msg', className: 'msg' });
   const dupBox = el('div', { id: 'p6dup' });
   const fixBox = el('div', { id: 'p6fix' });
-  page.append(el('h2', { textContent: '重複與修正（疑似重複、人工修正欄位）' }),
-    msg, dupBox, fixBox);
+  // 各區塊可收合（2026-12-14 依使用者要求）：收合容器只建一次，重新載入只換內容，展開狀態不會跑掉
+  const fold = (id, title, body) => { const sum = el('summary', { textContent: title }); return { sum, body, box: el('details', { id, className: 'sfold mfold' }, sum, body) }; };
+  const fDup = fold('fold-dup', '疑似重複', dupBox), fDone = fold('fold-done', '您已做的判定（可取消）', el('div')), fFix = fold('fold-fix', '修正履歷欄位', fixBox);
+  page.append(el('h2', { textContent: '履歷修正' }), msg, fDup.box, fDone.box, fFix.box);
 
   function say(t, ok) { msg.textContent = t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); }
   // 2026-12-09 驗收第 3 項：修正區的錯誤寫在該列（欄位旁），游標移到要補的欄位；上方訊息只放成功訊息
@@ -73,27 +76,22 @@
     const j = await (await fetch('/api/dups')).json();
     dupBox.replaceChildren();
     const main = j.suggestions.filter((x) => x.level !== 'name_only'), weak = j.suggestions.filter((x) => x.level === 'name_only');
-    dupBox.append(el('h2', { textContent: `疑似重複（需要您確認）：${main.length} 組` }));
-    if (!main.length) dupBox.append(el('p', { className: 'dim', textContent: '沒有「姓名加上學歷或經歷相同」的疑似重複。電話或 Email 相同的人，系統已自動合併（同職缺）。' }));
+    fDup.sum.textContent = `疑似重複：${main.length} 組`;
     main.forEach((x) => dupBox.append(card(x)));
     dupBox.append(el('details', {}, el('summary', { textContent: `僅姓名相同、其他都不同：${weak.length} 組（多半是不同人，需要時才看）` }), ...weak.map(card)));
 
-    dupBox.append(el('h2', { textContent: '您已做的判定（可取消）' }));
-    dupBox.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([13, 25, 25, 15, 12, 10], el('thead', {}, el('tr', {}, ...['判定', '履歷 A', '履歷 B', '備註', '時間', ''].map((t) => el('th', { textContent: t })))),
+    fDone.body.replaceChildren(window.fit8(el('div', { className: 'wrap' }, window.fxTable([13, 25, 25, 15, 12, 10], el('thead', {}, el('tr', {}, ...['判定', '履歷 A', '履歷 B', '備註', '時間', ''].map((t) => el('th', { textContent: t })))),
       el('tbody', {}, ...(j.decisions.length ? j.decisions.map((d) => el('tr', {}, el('td', { textContent: d.decision === 'same' ? '同一人（已合併）' : '不是同一人' }), el('td', { textContent: d.a }), el('td', { textContent: d.b }), el('td', { textContent: d.note }), el('td', { textContent: d.decidedAt }),
         el('td', { className: 'acts' }, el('button', { textContent: d.decision === 'same' ? '取消合併' : '撤銷', onclick: async () => { if ((await post('/api/dup-action', { action: 'undo', id: d.id })).ok) load(); } })))) : [el('tr', {}, el('td', { colSpan: 6, textContent: '還沒有人工判定' }))]))))));
-    dupBox.append(el('details', {}, el('summary', { textContent: '處理紀錄（合併、取消、判定、撤銷）' }), el('div', {}, ...j.log.map((l) => el('div', { className: 'dim', textContent: `${l.at}　${l.label}：${l.a} ／ ${l.b}${l.note ? '（' + l.note + '）' : ''}` })))));
-    renderFix(j.fixLog);
+    renderFix();
   }
 
   // ---------------------------------------------------------------- 人工修正
   const q = el('input', { placeholder: '姓名、電話或 Email', style: 'width:220px', onkeydown: (e) => { if (e.key === 'Enter') search(); } });
   const results = el('div');
-  let logBox = el('div');
-  function renderFix(fixLog) {
-    fixBox.replaceChildren(el('h2', { textContent: '修正履歷欄位' }),
-      el('div', { className: 'bar' }, q, el('button', { textContent: '搜尋', onclick: search })), results,
-      el('details', {}, el('summary', { textContent: '修正紀錄（修改前後的值與原因）' }), el('div', {}, ...fixLog.map((l) => el('div', { className: 'dim', textContent: `${l.at}　${l.name}｜${l.field}：「${l.oldValue}」→「${l.newValue}」（${l.reason}）` })))));
+  function renderFix() {
+    fixBox.replaceChildren(
+      el('div', { className: 'bar' }, q, el('button', { textContent: '搜尋', onclick: search })), results);
   }
   async function search() {
     const list = await (await fetch('/api/fix?q=' + encodeURIComponent(q.value))).json();
@@ -183,7 +181,7 @@
     })();
     // #44（2026-12-08）系統認成履歷、其實不是（例如廣告）：填理由退回「無法判斷郵件」，可在郵件匣「改回履歷」
     let back;
-    if (t.manual) back = el('p', { className: 'dim', textContent: '這封是人工轉入的履歷；要改回無法判斷郵件，請到「已人工轉成履歷的信」按「改回」。' });
+    if (t.manual) back = el('p', { className: 'dim', textContent: '這封是人工轉入的履歷；要改回無法判斷郵件，請到「郵件紀錄」的「已人工轉成履歷的信」按「改回」。' });
     else {
       const w = el('input', { placeholder: '理由（必填，例如：這封是廣告，不是履歷）', style: 'width:320px' });
       back = el('div', { className: 'bar', style: 'flex-wrap:wrap' }, el('b', { textContent: '這封不是履歷？' }), w, el('button', { textContent: '退回無法判斷郵件', onclick: async () => {
@@ -199,6 +197,32 @@
         el('tr', {}, el('th', { colSpan: 4, textContent: '每段經歷：公司、職稱、起訖（年月）、工作性質（只有「正職」才計入正職年資；改了起訖會重算月數）', style: TH })), ...exps, addRow)))), back);
   }
 
+  // ---------------------------------------------------------------- 郵件紀錄分頁（p18）：上方按鈕切換顯示哪一張表（已人工轉成履歷的信由 mails.js 畫）
+  const logPage = $('#p18log');
+  let shown = 'p11';
+  window.showLog = (name) => {
+    shown = name;
+    for (const b of document.querySelectorAll('#logsw button')) { b.classList.toggle('primary', b.dataset.log === name); b.setAttribute('aria-pressed', String(b.dataset.log === name)); }
+    $('#p11').hidden = name !== 'p11';
+    for (const x of logPage.children) x.hidden = x.dataset.log !== name;
+  };
+  for (const b of document.querySelectorAll('#logsw button')) b.onclick = () => window.showLog(b.dataset.log);
+  const logTable = (title, widths, heads, rows, empty) => [el('h2', { textContent: title }),
+    window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((t) => el('th', { textContent: t })))),
+      el('tbody', {}, ...(rows.length ? rows.map((r) => el('tr', {}, ...r.map((v) => el('td', {}, el('div', { className: 'clamp3', textContent: v, title: v }))))) : [el('tr', {}, el('td', { colSpan: heads.length, textContent: empty }))])))))];
+  async function loadLogs() {
+    const j = await (await fetch('/api/dups')).json();
+    logPage.replaceChildren(
+      el('div', {}, ...logTable('處理紀錄（合併、取消、判定、撤銷）', [16, 14, 25, 25, 20], ['時間', '動作', '履歷 A', '履歷 B', '備註'],
+        j.log.map((l) => [l.at, l.label, l.a, l.b, l.note || '']), '目前沒有處理紀錄')),
+      el('div', {}, ...logTable('修正紀錄（修改前後的值與原因）', [16, 12, 14, 20, 20, 18], ['時間', '姓名', '欄位', '修改前', '修改後', '原因'],
+        j.fixLog.map((l) => [l.at, l.name, l.field, l.oldValue, l.newValue, l.reason]), '目前沒有修正紀錄')));
+    logPage.children[0].dataset.log = 'dup';
+    logPage.children[1].dataset.log = 'fix';
+    window.showLog(shown);
+  }
+
   window.pageHooks = window.pageHooks || {};
   window.pageHooks.p6 = load;
+  window.pageHooks.p18 = loadLogs;
 })();
