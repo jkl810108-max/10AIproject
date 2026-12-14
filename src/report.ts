@@ -134,7 +134,7 @@ export function buildReport(db: DatabaseSync, o: ReportOptions = {}): Report {
     .map((n): NoticeItem => ({ type: n.type as string, summary: n.summary as string, sender: n.sender_name as string, date: (n.mail_date as string).slice(0, 16).replace('T', ' ') }));
   // 無法判斷的信（壞檔、看不出是什麼的信）也要列出，專員只看週報才不會漏處理
   // F4（2026-12-08）已有說明（notices）的信不重複列：每封信只列一次，列數才會等於「非履歷信件」封數
-  for (const e of emails.filter((x) => x.kind === 'unknown' && !noticed.has(x.file as string))) notices.push({ type: 'unknown', summary: `無法判斷，請到「無法判斷郵件」查看：${(e.subject as string) || '（無主旨）'}`, sender: (e.from_addr as string) ?? '', date: ((e.mail_date as string) ?? '').slice(0, 16).replace('T', ' ') });
+  for (const e of emails.filter((x) => x.kind === 'unknown' && !noticed.has(x.file as string))) notices.push({ type: 'unknown', summary: `無法判斷，請到「無法判別」查看：${(e.subject as string) || '（無主旨）'}`, sender: (e.from_addr as string) ?? '', date: ((e.mail_date as string) ?? '').slice(0, 16).replace('T', ' ') });
 
   // 人數：同一人（電話或 Email 相同）算 1 位，跨職缺也合併
   // 人的分組由匯入時的去重算好（含人工判定同一人／不是同一人），與履歷資料庫一致

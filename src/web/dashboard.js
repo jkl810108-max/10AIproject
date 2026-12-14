@@ -2,7 +2,7 @@
 // 2026-12-10 招募區間成效：可依期間（全部／本週／自訂）、職缺、居住縣市、管道、進度篩選；「這段期間收到的履歷」為同一批，
 // 追蹤其後續的判定（合格＝系統判定符合必要條件）與覆核決定，標示統計截止日。待辦不受篩選影響。
 // 只有彙總數字，不含姓名與聯絡資料；數字與週報同一套算法（/api/dashboard）。每週完整內容、給主管的信、逾期名單在「週報」。
-// 另外負責左側選單「履歷覆核」「無法判斷郵件」旁的數字徽章（window.refreshBadges）。
+// 另外負責左側選單「履歷覆核」「無法判別」旁的數字徽章（window.refreshBadges）。
 (function () {
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) { if (a === 'style' && typeof v === 'object') Object.assign(e.style, v); else e[a] = v; } e.append(...k); return e; };
   const page = document.querySelector('#p10');
@@ -116,7 +116,7 @@
       row('逾期積件：上週以前收件、仍未處理', t.overdueBacklog, () => goReview('odb'), true),
       row('尚未覆核（人資還沒標決定）', t.undecided, () => goReview('todo')),
       row('待確認的疑似重複', t.dupPending, 'p6'),
-      row('無法判斷郵件（郵件匣）', t.unknownMails, 'p3'),
+      row('無法判別郵件（郵件匣）', t.unknownMails, 'p3u'),
       t.retention ? row('超過保存期限（' + t.retention.months + ' 個月）的應徵者', t.retention.count, 'p9') : '');
   }
 
@@ -182,7 +182,7 @@
     setBadges(d.todo);
   }
 
-  // 左側選單的數字徽章：履歷覆核＝尚未決定、無法判斷郵件＝郵件匣封數
+  // 左側選單的數字徽章：履歷覆核＝尚未決定、無法判別郵件＝郵件匣封數
   function setBadges(t) {
     if (!t) return;
     const put = (id, n) => { const b = document.getElementById(id); if (!b) return; b.hidden = !n; b.textContent = n > 999 ? '999+' : String(n); };

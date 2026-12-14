@@ -131,7 +131,7 @@ export const OPTIONS: OptionDef[] = [
   { key: 'consent', group: '保存與再聯絡', q: '第 5 題 d', label: '主動聯絡之前要不要先問過本人', kind: 'select', choices: [['none', '不用'], ['beforeContact', '要（跨職缺推薦與人才庫上方提醒「聯絡前先徵得本人同意」）']], help: '「比對前就要問」請把上面「比對他沒投的職缺」改成不行。' },
   { key: 'aTime', group: '投遞時間', q: '第 6 題', label: 'A 人力銀行的投遞時間', kind: 'select', choices: [['applied', '用信裡的「應徵時間」（與通知信差超過 5 分鐘會提醒）'], ['notice', '用平台寄通知信的時間']], help: '改了會重新匯入。' },
   { key: 'bFill', group: '投遞時間', q: '第 6 題', label: 'B 人力銀行應徵時間只有日期', kind: 'select', choices: [['true', '和通知信同一天時，用通知信的時間補上幾點幾分'], ['false', '不補，只記日期']], help: '改了會重新匯入。' },
-  { key: 'notifyUnknown', group: '打開系統時的提醒', q: '第 9 題 a', label: '有無法判斷郵件時', kind: 'select', choices: [['false', '不另外提醒（看郵件匣的數字）'], ['true', '打開系統時跳出提醒']], help: '' },
+  { key: 'notifyUnknown', group: '打開系統時的提醒', q: '第 9 題 a', label: '有無法判別郵件時', kind: 'select', choices: [['false', '不另外提醒（看郵件匣的數字）'], ['true', '打開系統時跳出提醒']], help: '' },
   { key: 'notifyRenewal', group: '打開系統時的提醒', q: '第 9 題 b', label: '收到職缺到期提醒信時', kind: 'select', choices: [['false', '列在週報「待決事項」就好'], ['true', '打開系統時也跳出提醒']], help: '' },
   { key: 'reasonRequired', group: '覆核與主管名單', q: '第 6 題 a', label: '標決定時要不要寫理由', kind: 'select', choices: [['all', '進面試／備取／不適合都要寫理由'], ['unsuitable', '只有「不適合」要寫理由'], ['none', '都不必寫理由']], help: '已經寫好的理由不受影響。' },
   { key: 'managerBackup', group: '覆核與主管名單', q: '第 1 題 c', label: '給主管的面試名單列哪些人', kind: 'select', choices: [['false', '只列「進面試」'], ['true', '「進面試」＋「備取」（另標決定）']], help: '履歷覆核的「面試」表與唯讀網址 /manager-list 都跟著改；一律不含電話、Email。' },

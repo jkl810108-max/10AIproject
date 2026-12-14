@@ -141,7 +141,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       if (req.method === 'GET' && url.pathname === '/') return send(res, 200, PAGE, 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/boot') return send(res, 200, { boot: BOOT_ID }); // 網頁用來發現系統已重開（程式已更新）
       if (req.method === 'GET' && url.pathname === '/api/system') return send(res, 200, { db: resolve(ctx.dbPath), inbox: resolve(inboxDir(ctx)), backup: resolve(dirname(ctx.dbPath)), rulesHistory: resolve(rulesHistoryDir(ctx)), asOf: REPORT_CONFIG.asOf, today: dateToIsoTaipei(new Date()).slice(0, 10), backups: listBackups(ctx), retention: { months: POLICY.retention.months, list: retentionDue(db) } });
-      // 人資規則選項（第 9 題）：打開系統時要不要提醒無法判斷郵件、職缺到期提醒信（預設都不提醒）
+      // 人資規則選項（第 9 題）：打開系統時要不要提醒無法判別郵件、職缺到期提醒信（預設都不提醒）
       if (req.method === 'GET' && url.pathname === '/api/notify') {
         const unknown = POLICY.notify.unknownMail ? listMails(db).inbox.length : 0;
         const renewal = POLICY.notify.renewal ? (db.prepare("SELECT summary FROM notices WHERE type = 'job_expiry_reminder'").all() as Array<{ summary: string }>).map((r) => r.summary) : [];
@@ -232,9 +232,9 @@ export function createReviewServer(opts: string | Ctx): Server {
         const root = inboxDirOf(ctx.dbPath);
         if (!existsSync(root) || !readdirSync(root).length) return send(res, 200, { ok: true, rebuilt: false, message: '已記錄；因為資料不是從網頁匯入的，下次匯入時才會套用。' });
         importInbox(ctx.dbPath);
-        return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已改回無法判斷郵件，履歷資料已重新計算。' : '已轉成履歷，可到「履歷資料庫」「履歷覆核」查看。' });
+        return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已改回無法判別，履歷資料已重新計算。' : '已轉成履歷，可到「履歷資料庫」「履歷覆核」查看。' });
       }
-      // #44 履歷退回無法判斷郵件／改回履歷：同樣在「匯入時」套用，記下後立刻重新計算
+      // #44 履歷退回無法判別／改回履歷：同樣在「匯入時」套用，記下後立刻重新計算
       if (req.method === 'POST' && url.pathname === '/api/resume-return') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const body = JSON.parse(await readBody(req)) as { sha256?: string; reason?: string; action?: string };
@@ -243,7 +243,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         const root = inboxDirOf(ctx.dbPath);
         if (!existsSync(root) || !readdirSync(root).length) return send(res, 200, { ok: true, rebuilt: false, message: '已記錄；因為資料不是從網頁匯入的，下次匯入時才會套用。' });
         importInbox(ctx.dbPath);
-        return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已改回履歷，履歷資料已重新計算。' : '已退回「無法判斷郵件」，履歷資料已重新計算（可在郵件匣按「改回履歷」）。' });
+        return send(res, 200, { ok: true, rebuilt: true, message: body.action === 'undo' ? '已改回履歷，履歷資料已重新計算。' : '已退回「無法判別」，履歷資料已重新計算（可在郵件匣按「改回履歷」）。' });
       }
       if (req.method === 'GET' && url.pathname === '/api/mail-content') {
         const r = mailContent(db, url.searchParams.get('sha') ?? '', inboxDir(ctx));
@@ -444,6 +444,9 @@ body{margin:0;background:#f1f5f9;color:#1e293b}
 .homebtn{display:flex;gap:10px;align-items:center;background:transparent;border:0;border-radius:8px;padding:2px;color:inherit;text-align:left;cursor:pointer}.homebtn:hover{background:#21503f}
 details.mfold{border:1px solid var(--line);border-radius:10px;padding:6px 14px;margin:0 0 10px;background:#fbfdf9}details.mfold>summary{font-size:16px}details.mfold>.ops{border:0;margin:0;padding:0}
 .bar[hidden]{display:none}
+.pcard{border:1px solid var(--line);border-radius:12px;background:#fff;padding:4px 18px 12px;margin:0 0 14px}.pcard h2{font-size:16px;color:var(--accent);margin:12px 0 4px}
+.prow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.prow select{max-width:100%}.ptag:not(:empty){display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;background:#fff1d6;color:#8a5a00;font-size:12px;line-height:20px}
+@media (max-width:760px){.prow{grid-template-columns:minmax(0,1fr)}}
 .howto{list-style:none;margin:0;padding:0;max-width:520px;counter-reset:how}.howto li{counter-increment:how;margin:0 0 8px}.howto button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font-size:16px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);cursor:pointer}.howto button::before{content:counter(how);flex:none;width:26px;height:26px;line-height:26px;text-align:center;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:700}.howto button::after{content:'ⓘ';margin-left:auto;color:var(--accent)}.howto button:hover{background:var(--soft)}
 .tab[data-p="p9"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>")}.tab[data-p="p17"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>")}.qa{margin:8px 0 10px;line-height:1.6}.qa b{color:var(--accent)}.tab:hover{background:#273244}.rvcell select,.rvcell input:not([type=checkbox]){width:100%;box-sizing:border-box;margin-bottom:3px}.rvbtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.boottip{position:fixed;right:16px;bottom:16px;z-index:60;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.3);display:flex;gap:10px;align-items:center;font-size:14px}.boottip[hidden]{display:none}.boottip button{padding:3px 10px}.subsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}.acts{white-space:nowrap}.acts button{padding:4px 9px;margin-right:4px}.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.nowrap{white-space:nowrap}#rtable th,#rtable td{padding-left:5px;padding-right:5px}#rtable th{font-size:12.5px}.rvline{display:flex;gap:4px;align-items:center;margin-bottom:3px}.rvline>*{margin:0!important}.rvline select{flex:0 0 38%}.rvline input:not([type=checkbox]){flex:1;min-width:0}.rvline label{white-space:nowrap;font-size:13px}.rvline button{white-space:nowrap;padding:4px 8px}.rvmsg{margin-top:3px;font-size:13px}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;padding:10px 18px;border-radius:10px;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(15,23,42,.3)}.toast.ok{background:#15803d}.toast.err{background:#b91c1c}.toast[hidden]{display:none}.advsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}
 .tab.on{background:#2b3b5c;color:#fff;box-shadow:inset 3px 0 0 #5b8cff}
@@ -503,7 +506,7 @@ select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:ho
 body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}html:has(body.pinned){scroll-padding-top:130px}}
 .aibtn{display:none;border:1px dashed var(--accent);color:var(--accent);background:#f3faf5;white-space:nowrap}body.ai-on .aibtn{display:inline-block}body.ai-off-resume-fields .aibtn-resume-fields,body.ai-off-experience-split .aibtn-experience-split,body.ai-off-ocr .aibtn-ocr,body.ai-off-mail-class .aibtn-mail-class,body.ai-off-evidence .aibtn-evidence,body.ai-off-employment-type .aibtn-employment-type,body.ai-off-summary .aibtn-summary,body.ai-off-mail-polish .aibtn-mail-polish,body.ai-off-search-query .aibtn-search-query,body.ai-off-talent-similar .aibtn-talent-similar,body.ai-off-rules-draft .aibtn-rules-draft,body.ai-off-synonyms .aibtn-synonyms{display:none!important}.ainote{color:#5b4a9e;font-size:12px;margin:4px 0}.aibox{border:1px dashed #b9a7e6;border-radius:8px;padding:6px 10px;margin:6px 0;background:#faf8ff}details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);padding:4px 0}details.sfold[open]>summary{margin-bottom:6px;border-bottom:1px solid var(--line,#CBDED2)}</style></head><body>
 <aside class="side"><div class="brand"><button type="button" class="homebtn" data-go="p19" title="回首頁"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span></button><button type="button" class="pinbtn" id="pinbtn" aria-pressed="false" title="選單在上方時，讓選單固定在畫面頂端，往下捲也看得到">📌 釘選選單</button></div>
-<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝匯入＋無法判斷郵件＋履歷修正、垃圾桶、郵件紀錄＝已人工轉成履歷的信／處理紀錄／修正紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p12">垃圾桶</button><button class="tab" data-p="p18">郵件紀錄</button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p14">面試</button><button class="tab" data-p="p15">備取</button><button class="tab" data-p="p16">不適合</button><button class="tab" data-p="p5">週報</button><div class="grp">系統</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p13">人資規則選項</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><button class="tab" data-p="p17">Q&amp;A</button></nav></aside>
+<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝上方切換匯入資料／無法判別／人工履歷／履歷修正／垃圾桶；郵件紀錄＝處理紀錄／修正紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p18">郵件紀錄</button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p14">面試</button><button class="tab" data-p="p15">備取</button><button class="tab" data-p="p16">不適合</button><button class="tab" data-p="p5">週報</button><div class="grp">系統</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p13">人資規則選項</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><button class="tab" data-p="p17">Q&amp;A</button></nav></aside>
 <main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
 <div class="card">
 <div id="p19" class="page">
@@ -511,7 +514,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <ol class="howto">
 <li><button type="button" data-help="點左側「系統」|找到基準日欄位|改好日期後儲存">設定基準日期</button></li>
 <li><button type="button" data-help="點左側「郵件匣」|選擇匯入來源|按「匯入資料」">匯入履歷信件</button></li>
-<li><button type="button" data-help="打開無法判斷郵件|按「看原信」確認|轉履歷或丟垃圾桶">處理無法判斷信</button></li>
+<li><button type="button" data-help="打開無法判別郵件|按「看原信」確認|轉履歷或丟垃圾桶">處理無法判斷信</button></li>
 <li><button type="button" data-help="打開「疑似重複」|比對兩份資料|選合併或不同人">確認疑似重複</button></li>
 <li><button type="button" data-help="點「評分條件設定」|選職缺查看條件|修改要填原因">檢查評分條件</button></li>
 <li><button type="button" data-help="點左側「履歷覆核」|先選擇職缺|勾人後標記決定">覆核並標記履歷</button></li>
@@ -553,32 +556,32 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 </div>
 <div id="p3" class="page" hidden>
 <h1>郵件匣</h1>
-<!-- 2026-12-07 依使用者要求：郵件匣＝匯入資料＋無法判斷郵件＋履歷修正（容器 p3，履歷修正仍是 #p6） -->
-<details class="sfold mfold" open><summary>匯入資料</summary>
+<!-- 2026-12-07 依使用者要求：郵件匣＝匯入資料＋無法判別郵件＋履歷修正（容器 p3，履歷修正仍是 #p6） -->
+<div class="bar" id="mailsw"><button type="button" data-mail="imp">匯入資料</button><button type="button" data-mail="unk">無法判別</button><button type="button" data-mail="conv">人工履歷</button><button type="button" data-mail="fix">履歷修正</button><button type="button" data-mail="trash">垃圾桶</button></div>
+<div class="mailpane" data-mail="imp">
 <div id="status" class="msg"></div>
 <input type="file" id="pick" multiple accept=".eml" hidden>
 <div class="bar"><label>匯入來源 <select id="mode"><option value="dir">整個資料夾</option><option value="files">單封或多封信件（.eml，可多選）</option></select></label>
 <button class="primary" id="doImport">匯入資料</button></div>
 <div id="log" class="log"></div>
-</details>
-<details class="sfold mfold" open><summary>無法判斷郵件（職缺到期提醒、應徵者詢問、無法判斷類型的信）</summary>
+</div>
+<div class="mailpane" data-mail="unk" hidden>
 <span class="msg mmsg" id="mmsg"></span>
 <div class="wrap fit8"><table class="fx"><colgroup><col style="width:7%"><col style="width:14%"><col style="width:18%"><col style="width:10%"><col style="width:23%"><col style="width:28%"></colgroup><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>摘要</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div>
-</details>
-<div id="p6" class="subsec"></div>
 </div>
-<div id="p12" class="page" hidden>
-<h1>垃圾桶</h1>
-<div class="wrap fit8"><table class="fx"><colgroup><col style="width:7%"><col style="width:14%"><col style="width:18%"><col style="width:10%"><col style="width:10%"><col style="width:41%"></colgroup><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>丟棄時間</th><th></th></tr></thead><tbody id="trows"></tbody></table></div>
-<span class="msg mmsg"></span>
-</div>
-<div id="p18" class="page" hidden>
-<h1>郵件紀錄</h1>
-<div class="bar" id="logsw"><button type="button" data-log="p11">已人工轉成履歷的信</button><button type="button" data-log="dup">處理紀錄</button><button type="button" data-log="fix">修正紀錄</button></div>
-<div id="p11" class="logpane">
+<div id="p11" class="mailpane" data-mail="conv" hidden>
 <div class="wrap fit8"><table class="fx"><colgroup><col style="width:9%"><col style="width:14%"><col style="width:10%"><col style="width:25%"><col style="width:19%"><col style="width:9%"><col style="width:14%"></colgroup><thead><tr><th>姓名</th><th>職缺</th><th>管道</th><th>主旨</th><th>理由</th><th>轉入時間</th><th></th></tr></thead><tbody id="crows"></tbody></table></div>
 <span class="msg mmsg"></span>
 </div>
+<div id="p6" class="mailpane" data-mail="fix" hidden></div>
+<div id="p12" class="mailpane" data-mail="trash" hidden>
+<div class="wrap fit8"><table class="fx"><colgroup><col style="width:7%"><col style="width:14%"><col style="width:18%"><col style="width:10%"><col style="width:10%"><col style="width:41%"></colgroup><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>丟棄時間</th><th></th></tr></thead><tbody id="trows"></tbody></table></div>
+<span class="msg mmsg"></span>
+</div>
+</div>
+<div id="p18" class="page" hidden>
+<h1>郵件紀錄</h1>
+<div class="bar" id="logsw"><button type="button" data-log="dup">處理紀錄</button><button type="button" data-log="fix">修正紀錄</button></div>
 <div id="p18log"></div>
 </div>
 <div id="p4" class="page" hidden><div id="p4main"></div>

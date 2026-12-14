@@ -10,15 +10,13 @@
   const BONUS_LABEL = { keyword: '履歷有寫到關鍵字', toeic: '多益分數', weekday_daytime: '平日白天可排班（篩選題）' };
   const BOX = 'border:1px solid #d6e0ee;border-radius:6px;margin:8px 0;padding:6px 10px';
   // 整頁的設定都可縮放（2026-12-11 依使用者要求）：每一區是 details.sfold，預設收合、點標題展開；
-  // 重畫（換職缺、試算、新增條件）時以 key 保留展開狀態；上方「全部展開／全部收合」
+  // 重畫（換職缺、試算、新增條件）時以 key 保留展開狀態
   const OPEN = new Set();
   const fold = (key, title, ...kids) => {
     const d = el('details', { className: 'sfold', style: BOX, open: OPEN.has(key) }, el('summary', { textContent: title }), ...kids);
     d.addEventListener('toggle', () => { if (d.open) OPEN.add(key); else OPEN.delete(key); });
     return d;
   };
-  const FOLD_KEYS = ['job', 'review', 'must', 'bonus', 'syn', 'rec', 'talent', 'flags', 'hist'];
-  const foldAll = (open) => { FOLD_KEYS.forEach((k) => (open ? OPEN.add(k) : OPEN.delete(k))); document.querySelectorAll('#p8 details.sfold').forEach((d) => { d.open = open; }); };
   const page = $('#p8');
   let meta = null, orig = null, S = null, job = 'J01';
 
@@ -38,7 +36,7 @@
   const body = el('div');
   const shared = el('div');
   const banner = el('div');
-  const reason = el('input', { placeholder: '例如：主管表示 Docker／K8s 只是寫好看的，不列加分', style: 'width:100%;box-sizing:border-box' });
+  const reason = el('input', { ariaLabel: '備註', style: 'flex:1;min-width:0;box-sizing:border-box' });
   const msg = el('div', { className: 'msg' });
   const result = el('div');
   const hist = el('div');
@@ -52,11 +50,12 @@
     for (const x of tabs) { x.view.hidden = x.k !== k; x.b.classList.toggle('primary', x.k === k); x.b.setAttribute('aria-pressed', String(x.k === k)); }
   }
   page.append(el('h1', { textContent: '評分條件設定' }),
-    el('div', { className: 'bar' }, ...tabs.map((x) => x.b), el('button', { textContent: '全部展開', style: 'margin-left:auto', onclick: () => foldAll(true) }), el('button', { textContent: '全部收合', onclick: () => foldAll(false) })),
+    el('div', { className: 'bar' }, ...tabs.map((x) => x.b)),
     jobView, sharedView,
     el('fieldset', { className: 'ops' }, el('legend', { textContent: '儲存' }),
-      el('label', {}, '備註（必填，會留在修改紀錄）', reason),
-      el('div', { className: 'bar' }, el('button', { className: 'primary', textContent: '儲存', onclick: save }), el('button', { textContent: '取消', title: '放棄尚未儲存的修改', onclick: discard })),
+      // 2026-12-14 依使用者要求：備註、輸入框、儲存、取消同一行；輸入框隨視窗寬度伸縮
+      el('div', { style: 'display:flex;gap:10px;align-items:center;margin:4px 0 8px' }, el('span', { style: 'white-space:nowrap', textContent: '備註（必填）' }), reason,
+        el('button', { className: 'primary', style: 'white-space:nowrap', textContent: '儲存', onclick: save }), el('button', { style: 'white-space:nowrap', textContent: '取消', title: '放棄尚未儲存的修改', onclick: discard })),
       msg, result),
     fold('hist', '修改紀錄', hist));
   showView('job');
@@ -198,7 +197,8 @@
     const state = el('div', { style: 'padding:4px 0' }, ...[[false, '開放中'], [true, '已關閉（招滿或下架）']].map(([v, t]) => el('label', { style: 'margin-right:14px;white-space:nowrap' }, el('input', { type: 'radio', name: 'jstate', checked: !!d.closed === v, onchange: () => { if (v) d.closed = true; else delete d.closed; changed(); renderJob(); } }), ' ' + t)));
     const cell = (label, ...k) => el('div', {}, el('div', { className: 'dim', style: 'font-size:13px;margin-bottom:3px', textContent: label }), ...k);
     const salary = el('div', { style: 'display:flex;gap:4px;align-items:center' }, unitSel, salNum('min'), el('span', { textContent: '～' }), salNum('max'));
-    return fold('job', '職缺資料' + (d.closed ? '（已關閉）' : ''),
+    // 職缺資料固定顯示、不收合（2026-12-14 依使用者要求）
+    return el('div', { style: BOX }, el('div', { style: 'font-weight:bold;color:var(--ink);padding:4px 0 6px', textContent: '職缺資料' + (d.closed ? '（已關閉）' : '') }),
       el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 20px;padding:4px 0 8px' },
         cell('職缺名稱', el('input', { value: j.title || '', placeholder: '例如：資料工程師', style: full, oninput: (e) => { j.title = e.target.value; changed(); h2.textContent = heading(); } })),
         cell('全職／兼職', typeSel),
@@ -218,22 +218,20 @@
       OPEN.add(kind); changed(); renderJob();
       const ins = body.querySelectorAll('.k-' + kind + ' input[placeholder^="條件名稱"]'); if (ins.length) ins[ins.length - 1].focus();
     };
-    const maxBonus = Math.round(d.bonus.reduce((n, b) => n + (b.weight || 1), 0) * 10) / 10;
-    const weighted = d.bonus.some((b) => b.weight && b.weight !== 1);
     h2 = el('h2', { textContent: heading() });
     body.textContent = '';
     body.append(
       h2,
       isNewJob(job) ? el('div', { style: BOX + ';background:#e8f4ea;border-color:#8cc79a' }, el('b', { textContent: '這是新增的職缺，尚未儲存。' }), ' 請填好職缺資料與至少一條必要條件，填備註後儲存。 ', el('button', { textContent: '移除這個新職缺', onclick: removeNewJob })) : '',
       jobBox(j),
-      reviewBox(d),
       banner,
-      fold('must', '必要條件（' + d.must.length + ' 條）',
+      fold('must', '必要條件',
         el('div', { className: 'k-must' }, ...d.must.map((_, i) => card(d.must, i, 'must'))),
         el('button', { textContent: '＋ 新增必要條件', onclick: () => add('must') }), ' ', window.aiBtn('rules-draft', 'AI 從職缺說明產生草稿…', () => aiDraft(d, j))),
-      fold('bonus', '加分條件（' + d.bonus.length + ' 條，最高 ' + maxBonus + ' 分' + (weighted ? '，有設權重' : '') + '）',
+      fold('bonus', '加分條件（至多 ' + d.bonus.length + ' 項）',
         el('div', { className: 'k-bonus' }, ...d.bonus.map((_, i) => card(d.bonus, i, 'bonus'))),
-        el('button', { textContent: '＋ 新增加分條件', onclick: () => add('bonus') })));
+        el('button', { textContent: '＋ 新增加分條件', onclick: () => add('bonus') })),
+      reviewBox(d));
   }
 
   // AI 輔助（2026-12-14）：貼上職缺說明 → AI 提出必要／加分條件草稿 → 勾選加入（還沒儲存；照原流程試算、填原因後儲存）
@@ -288,7 +286,7 @@
     S.jobDefs.push({ code, title: '', type: '全職', keywords: [], salary: { unit: '月薪', min: undefined, max: undefined }, location: '' });
     S.rules[code] = { must: [{ id: '', label: '', type: 'keyword', groups: [] }], bonus: [] };
     job = code; banner.textContent = '';
-    OPEN.add('job'); OPEN.add('must');
+    OPEN.add('must');
     changed(); renderJob();
     const t = body.querySelector('input[placeholder^="例如：資料工程師"]'); if (t) t.focus();
   }

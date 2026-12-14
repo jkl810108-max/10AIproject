@@ -54,11 +54,11 @@ describe('無法判斷郵件頁', () => {
     const html = await (await fetch(base)).text();
     const nav = html.slice(html.indexOf('<nav class="tabs">'), html.indexOf('</nav>'));
     const items = [...nav.matchAll(/<div class="grp">([^<]+)<\/div>|data-p="(p\d+)">([^<]+)/g)].map((m) => m[1] ? '#' + m[1] : m[2] + ' ' + m[3]);
-    assert.deepEqual(items, ['#信件', 'p3 郵件匣', 'p12 垃圾桶', 'p18 郵件紀錄', '#履歷', 'p4 履歷覆核', 'p14 面試', 'p15 備取', 'p16 不適合', 'p5 週報', '#系統', 'p8 評分條件設定', 'p13 人資規則選項', 'p9 系統', 'p10 儀表板', 'p1 履歷資料庫', 'p17 Q&amp;A']);
+    assert.deepEqual(items, ['#信件', 'p3 郵件匣', 'p18 郵件紀錄', '#履歷', 'p4 履歷覆核', 'p14 面試', 'p15 備取', 'p16 不適合', 'p5 週報', '#系統', 'p8 評分條件設定', 'p13 人資規則選項', 'p9 系統', 'p10 儀表板', 'p1 履歷資料庫', 'p17 Q&amp;A']);
     // 郵件匣＝匯入資料 → 無法判斷郵件 → 履歷修正（#p6）
-    assert.match(html, /<div id="p3" class="page" hidden>\s*<h1>郵件匣<\/h1>[\s\S]*id="doImport"[\s\S]*<summary>無法判斷郵件[\s\S]*id="mrows"[\s\S]*<div id="p6" class="subsec"><\/div>\s*<\/div>/);
-    assert.match(html, /<h1>郵件紀錄<\/h1>[\s\S]*data-log="p11">已人工轉成履歷的信[\s\S]*<div id="p11" class="logpane">[\s\S]*id="crows"/);
-    assert.match(html, /<div id="p12" class="page" hidden>\s*<h1>垃圾桶<\/h1>[\s\S]*id="trows"/);
+    assert.match(html, /<h1>郵件匣<\/h1>[\s\S]*id="mailsw"[\s\S]*匯入資料[\s\S]*無法判別[\s\S]*人工履歷[\s\S]*履歷修正[\s\S]*垃圾桶<\/button>/);
+    assert.match(html, /id="doImport"[\s\S]*id="mrows"[\s\S]*id="crows"[\s\S]*id="p6"[\s\S]*id="trows"/);
+    assert.match(html, /<h1>郵件紀錄<\/h1>[\s\S]*data-log="dup">處理紀錄/);
     // 2026-12-11：進階搜尋併入履歷資料庫的多行關鍵字框（仍是 #p7，舊的 showPage('p7') 會捲到這裡），search.js 已刪；履歷覆核（p4）由 judge.js 畫
     assert.match(html, /<div id="p1" class="page" hidden>\s*<h1>履歷資料庫<\/h1>[\s\S]*<div id="p7" class="rsq"><textarea id="rq"/);
     assert.ok(!html.includes('/web/search.js'));

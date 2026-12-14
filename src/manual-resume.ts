@@ -251,7 +251,7 @@ export function ingestManualResume(path: string, base: IngestResult, m: ManualRe
   s.mailDate = base.mailDate;
   s.receivedAt = base.mailDate ?? '';
   s.receivedAtSource = '信件標頭 Date（人工轉成履歷）';
-  s.warnings.push(`招募專員從「無法判斷郵件」人工轉為履歷（理由：${m.reason}）`);
+  s.warnings.push(`招募專員從「無法判別」人工轉為履歷（理由：${m.reason}）`);
   s.warnings.push(s.experiences.length
     ? `版面無法自動辨識：工作經歷依信中「公司 ｜ 職稱＋起訖年月」整理出 ${s.experiences.length} 段，請核對（沒寫工作性質的依規則標正職待確認）`
     : '版面無法自動辨識：工作經歷未逐段整理（只取信中「工作經歷」段落的文字），年資需人工確認');
@@ -357,7 +357,7 @@ export function listManualResumes(db: DatabaseSync): ConvertedRow[] {
   }));
 }
 
-// ---------------------------------------------------------------- #44 履歷退回無法判斷郵件（2026-12-08 依使用者要求）
+// ---------------------------------------------------------------- #44 履歷退回無法判別（2026-12-08 依使用者要求）
 // 系統自動認成履歷、但其實不是（例如廣告）的信：專員填理由退回，存在 resume_as_mail（sha256 為鍵，人工表，永不 drop），
 // 在「匯入時」（去重之前）套用，所以重新匯入不會變回履歷；可「改回履歷」（也要理由），兩者都記 resume_as_mail_log。
 // 只處理系統自動認出的履歷；人工轉入的履歷請用原本的「改回」。退回後該人的覆核紀錄留在人工表裡，改回履歷時會再對上。
@@ -383,7 +383,7 @@ export function returnResume(db: DatabaseSync, sha: string, reason: string, now:
   const row = db.prepare('SELECT e.kind, s.name FROM emails e LEFT JOIN submissions s ON s.file = e.file WHERE e.sha256 = ? LIMIT 1').get(sha) as Row | undefined;
   if (!row) return { ok: false, error: '找不到這封信' };
   if (row.kind !== 'resume') return { ok: false, error: '這封信已經不是履歷' };
-  if (db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?').get(sha)) return { ok: false, error: '這封是人工轉入的履歷，請到「郵件紀錄」的「已人工轉成履歷的信」按「改回」' };
+  if (db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?').get(sha)) return { ok: false, error: '這封是人工轉入的履歷，請到「郵件匣」的「人工履歷」按「改回」' };
   const why = String(reason ?? '').trim();
   if (!why) return { ok: false, error: '請填理由（為什麼這封不是履歷）' };
   if (why.length > 1000) return { ok: false, error: '理由太長' };

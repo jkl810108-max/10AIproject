@@ -1,5 +1,5 @@
-// 「履歷修正」（郵件匣下方 #p6）：疑似重複（由您確認才合併）、已做的判定（可取消）、人工修正履歷欄位。
-// 處理紀錄與修正紀錄在左側「郵件紀錄」分頁（p18，2026-12-14 依使用者要求移出；同頁可切換看「已人工轉成履歷的信」）。
+// 「履歷修正」（郵件匣的「履歷修正」分頁 #p6）：疑似重複（由您確認才合併）、已做的判定（可取消）、人工修正履歷欄位。
+// 處理紀錄與修正紀錄在左側「郵件紀錄」分頁（p18，2026-12-14 依使用者要求移出）。
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -15,7 +15,7 @@
   // 各區塊可收合（2026-12-14 依使用者要求）：收合容器只建一次，重新載入只換內容，展開狀態不會跑掉
   const fold = (id, title, body) => { const sum = el('summary', { textContent: title }); return { sum, body, box: el('details', { id, className: 'sfold mfold' }, sum, body) }; };
   const fDup = fold('fold-dup', '疑似重複', dupBox), fDone = fold('fold-done', '您已做的判定（可取消）', el('div')), fFix = fold('fold-fix', '修正履歷欄位', fixBox);
-  page.append(el('h2', { textContent: '履歷修正' }), msg, fDup.box, fDone.box, fFix.box);
+  page.append(msg, fDup.box, fDone.box, fFix.box);
 
   function say(t, ok) { msg.textContent = t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); }
   // 2026-12-09 驗收第 3 項：修正區的錯誤寫在該列（欄位旁），游標移到要補的欄位；上方訊息只放成功訊息
@@ -179,15 +179,15 @@
           send(ch, w.value, { cell: w.parentElement, focus: w });
         }, null, '新增'));
     })();
-    // #44（2026-12-08）系統認成履歷、其實不是（例如廣告）：填理由退回「無法判斷郵件」，可在郵件匣「改回履歷」
+    // #44（2026-12-08）系統認成履歷、其實不是（例如廣告）：填理由退回「無法判別」，可在郵件匣「改回履歷」
     let back;
-    if (t.manual) back = el('p', { className: 'dim', textContent: '這封是人工轉入的履歷；要改回無法判斷郵件，請到「郵件紀錄」的「已人工轉成履歷的信」按「改回」。' });
+    if (t.manual) back = el('p', { className: 'dim', textContent: '這封是人工轉入的履歷；要改回無法判別，請到「郵件匣」的「人工履歷」按「改回」。' });
     else {
       const w = el('input', { placeholder: '理由（必填，例如：這封是廣告，不是履歷）', style: 'width:320px' });
-      back = el('div', { className: 'bar', style: 'flex-wrap:wrap' }, el('b', { textContent: '這封不是履歷？' }), w, el('button', { textContent: '退回無法判斷郵件', onclick: async () => {
+      back = el('div', { className: 'bar', style: 'flex-wrap:wrap' }, el('b', { textContent: '這封不是履歷？' }), w, el('button', { textContent: '退回無法判別', onclick: async () => {
         if (!w.value.trim()) { rowErr(back, '請填理由（為什麼這封不是履歷）', w); return; }
         rowErr(back, '');
-        if (!confirm('把「' + t.name + '」這封信退回「無法判斷郵件」？\n退回後不再列為履歷（覆核紀錄會保留），可在郵件匣按「改回履歷」。')) return;
+        if (!confirm('把「' + t.name + '」這封信退回「無法判別」？\n退回後不再列為履歷（覆核紀錄會保留），可在郵件匣按「改回履歷」。')) return;
         const j = await post('/api/resume-return', { sha256: t.sha, reason: w.value }, { cell: back, focus: w });
         if (j.ok) { await load(); search(); }
       } }));
@@ -197,13 +197,12 @@
         el('tr', {}, el('th', { colSpan: 4, textContent: '每段經歷：公司、職稱、起訖（年月）、工作性質（只有「正職」才計入正職年資；改了起訖會重算月數）', style: TH })), ...exps, addRow)))), back);
   }
 
-  // ---------------------------------------------------------------- 郵件紀錄分頁（p18）：上方按鈕切換顯示哪一張表（已人工轉成履歷的信由 mails.js 畫）
+  // ---------------------------------------------------------------- 郵件紀錄分頁（p18）：上方按鈕切換顯示哪一張表
   const logPage = $('#p18log');
-  let shown = 'p11';
+  let shown = 'dup';
   window.showLog = (name) => {
     shown = name;
     for (const b of document.querySelectorAll('#logsw button')) { b.classList.toggle('primary', b.dataset.log === name); b.setAttribute('aria-pressed', String(b.dataset.log === name)); }
-    $('#p11').hidden = name !== 'p11';
     for (const x of logPage.children) x.hidden = x.dataset.log !== name;
   };
   for (const b of document.querySelectorAll('#logsw button')) b.onclick = () => window.showLog(b.dataset.log);
