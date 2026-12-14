@@ -31,7 +31,6 @@
   const foldAll = (open) => page.querySelectorAll('details.sfold').forEach((d) => { d.open = open; });
 
   page.append(el('h1', { textContent: '人資規則選項' }),
-    el('p', { className: 'msg', textContent: '《人資確認問題》裡還沒定案的做法，系統先用「暫定」做法在跑。每一項列出可以選的做法：標「（原本）」的就是系統目前的做法；人資回覆後在這裡切換。最下方「範本」可以改婉拒信與給主管的信，之後產生的草稿都照範本。先按「試算」看各職缺人數、逾期、推薦、週報與信件會怎麼變，再填原因「儲存並套用」。舊版自動備份、可還原；專員的覆核決定不會被動到。所有選項皆為暫定。' }),
     el('div', { className: 'bar', style: 'margin:6px 0' }, el('button', { textContent: '全部展開', onclick: () => foldAll(true) }), el('button', { textContent: '全部收合', onclick: () => foldAll(false) })),
     msg, body, el('div', { className: 'bar', style: 'margin:12px 0' }, btnPreview, reason, btnSave, btnReset), result,
     fold('hist', '修改紀錄', hist)[0]);
@@ -42,7 +41,7 @@
       const box = o.rows > 1 ? el('textarea', { value: str(cur), rows: o.rows, style: 'width:100%;font-family:inherit' }) : el('input', { value: str(cur), style: 'width:100%' });
       box.oninput = () => { V[o.key] = box.value; mark(); };
       const back = el('button', { textContent: '改回原本的範本', onclick: () => { V[o.key] = meta.defaults[o.key]; box.value = str(V[o.key]); mark(); } });
-      return el('div', {}, box, el('div', { className: 'bar', style: 'margin-top:4px' }, el('span', { className: 'dim', textContent: '可用的代入欄位：' + (o.vars || []).map((x) => '{' + x + '}').join('、') }), back));
+      return el('div', {}, box, el('div', { className: 'bar', style: 'margin-top:4px' }, back));
     }
     if (o.kind === 'number') {
       const inp = el('input', { type: 'number', min: o.min, max: o.max, value: str(cur), style: 'width:80px', oninput: () => { V[o.key] = inp.value === '' ? '' : Number(inp.value); mark(); } });
@@ -74,7 +73,7 @@
         const m = el('span', { className: 'warn' });
         marks.push([o, m]);
         const isDefault = same(meta.values[o.key], meta.defaults[o.key]);
-        const info = [el('b', { textContent: o.label }), o.help ? el('div', { className: 'dim', textContent: o.help }) : '', isDefault ? '' : el('div', { className: 'dim', textContent: o.kind === 'text' ? '目前已不是原本的範本' : '目前已不是原本的做法' })];
+        const info = [el('b', { textContent: o.label }), isDefault ? '' : el('div', { className: 'dim', textContent: o.kind === 'text' ? '目前已不是原本的範本' : '目前已不是原本的做法' })];
         // 範本：說明在上、輸入框占滿整列
         if (o.kind === 'text') return el('tr', {}, el('td', { colSpan: 2 }, ...info, ' ', m, optControl(o)));
         return el('tr', {}, el('td', {}, ...info), el('td', {}, optControl(o), ' ', m));
@@ -84,7 +83,6 @@
       sums.set(g, [sm, meta.options.filter((o) => o.group === g)]);
       return d;
     }), fold('linked', '已在「評分條件設定」可以切換的相關做法',
-      el('p', { className: 'dim', textContent: '下列做法屬於評分條件或旗標的設定，請到「評分條件設定」修改（避免同一個設定有兩個地方能改）。' }),
       el('div', { className: 'wrap', style: 'max-height:none' }, window.fxTable([45, 55], el('tbody', {}, ...meta.linked.map((l) => el('tr', {}, el('td', { textContent: l.label }), el('td', { textContent: l.value })))))),
       el('button', { textContent: '到評分條件設定', onclick: () => window.showPage('p8') }))[0]);
     mark();

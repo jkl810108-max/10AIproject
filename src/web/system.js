@@ -24,23 +24,58 @@
     if (window.refreshAfterRules) window.refreshAfterRules();
   };
   const asOfCard = el('div', { className: 'syscard' }, el('h2', { textContent: '基準日（系統的「今天」）' }),
-    el('p', { className: 'msg', textContent: '年資「在職至今」算到這一天所在的月份；逾期天數、可到職日是否超過一個月、週報預設的統計截止日都以這一天計算。題目情境預設為 2026-10-05，實際使用時請改成今天。' }),
     el('div', { className: 'bar' }, el('label', {}, '基準日 ', asOf), todayBtn, saveBtn), asOfLog);
 
   // 備份還原
   const list = el('div', {});
   const restoreLog = el('div', { className: 'log', style: 'margin-top:8px', hidden: true });
   const restoreCard = el('div', { className: 'syscard' }, el('h2', { textContent: '從備份還原' }),
-    el('p', { className: 'msg', textContent: '「刪除全部資料」前系統會自動備份。選一個備份還原：還原前會先把目前的資料再備份一次。備份不含信件副本，之後若要重新匯入，請重新上傳原始信件。' }),
     list, restoreLog);
 
   // 人資規則選項（第 5 題 a）：超過保存期限的人（只提醒，系統不會自己刪）
   const retBox = el('div', {});
   const retCard = el('div', { className: 'syscard', hidden: true }, el('h2', { textContent: '超過保存期限的應徵者' }), retBox);
 
+  // AI 輔助（2026-12-14 依使用者要求）：是否使用 AI（預設不使用）、之後串接的位址與模型、各功能開關。
+  // 不使用時所有 AI 按鈕都不顯示，系統照原本運作；AI 只給建議，要人確認才使用。
+  const aiOn = el('input', { type: 'checkbox', id: 'aion' });
+  const aiState = el('span', { className: 'dim' });
+  const aiEp = el('input', { id: 'aiep', placeholder: '尚未串接（之後填 AI 服務的網址）', style: 'min-width:320px' });
+  const aiModel = el('input', { id: 'aimodel', placeholder: '模型名稱（可留空）', style: 'width:200px' });
+  const aiTime = el('input', { id: 'aitime', type: 'number', min: 1, max: 600, step: 1, style: 'width:80px' });
+  const aiFeat = el('div', { className: 'aifeat' });
+  const aiLog = el('div', { className: 'log', style: 'margin-top:8px', hidden: true });
+  const aiSave = el('button', { type: 'button', className: 'primary', textContent: '儲存 AI 設定' });
+  let aiTasks = [];
+  const drawAi = (s) => {
+    aiTasks = s.tasks || [];
+    aiOn.checked = !!s.enabled; aiEp.value = s.endpoint || ''; aiModel.value = s.model || ''; aiTime.value = Math.round((s.timeoutMs || 60000) / 1000);
+    aiState.textContent = '目前：' + (s.enabled ? '使用 AI 輔助' : '不使用') + '｜' + (s.connected ? 'AI 已串接' : 'AI 尚未串接（按 AI 按鈕會顯示「AI 尚未串接」）');
+    aiFeat.replaceChildren(...aiTasks.map((t) => el('label', { style: 'display:block;margin:3px 0' }, el('input', { type: 'checkbox', checked: s.features[t.id] !== false, value: t.id }), ' ' + t.label, el('span', { className: 'dim', textContent: '　（' + t.where + '）' }))));
+  };
+  const loadAi = async () => { try { drawAi(await (await fetch('/api/ai')).json()); } catch (e) { /* 讀不到就維持原樣 */ } };
+  aiSave.onclick = async () => {
+    const features = {};
+    aiFeat.querySelectorAll('input[type=checkbox]').forEach((c) => { features[c.value] = c.checked; });
+    aiSave.disabled = true;
+    try {
+      const j = await (await fetch('/api/ai-config', { method: 'POST', headers: H, body: JSON.stringify({ enabled: aiOn.checked, endpoint: aiEp.value, model: aiModel.value, timeoutMs: Number(aiTime.value || 60) * 1000, features }) })).json();
+      say(aiLog, j.ok ? { ok: true, message: 'AI 設定已儲存：' + (aiOn.checked ? '使用 AI 輔助，各頁會出現「✦」開頭的 AI 按鈕。' : '不使用 AI，AI 按鈕都已隱藏。') } : j);
+      if (j.ok) { drawAi(j.status); if (window.loadAiStatus) await window.loadAiStatus(); }
+    } catch (e) { say(aiLog, { ok: false, message: String(e) }); }
+    aiSave.disabled = false;
+  };
+  const aiCard = el('div', { className: 'syscard', id: 'aicard' }, el('h2', { textContent: 'AI 輔助' }),
+    el('div', { className: 'bar' }, el('label', {}, aiOn, ' 使用 AI 輔助'), aiState),
+    el('div', { className: 'bar', style: 'margin-top:6px' }, el('label', {}, 'AI 位址 ', aiEp), el('label', {}, '模型 ', aiModel), el('label', {}, '等候上限 ', aiTime, ' 秒')),
+    el('details', { className: 'sfold', open: false }, el('summary', { textContent: '各項 AI 功能（可個別關閉）' }), aiFeat),
+    el('div', { className: 'bar', style: 'margin-top:8px' }, aiSave), aiLog);
+  loadAi();
+
   // 放在「刪除全部資料」之前
   const danger = page.querySelector('.dz');
   const before = danger ? danger.closest('.syscard') : null;
+  page.insertBefore(aiCard, before);
   page.insertBefore(retCard, before);
   page.insertBefore(asOfCard, before);
   page.insertBefore(restoreCard, before);
@@ -50,7 +85,7 @@
     const ret = j.retention || { months: 0, list: [] };
     retCard.hidden = !ret.months;
     if (ret.months) retBox.replaceChildren(
-      el('p', { className: 'msg', textContent: '依「人資規則選項」：沒錄取的人資料保存 ' + ret.months + ' 個月。下面是最後一次投遞超過 ' + ret.months + ' 個月、而且沒被標「進面試」的人（以基準日計算）。系統不會自己刪除，請您確認後處理。' }),
+      el('p', { className: 'msg', textContent: '保存期限 ' + ret.months + ' 個月（以基準日計算）' }),
       ret.list.length ? window.fit8(el('div', { className: 'wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...['姓名', '應徵職缺', '最後一次投遞'].map((h) => el('th', { textContent: h })))),
         el('tbody', {}, ...ret.list.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { textContent: r.jobs.join('、') }), el('td', { textContent: r.last }))))))) : el('p', { className: 'dim', textContent: '目前沒有超過期限的人。' }));
     if (!asOf.value) asOf.value = j.asOf || '';

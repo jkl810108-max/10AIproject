@@ -46,13 +46,11 @@
   const delBox = el('div');
 
   page.append(el('h1', { textContent: '評分條件設定' }),
-    el('p', { className: 'msg', textContent: '系統計算評分用的所有設定都在這一頁：各職缺的基本資料、必要條件、加分條件，以及全部職缺共用的同義詞表、跨職缺推薦門檻、人才庫、旗標；也可以新增職缺。改完先按「試算」看各職缺人數怎麼變，確定後填寫原因再按「儲存並重新判定」。所有設定皆為暫定。' }),
     el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', jobSel), el('button', { textContent: '＋ 新增職缺', onclick: addJob }), el('button', { className: 'clr', textContent: '刪除這個職缺', title: '刪除目前選的職缺（儲存後才生效，可還原）', onclick: deleteJob }), ver, el('button', { textContent: '全部展開', onclick: () => foldAll(true) }), el('button', { textContent: '全部收合', onclick: () => foldAll(false) })), delBox),
     body,
     el('h2', { textContent: '全部職缺共用的評分設定' }),
     shared,
     el('fieldset', { className: 'ops' }, el('legend', { textContent: '儲存' }),
-      el('div', { className: 'msg', textContent: '儲存後會一起更新：履歷覆核的判定（狀態、分數、名次、跨職缺推薦、人才庫回撈）、週報、履歷資料庫的關鍵字搜尋（判定欄、帶入的判定條件）、履歷資料庫與履歷覆核（職缺名稱、篩選選單）、婉拒信草稿（職缺名稱）、旗標。新增職缺或改了「對應關鍵字／全職兼職」時，會從專案內的信件副本重新匯入，讓履歷重新對應職缺。人工覆核的決定、理由、備註都不受影響；四個設定檔的舊版會一起備份，可在下方「修改紀錄」還原。' }),
       el('label', {}, '修改原因（必填，會留在修改紀錄）', reason),
       el('div', { className: 'bar' }, el('button', { textContent: '試算（不儲存）', onclick: preview }), el('button', { className: 'primary', textContent: '儲存並重新判定', onclick: save }), el('button', { textContent: '放棄所有修改', onclick: discard })),
       msg, result),
@@ -124,10 +122,10 @@
       }
       if (r.type === 'manual') return [row('要問的問題', textIn(r, 'question')), row('履歷寫到這些字時引用（不改狀態）', groupsIn(r, 'hintGroups', 1, '可留白'))];
     } else {
-      const w = row('權重', numIn(r, 'weight', { min: 0.1, max: 10, step: 0.5, placeholder: '1' }), el('span', { className: 'dim', textContent: '　命中這條加幾分（留白＝1 分）；只影響排序' }));
+      const w = row('權重', numIn(r, 'weight', { min: 0.1, max: 10, step: 0.5, placeholder: '1' }));
       if (r.type === 'keyword') return [row('關鍵字', groupsIn(r, 'groups', 2, '每行一個條件；同義詞用 | 隔開')), w];
       if (r.type === 'toeic') return [row('門檻', '多益至少 ', numIn(r, 'min', { min: 10, step: 5 }), ' 分'), w];
-      if (r.type === 'weekday_daytime') return [row('說明', el('span', { className: 'dim', textContent: '依 C 打工平台篩選題答案，平日白天有可排班時段就加分' })), w];
+      if (r.type === 'weekday_daytime') return [w];
     }
     return [row('', el('span', { className: 'err', textContent: '請先選擇類型' }))];
   }
@@ -196,7 +194,7 @@
       row('職缺名稱', el('input', { value: j.title || '', placeholder: '例如：資料工程師', style: full, oninput: (e) => { j.title = e.target.value; changed(); h2.textContent = heading(); } })),
       row('全職／兼職', typeSel), // 說明文字已依使用者要求移除（2026-12-11）
       row('對應關鍵字', wordsIn(j, 'keywords', '例如：資料工程師、Data Engineer（用「、」隔開）')), // 下方說明已依使用者要求移除（2026-12-11）
-      row('薪資範圍', unitSel, ' ', salNum('min'), ' ～ ', salNum('max'), el('span', { className: 'dim', textContent: '　期望薪資超過上限會標旗標（只標示，不影響判定）' })),
+      row('薪資範圍', unitSel, ' ', salNum('min'), ' ～ ', salNum('max')),
       row('工作地點', textIn(j, 'location', '例如：臺北市內湖區')));
   }
   let h2 = null;
@@ -217,27 +215,41 @@
     body.append(
       h2,
       isNewJob(job) ? el('div', { style: BOX + ';background:#e8f4ea;border-color:#8cc79a' }, el('b', { textContent: '這是新增的職缺，尚未儲存。' }), ' 請填好職缺資料與至少一條必要條件，試算後填原因儲存。 ', el('button', { textContent: '移除這個新職缺', onclick: removeNewJob })) : '',
-      fold('how', '這個職缺怎麼評分',
-        el('ul', { style: 'margin:4px 0' },
-          el('li', { textContent: d.must.length ? '符合＝下面 ' + d.must.length + ' 條必要條件全部符合；有一條履歷沒寫到＝條件待確認（需詢問）；有一條寫了但不符＝未達。不淘汰，都保留紀錄。' : '尚未設定必要條件：所有應徵者都列為「條件待確認」並標示「尚未設定必要條件」，交由人資確認。' }),
-          el('li', { textContent: '加分：下面 ' + d.bonus.length + ' 條加分條件' + (weighted ? '每命中一條加該條的權重分數' : '每命中一條 +1 分') + '（最高 ' + maxBonus + ' 分），只用來排序；分數高者先，同分依投遞時間先到先排。' }),
-          el('li', { textContent: '關鍵字比對：英文要完整單字相符，全形半形、大小寫視為相同，套用下方的同義詞表；比對技能、證照、工作經歷、學歷、語文、自我推薦、篩選題、作品集連結、自薦內文，不看自傳。' }),
-          el('li', { textContent: '投其他職缺的人，若符合這個職缺的必要條件，會列為跨職缺推薦（職缺已關閉就不推薦）。' }))),
       jobBox(j),
       fold('state', '職缺狀態：' + (d.closed ? '已關閉' : '開放中'), el('div', { className: 'filters', style: d.closed ? 'background:#fff4e5;border-color:#e0b070' : '' },
         el('label', { style: 'margin:0 12px' }, el('input', { type: 'radio', name: 'jstate', checked: !d.closed, onchange: () => { delete d.closed; changed(); renderJob(); } }), ' 開放中'),
-        el('label', {}, el('input', { type: 'radio', name: 'jstate', checked: !!d.closed, onchange: () => { d.closed = true; changed(); renderJob(); } }), ' 已關閉（招滿或下架）'),
-        el('div', { className: 'msg', textContent: d.closed
-          ? '已關閉：不再把投其他職缺的人推薦到這個職缺。原本投這個職缺的人仍照常判定、保留紀錄。'
-          : '開放中：投其他職缺的人，若符合這個職缺的必要條件，會列在「履歷覆核」下方的跨職缺推薦。' }))),
+        el('label', {}, el('input', { type: 'radio', name: 'jstate', checked: !!d.closed, onchange: () => { d.closed = true; changed(); renderJob(); } }), ' 已關閉（招滿或下架）'))),
       reviewBox(d),
       banner,
-      fold('must', '必要條件（' + d.must.length + ' 條）：全部符合＝符合；有沒寫到的＝條件待確認；寫了但不符＝未達',
+      fold('must', '必要條件（' + d.must.length + ' 條）',
         el('div', { className: 'k-must' }, ...d.must.map((_, i) => card(d.must, i, 'must'))),
-        el('button', { textContent: '＋ 新增必要條件', onclick: () => add('must') })),
-      fold('bonus', '加分條件（' + d.bonus.length + ' 條）：每條預設 1 分、可設權重，只用來排序',
+        el('button', { textContent: '＋ 新增必要條件', onclick: () => add('must') }), ' ', window.aiBtn('rules-draft', 'AI 從職缺說明產生草稿…', () => aiDraft(d, j))),
+      fold('bonus', '加分條件（' + d.bonus.length + ' 條，最高 ' + maxBonus + ' 分' + (weighted ? '，有設權重' : '') + '）',
         el('div', { className: 'k-bonus' }, ...d.bonus.map((_, i) => card(d.bonus, i, 'bonus'))),
         el('button', { textContent: '＋ 新增加分條件', onclick: () => add('bonus') })));
+  }
+
+  // AI 輔助（2026-12-14）：貼上職缺說明 → AI 提出必要／加分條件草稿 → 勾選加入（還沒儲存；照原流程試算、填原因後儲存）
+  function aiDraft(d, j) {
+    const dlg = el('dialog', { className: 'xfer' });
+    const close = () => { dlg.close(); dlg.remove(); };
+    const ta = el('textarea', { rows: 8, style: 'width:100%;box-sizing:border-box;font:inherit', placeholder: '貼上這個職缺的職缺說明（工作內容、條件要求…）' });
+    const out = el('div');
+    const run = window.aiBtn('rules-draft', 'AI 產生草稿', async (bt) => {
+      const x = await window.aiCall('rules-draft', { title: j.title || '', text: ta.value }, bt);
+      if (!x.ok) return;
+      const items = [...x.result.must.map((c) => ({ kind: 'must', c })), ...x.result.bonus.map((c) => ({ kind: 'bonus', c }))];
+      const boxes = items.map((it) => el('input', { type: 'checkbox', checked: true }));
+      out.replaceChildren(window.aiNote('AI 草稿（暫定；勾選要加入的條件，加入後仍可修改，要按「試算」並填原因儲存才生效）'),
+        ...items.map((it, i) => el('label', { style: 'display:block;margin:3px 0' }, boxes[i], ' ' + (it.kind === 'must' ? '必要：' : '加分：') + it.c.label, el('span', { className: 'dim', textContent: '　關鍵字：' + it.c.groups.map((g) => g.join(' | ')).join('；') }))),
+        items.length ? el('button', { type: 'button', className: 'primary', textContent: '加入勾選的條件', onclick: () => {
+          items.forEach((it, i) => { if (boxes[i].checked) d[it.kind].push({ id: '', label: it.c.label, type: 'keyword', groups: it.c.groups }); });
+          OPEN.add('must'); OPEN.add('bonus'); changed(); renderJob(); close();
+        } }) : el('div', { className: 'dim', textContent: 'AI 沒有提出條件' }));
+    });
+    dlg.append(el('h3', { textContent: 'AI 從職缺說明產生條件草稿｜' + (j.title || '新職缺') }), ta, el('div', { className: 'bar', style: 'margin:6px 0' }, run, el('button', { type: 'button', textContent: '關閉', onclick: close })), out);
+    dlg.addEventListener('cancel', close);
+    document.body.append(dlg); dlg.showModal();
   }
 
   // 這個職缺的覆核期限（沒填＝人資規則選項）與履歷覆核時優先顯示的欄位（2026-12-10 依使用者要求）
@@ -258,10 +270,8 @@
     const orderText = () => (d.reviewFields && d.reviewFields.length ? '顯示順序（依勾選先後）：' + d.reviewFields.map((k) => (meta.options.resumeFields.find(([x]) => x === k) || [k, k])[1]).join(' → ') : '沒有勾選：履歷覆核照原本的欄位顯示。');
     const order = el('div', { className: 'dim', textContent: orderText() });
     return fold('review', '覆核期限與覆核優先欄位',
-      row('履歷待覆核期限', '收到履歷後超過 ', days, ' ', unit, ' 仍未處理＝逾期',
-        el('div', { className: 'dim', textContent: '留白＝用人資規則選項的設定（目前 ' + def.days + ' 個' + (def.unit === 'workday' ? '工作天' : '日曆天') + '）。履歷覆核的逾期標示、儀表板與週報的逾期人數都照這個職缺的期限算；何時算「已處理」仍依人資規則選項。' })),
-      row('覆核時優先顯示', pick, order,
-        el('div', { className: 'dim', textContent: '勾選的履歷欄位會在履歷覆核的「姓名／聯絡」下方先列出（例如兼職職缺先看可排班時段、居住地、通勤）。只影響顯示，不影響判定。' })));
+      row('履歷待覆核期限', '收到履歷後超過 ', days, ' ', unit, ' 仍未處理＝逾期'),
+      row('覆核時優先顯示', pick, order));
   }
 
   function addJob() {
@@ -306,6 +316,7 @@
   function renderShared() {
     shared.textContent = '';
     const syn = el('div');
+    const synAi = el('div');
     const drawSyn = () => {
       syn.textContent = '';
       S.synonyms.forEach((s, i) => syn.append(el('div', { className: 'bar', style: 'margin:3px 0' },
@@ -320,20 +331,25 @@
     const decs = meta.options.decisions;
     shared.append(
       fold('syn', '同義詞表（判定用）',
-        el('div', { className: 'msg', textContent: '同一組的詞視為相同：條件寫了其中任何一個詞，履歷寫了同組的任何一個詞都算命中，判定理由會註明「依同義詞表視同」。只用於判定，不用於進階搜尋（搜尋請自己用 | 列同義詞）。' }),
-        syn, el('button', { textContent: '＋ 新增一組同義詞', onclick: () => { S.synonyms.push({ name: '', words: [] }); changed(); drawSyn(); const ins = syn.querySelectorAll('input'); if (ins.length) ins[ins.length - 2].focus(); } })),
+        syn, el('button', { textContent: '＋ 新增一組同義詞', onclick: () => { S.synonyms.push({ name: '', words: [] }); changed(); drawSyn(); const ins = syn.querySelectorAll('input'); if (ins.length) ins[ins.length - 2].focus(); } }),
+        // AI 輔助（2026-12-14）：從履歷的技能詞找寫法不同、意思相同的詞；按「加入」才放進同義詞表（仍要試算、儲存）
+        ' ', window.aiBtn('synonyms', 'AI 建議同義詞', async (bt) => {
+          const x = await window.aiCall('synonyms', {}, bt);
+          if (!x.ok) return;
+          const have = new Set(S.synonyms.flatMap((g) => (g.words || []).map((w) => w.toLowerCase())));
+          const gs = x.result.groups.filter((g) => g.words.some((w) => !have.has(w.toLowerCase())));
+          synAi.replaceChildren(el('div', { className: 'aibox' }, window.aiNote('AI 建議的同義詞（按「加入」放進上面的同義詞表；要試算並填原因儲存才生效）'),
+            ...(gs.length ? gs.map((g) => { const b = el('button', { type: 'button', textContent: '加入' }); b.onclick = () => { S.synonyms.push({ name: g.name, words: g.words }); changed(); drawSyn(); b.disabled = true; b.textContent = '已加入'; }; return el('div', { className: 'bar', style: 'margin:3px 0' }, el('b', { textContent: g.name || '（未命名）' }), el('span', { textContent: g.words.join(' | ') }), b); }) : [el('div', { className: 'dim', textContent: 'AI 沒有新的建議' })])));
+        }), synAi),
       fold('rec', '跨職缺推薦',
-        el('div', { className: 'msg', textContent: '投其他職缺的人：必要條件全部符合＝「建議推薦」（一定列出）。沒有未達、但還有條件待確認的＝「可能適合」。兩者都另列，不計入該職缺的符合人數；週報只算建議推薦。' }),
         el('label', {}, el('input', { type: 'checkbox', checked: p.enabled !== false, onchange: (e) => { p.enabled = e.target.checked; changed(); } }), ' 列出「可能適合」，條件是至少已符合 '),
         numIn(p, 'minPassMust', { min: 1, step: 1, style: 'width:60px' }), ' 條必要條件'),
       fold('talent', '人才庫回撈',
-        el('div', { className: 'msg', textContent: '曾被標下列決定的人，若目前符合其他開放中職缺的全部必要條件，列在「履歷覆核」最下方；改條件時若有人因此變成符合，試算與儲存會主動提醒。只提醒，不改人工決定。' }),
         ...decs.map((x) => el('label', { style: 'margin-right:14px' }, el('input', { type: 'checkbox', checked: tp.decisions.includes(x), onchange: (e) => { tp.decisions = decs.filter((y) => (y === x ? e.target.checked : tp.decisions.includes(y))); changed(); } }), ' 曾標「' + x + '」'))),
       fold('flags', '旗標（只標示，不影響判定、不扣分）',
         row('全職：通勤範圍內的縣市', wordsIn(S.flags, 'commuteOk', '例如：臺北市、新北市')),
         row('兼職：通勤範圍內的縣市', wordsIn(S.flags, 'commuteOkParttime', '例如：臺北市、新北市')),
-        row('履歷寫到這些字＝可北上', wordsIn(S.flags, 'northPhrases', '例如：可北上、可搬遷')),
-        el('div', { className: 'msg', textContent: '居住地不在範圍內會標「住得遠」；可到職日超過一個月、期望薪資超過職缺薪資上限也會標旗標（薪資範圍在各職缺的「職缺資料」設定）。' })));
+        row('履歷寫到這些字＝可北上', wordsIn(S.flags, 'northPhrases', '例如：可北上、可搬遷'))));
   }
 
   function showErr(j) {

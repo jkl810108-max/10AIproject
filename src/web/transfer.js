@@ -58,7 +58,7 @@
       el('label', {}, '要詢問的職缺'), sel,
       el('fieldset', {}, el('legend', { textContent: '1. 詢問應徵意願（系統不寄信）' }),
         el('div', { className: 'row' }, el('button', { type: 'button', textContent: '產生詢問意願草稿', onclick: mkDraft }), el('button', { type: 'button', textContent: '複製草稿', onclick: copy }), dmsg),
-        to, draft, el('div', { className: 'dim', textContent: '範本可在「人資規則選項」→ 範本修改。' })),
+        to, draft),
       el('fieldset', {}, el('legend', { textContent: '2. 對方同意後，建立應徵紀錄' }),
         el('label', {}, '投遞日期（留白＝基準日）'), date,
         el('label', {}, '理由（必填）'), reason,

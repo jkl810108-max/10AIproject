@@ -107,6 +107,21 @@ export interface MailContent {
   body: string[]; guess: Guess; attachments: { name: string; kind: string; size: number; status: string; message: string; text: string[] }[];
 }
 
+/** AI 讀字（OCR）用：取出某封信某個附件的原始位元組。限制同「看原信」（只讀專案內副本；系統自動認成的履歷信不提供）。 */
+export function mailAttachment(db: DatabaseSync, sha: string, inboxRoot: string, name: string): { ok: true; name: string; mime: string; data: Buffer } | { ok: false; error: string } {
+  if (!/^[0-9a-f]{64}$/.test(sha)) return { ok: false, error: '信件代碼格式不對' };
+  const row = db.prepare('SELECT file, kind FROM emails WHERE sha256 = ? LIMIT 1').get(sha) as Row | undefined;
+  if (!row) return { ok: false, error: '找不到這封信' };
+  if (row.kind === 'resume' && !db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?').get(sha)) return { ok: false, error: '履歷信請到履歷資料庫查看' };
+  const direct = join(inboxRoot, row.file as string);
+  const sameSha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex') === sha;
+  const path = existsSync(direct) && sameSha(direct) ? direct : copiesOf(inboxRoot, sha)[0];
+  if (!path) return { ok: false, error: '專案內沒有這封信的副本' };
+  const a = parseEml(readFileSync(path)).attachments.find((x) => extractAttachment(x.filename ?? '', x.contentType, x.data).name === name);
+  if (!a) return { ok: false, error: '找不到這個附件' };
+  return { ok: true, name, mime: a.contentType || 'application/octet-stream', data: a.data };
+}
+
 /** 讀出一封信的原始內容（只讀專案內的副本；找不到就回報）。 */
 export function mailContent(db: DatabaseSync, sha: string, inboxRoot: string): MailContent | { ok: false; error: string } {
   if (!/^[0-9a-f]{64}$/.test(sha)) return { ok: false, error: '信件代碼格式不對' };

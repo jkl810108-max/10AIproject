@@ -12,7 +12,7 @@
   const dupBox = el('div', { id: 'p6dup' });
   const fixBox = el('div', { id: 'p6fix' });
   page.append(el('h2', { textContent: '重複與修正（疑似重複、人工修正欄位）' }),
-    el('p', { className: 'msg', textContent: '系統只「建議」，不會替您合併，也不會只因姓名相同就判定同一人。合併、不是同一人、修正都會留下紀錄、可復原，重新匯入不會被覆蓋。' }), msg, dupBox, fixBox);
+    msg, dupBox, fixBox);
 
   function say(t, ok) { msg.textContent = t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); }
   // 2026-12-09 驗收第 3 項：修正區的錯誤寫在該列（欄位旁），游標移到要補的欄位；上方訊息只放成功訊息
@@ -92,7 +92,6 @@
   let logBox = el('div');
   function renderFix(fixLog) {
     fixBox.replaceChildren(el('h2', { textContent: '修正履歷欄位' }),
-      el('p', { className: 'msg', textContent: '解析錯了或履歷資料有誤時，可以逐欄修正（含應徵職缺、學歷、每段經歷的公司／職稱／起訖）。修正時一定要寫原因；系統會顯示原值，按「還原」即回到系統值。不是履歷的信可以退回「無法判斷郵件」。' }),
       el('div', { className: 'bar' }, q, el('button', { textContent: '搜尋', onclick: search })), results,
       el('details', {}, el('summary', { textContent: '修正紀錄（修改前後的值與原因）' }), el('div', {}, ...fixLog.map((l) => el('div', { className: 'dim', textContent: `${l.at}　${l.name}｜${l.field}：「${l.oldValue}」→「${l.newValue}」（${l.reason}）` })))));
   }
@@ -117,8 +116,7 @@
       const w = why();
       const shown = (v) => (f.kind === 'job' ? (v ? window.jobName(v) : '（未對應職缺）') : f.kind === 'lines' ? v.split('\n').join('；') : v) || '（空）';
       return el('tr', {}, el('th', { textContent: f.label, style: TH }),
-        el('td', {}, inp, f.original !== null ? el('div', { className: 'warn', textContent: '系統原值：' + shown(f.original) }) : '',
-          f.kind === 'job' ? el('div', { className: 'dim', textContent: '改職缺後，新職缺是「尚未覆核」；原職缺的覆核紀錄在履歷覆核列為「僅供查閱」。' }) : ''),
+        el('td', {}, inp, f.original !== null ? el('div', { className: 'warn', textContent: '系統原值：' + shown(f.original) }) : ''),
         el('td', {}, w), btns(() => { if (inp.value.trim() && needReason(w)) return; send([{ field: f.field, value: inp.value }], w.value, { cell: w.parentElement, focus: w }); }, f.original !== null ? () => send([{ field: f.field, value: '' }], w.value, { cell: w.parentElement, focus: w }) : null));
     });
     const exps = t.experiences.map((x) => {
@@ -153,8 +151,21 @@
       const parts = { company: ip('公司', 150), title: ip('職稱', 120), start: ip('起始（如 2024-02）', 78), end: ip('結束（如 2026-09 或 仍在職）', 78), type: el('select', {}, ...['正職', '兼職', '實習', '接案/自由工作'].map((v) => new Option(v, v))),
         duties: el('textarea', { value: t.experiences.length ? '' : (t.freeText || ''), rows: 3, placeholder: '工作內容（判定看這裡有沒有提到條件的關鍵字，例如 Java）', style: 'width:100%;box-sizing:border-box' }) };
       const w = why();
-      const cell = el('td', {}, el('div', { className: 'bar', style: 'flex-wrap:wrap;gap:4px' }, parts.company, parts.title, parts.start, el('span', { textContent: '～' }), parts.end, parts.type), parts.duties,
-        el('div', { className: 'dim', textContent: '工作內容已先帶入履歷的經歷原文，請刪到只剩這一段。履歷有寫、但系統沒列出逐段經歷時在這裡補上（至少填公司或職稱，以及起始年月）；只有「正職」計入正職年資。' }));
+      const cell = el('td', {}, el('div', { className: 'bar', style: 'flex-wrap:wrap;gap:4px' }, parts.company, parts.title, parts.start, el('span', { textContent: '～' }), parts.end, parts.type), parts.duties);
+      // AI 輔助（2026-12-14）：把經歷敘述整理成逐段，點「填入這一段」帶到上面的欄位；仍要填理由、按「新增」才存
+      const aiOut = el('div');
+      cell.append(window.aiBtn('experience-split', 'AI 整理成逐段', async (bt) => {
+        const x = await window.aiCall('experience-split', { text: parts.duties.value || t.freeText || '' }, bt);
+        if (!x.ok) return;
+        const list = x.result.experiences || [];
+        aiOut.replaceChildren(el('div', { className: 'aibox' }, window.aiNote('AI 整理出 ' + list.length + ' 段經歷（請逐段核對原文；一次新增一段）'),
+          ...list.map((e) => el('div', { className: 'bar', style: 'margin:3px 0' }, el('span', { textContent: [e.company, e.title].filter(Boolean).join('／') + '（' + (e.start || '起始不明') + '～' + (e.end || '結束不明') + (e.type ? '，' + e.type : '') + '）' }),
+            el('button', { type: 'button', textContent: '填入這一段', onclick: () => {
+              parts.company.value = e.company || ''; parts.title.value = e.title || ''; parts.start.value = e.start || ''; parts.end.value = e.end || '';
+              parts.type.value = e.type === '接案' || e.type === '自由工作' ? '接案/自由工作' : (e.type || '正職'); parts.duties.value = e.duties || '';
+              parts.start.dispatchEvent(new Event('input'));
+            } })))));
+      }), aiOut);
       watchRange(parts, cell);
       return el('tr', {}, el('th', { textContent: '＋ 新增一段經歷', style: TH }),
         cell,

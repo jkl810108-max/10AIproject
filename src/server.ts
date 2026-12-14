@@ -34,6 +34,8 @@ import type { MailAction } from './mails.ts';
 import { getPolicyForEdit, previewPolicy, restorePolicy, savePolicy } from './policy-edit.ts';
 import { POLICY } from './policy.ts';
 import { retentionDue } from './retention.ts';
+import { aiStatus, saveAiConfig } from './ai.ts';
+import { aiRun } from './ai-tasks.ts';
 import { CHANNELS, listManualResumes, returnResume, saveManualResume, undoManualResume, undoReturnResume } from './manual-resume.ts';
 import type { ManualResume } from './manual-resume.ts';
 import type { ReviewInput } from './review.ts';
@@ -156,6 +158,18 @@ export function createReviewServer(opts: string | Ctx): Server {
           if (existsSync(inboxDir(ctx)) && readdirSync(inboxDir(ctx)).length) importInbox(ctx.dbPath); else rescore(db, loadRules());
         } catch (e) { saveAsOf(old); throw e; }
         return send(res, 200, { ok: true, asOf: body.asOf, message: `基準日已改為 ${body.asOf}，年資、逾期與旗標已重新計算（您的覆核決定不受影響）。` });
+      }
+      // AI 輔助（2026-12-14）：系統頁的開關與設定；各功能 POST /api/ai/<功能>，只回建議，不寫入任何資料
+      if (req.method === 'GET' && url.pathname === '/api/ai') return send(res, 200, aiStatus());
+      if (req.method === 'POST' && url.pathname === '/api/ai-config') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const r = saveAiConfig(JSON.parse(await readBody(req)));
+        return send(res, r.ok ? 200 : 400, r.ok ? { ok: true, status: aiStatus() } : r);
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/ai/')) {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const r = await aiRun(db, inboxDir(ctx), url.pathname.slice('/api/ai/'.length), JSON.parse(await readBody(req) || '{}') as Record<string, unknown>);
+        return send(res, r.ok ? 200 : r.code === 'unknown_task' ? 404 : r.code === 'bad_request' ? 400 : 200, r);
       }
       // 從備份還原（需輸入 restore 確認；還原前自動再備份一次）
       if (req.method === 'POST' && url.pathname === '/api/restore') {
@@ -427,7 +441,7 @@ body{margin:0;background:#f1f5f9;color:#1e293b}
 .tab[data-p="p5"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v18h18'/><path d='M7 16v-4M12 16V8M17 16v-7'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v18h18'/><path d='M7 16v-4M12 16V8M17 16v-7'/></svg>")}
 .tab[data-p="p8"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/></svg>")}
 .tab[data-p="p13"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z'/></svg>")}
-.tab[data-p="p9"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>")}.tab:hover{background:#273244}.rvcell select,.rvcell input:not([type=checkbox]){width:100%;box-sizing:border-box;margin-bottom:3px}.rvbtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.boottip{position:fixed;right:16px;bottom:16px;z-index:60;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.3);display:flex;gap:10px;align-items:center;font-size:14px}.boottip[hidden]{display:none}.boottip button{padding:3px 10px}.subsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}.acts{white-space:nowrap}.acts button{padding:4px 9px;margin-right:4px}.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.nowrap{white-space:nowrap}#rtable th,#rtable td{padding-left:5px;padding-right:5px}#rtable th{font-size:12.5px}.rvline{display:flex;gap:4px;align-items:center;margin-bottom:3px}.rvline>*{margin:0!important}.rvline select{flex:0 0 38%}.rvline input:not([type=checkbox]){flex:1;min-width:0}.rvline label{white-space:nowrap;font-size:13px}.rvline button{white-space:nowrap;padding:4px 8px}.rvmsg{margin-top:3px;font-size:13px}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;padding:10px 18px;border-radius:10px;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(15,23,42,.3)}.toast.ok{background:#15803d}.toast.err{background:#b91c1c}.toast[hidden]{display:none}.advsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}
+.tab[data-p="p9"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>")}.tab[data-p="p17"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>")}.qa{margin:8px 0 10px;line-height:1.6}.qa b{color:var(--accent)}.tab:hover{background:#273244}.rvcell select,.rvcell input:not([type=checkbox]){width:100%;box-sizing:border-box;margin-bottom:3px}.rvbtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.boottip{position:fixed;right:16px;bottom:16px;z-index:60;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.3);display:flex;gap:10px;align-items:center;font-size:14px}.boottip[hidden]{display:none}.boottip button{padding:3px 10px}.subsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}.acts{white-space:nowrap}.acts button{padding:4px 9px;margin-right:4px}.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.nowrap{white-space:nowrap}#rtable th,#rtable td{padding-left:5px;padding-right:5px}#rtable th{font-size:12.5px}.rvline{display:flex;gap:4px;align-items:center;margin-bottom:3px}.rvline>*{margin:0!important}.rvline select{flex:0 0 38%}.rvline input:not([type=checkbox]){flex:1;min-width:0}.rvline label{white-space:nowrap;font-size:13px}.rvline button{white-space:nowrap;padding:4px 8px}.rvmsg{margin-top:3px;font-size:13px}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;padding:10px 18px;border-radius:10px;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(15,23,42,.3)}.toast.ok{background:#15803d}.toast.err{background:#b91c1c}.toast[hidden]{display:none}.advsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}
 .tab.on{background:#2b3b5c;color:#fff;box-shadow:inset 3px 0 0 #5b8cff}
 .main{margin-left:236px;padding:18px 28px 28px}
 .crumb{color:#64748b;font-size:14px;margin:4px 0 14px}.crumb span{margin:0 10px}.crumb b{color:#1e293b}
@@ -483,9 +497,9 @@ select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:ho
 .pinbtn{display:none}
 @media (max-width:1279px){.brand{flex:none}.pinbtn{display:inline-flex;align-items:center;gap:4px;margin-left:10px;background:transparent;color:#e3f3ea;border:1px solid #3d6e5a;border-radius:8px;padding:4px 10px;font-size:13px;white-space:nowrap;cursor:pointer}.pinbtn:hover{background:#21503f}.pinbtn[aria-pressed="true"]{background:#2f6d53;color:#fff;border-color:#a6e3c2}
 body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}html:has(body.pinned){scroll-padding-top:130px}}
-details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);padding:4px 0}details.sfold[open]>summary{margin-bottom:6px;border-bottom:1px solid var(--line,#CBDED2)}</style></head><body>
+.aibtn{display:none;border:1px dashed var(--accent);color:var(--accent);background:#f3faf5;white-space:nowrap}body.ai-on .aibtn{display:inline-block}body.ai-off-resume-fields .aibtn-resume-fields,body.ai-off-experience-split .aibtn-experience-split,body.ai-off-ocr .aibtn-ocr,body.ai-off-mail-class .aibtn-mail-class,body.ai-off-evidence .aibtn-evidence,body.ai-off-employment-type .aibtn-employment-type,body.ai-off-summary .aibtn-summary,body.ai-off-mail-polish .aibtn-mail-polish,body.ai-off-search-query .aibtn-search-query,body.ai-off-talent-similar .aibtn-talent-similar,body.ai-off-rules-draft .aibtn-rules-draft,body.ai-off-synonyms .aibtn-synonyms{display:none!important}.ainote{color:#5b4a9e;font-size:12px;margin:4px 0}.aibox{border:1px dashed #b9a7e6;border-radius:8px;padding:6px 10px;margin:6px 0;background:#faf8ff}details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);padding:4px 0}details.sfold[open]>summary{margin-bottom:6px;border-bottom:1px solid var(--line,#CBDED2)}</style></head><body>
 <aside class="side"><div class="brand"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span><button type="button" class="pinbtn" id="pinbtn" aria-pressed="false" title="選單在上方時，讓選單固定在畫面頂端，往下捲也看得到">📌 釘選選單</button></div>
-<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝匯入＋無法判斷郵件＋重複與修正、已人工轉成履歷的信、垃圾桶）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p11">已人工轉成履歷的信</button><button class="tab" data-p="p12">垃圾桶</button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p14">面試</button><button class="tab" data-p="p15">備取</button><button class="tab" data-p="p16">不適合</button><button class="tab" data-p="p5">週報</button><div class="grp">系統</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p13">人資規則選項</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button></nav></aside>
+<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝匯入＋無法判斷郵件＋重複與修正、已人工轉成履歷的信、垃圾桶）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><button class="tab" data-p="p11">已人工轉成履歷的信</button><button class="tab" data-p="p12">垃圾桶</button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p14">面試</button><button class="tab" data-p="p15">備取</button><button class="tab" data-p="p16">不適合</button><button class="tab" data-p="p5">週報</button><div class="grp">系統</div><button class="tab" data-p="p8">評分條件設定</button><button class="tab" data-p="p13">人資規則選項</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><button class="tab" data-p="p17">Q&amp;A</button></nav></aside>
 <main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
 <div class="card">
 <div id="p1" class="page">
@@ -499,7 +513,7 @@ details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);p
 <span><button id="rgo" class="primary" type="button" title="用搜尋框目前的條件搜尋（Ctrl+Enter 也可以）">搜尋</button> <button id="rclr" type="button">清除</button></span></div></div>
 <div class="bar"><details id="rscope"><summary>搜尋範圍（預設不含自我推薦、連結）</summary><div id="rscopes"></div></details>
 <label title="有條件沒命中的人也列出來，在「命中」欄看每個人命中哪些"><input type="checkbox" id="rall"> 也列出沒有全部命中的人</label><span class="msg" id="rsmsg"></span></div>
-<div class="msg" style="margin:-6px 0 6px;color:#666">搜尋不計分、不淘汰；改完搜尋框按「搜尋」（或 Ctrl+Enter），結果在表格的「命中」欄，點開看命中的欄位與原文。英文以完整單字比對（Java 不會找到 JavaScript）；全形半形、大小寫視為相同；不套用同義詞表。<span id="rcount"></span></div>
+<div class="msg" style="margin:-6px 0 6px;color:#666"><span id="rcount"></span></div>
 <div class="bar filters">
 <label>職缺 <select id="rjob"><option value="">全部</option></select></label>
 <label>管道 <select id="rch"><option value="">全部</option></select></label>
@@ -530,20 +544,17 @@ details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);p
 <div id="log" class="log"></div>
 </fieldset>
 <h2>無法判斷郵件（職缺到期提醒、應徵者詢問、無法判斷類型的信）</h2>
-<p class="msg">系統沒有當成履歷的信都在這裡；按「看原信」會跳出視窗顯示信件內容（性別、年齡等敏感欄位已遮蔽）。移到「垃圾桶」不會刪檔，可隨時還原；判斷是履歷的按「轉成履歷」。</p>
 <span class="msg mmsg" id="mmsg"></span>
 <div class="wrap fit8"><table class="fx"><colgroup><col style="width:7%"><col style="width:14%"><col style="width:18%"><col style="width:10%"><col style="width:23%"><col style="width:28%"></colgroup><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>摘要</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div>
 <div id="p6" class="subsec"></div>
 </div>
 <div id="p11" class="page" hidden>
 <h1>已人工轉成履歷的信</h1>
-<p class="msg">在郵件匣按「轉成履歷」並確認後，信件會移到這裡，人選出現在履歷資料庫與履歷覆核；重新匯入也會保留。按「改回」需填理由。</p>
 <div class="wrap fit8"><table class="fx"><colgroup><col style="width:9%"><col style="width:14%"><col style="width:10%"><col style="width:25%"><col style="width:19%"><col style="width:9%"><col style="width:14%"></colgroup><thead><tr><th>姓名</th><th>職缺</th><th>管道</th><th>主旨</th><th>理由</th><th>轉入時間</th><th></th></tr></thead><tbody id="crows"></tbody></table></div>
 <span class="msg mmsg"></span>
 </div>
 <div id="p12" class="page" hidden>
 <h1>垃圾桶</h1>
-<p class="msg">從郵件匣移過來的信。移到垃圾桶不會刪檔，可隨時還原；要永久刪除須先放進垃圾桶。</p>
 <div class="wrap fit8"><table class="fx"><colgroup><col style="width:7%"><col style="width:14%"><col style="width:18%"><col style="width:10%"><col style="width:10%"><col style="width:41%"></colgroup><thead><tr><th>類型</th><th>寄件者</th><th>主旨</th><th>日期</th><th>丟棄時間</th><th></th></tr></thead><tbody id="trows"></tbody></table></div>
 <span class="msg mmsg"></span>
 </div>
@@ -553,16 +564,15 @@ details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);p
 <div id="p14" class="page" hidden></div>
 <div id="p15" class="page" hidden></div>
 <div id="p16" class="page" hidden></div>
+<div id="p17" class="page" hidden></div>
 <div id="p5" class="page" hidden></div>
 <div id="p8" class="page" hidden></div>
 <div id="p13" class="page" hidden></div>
 <div id="p10" class="page" hidden></div>
 <div id="p9" class="page" hidden>
 <h1>系統</h1>
-<p class="msg">資料存放位置與資料維護。所有資料都只存在這台電腦。</p>
 <div class="syscard"><h2>資料位置</h2><dl class="paths" id="syspaths"></dl></div>
 <div class="syscard"><h2 class="dz">刪除全部資料</h2>
-<p class="msg">刪除候選人、投遞、經歷、專員的勾選／理由／備註、疑似重複的判定、欄位修正紀錄，以及專案內複製的信件副本（您電腦上的原始信件不受影響）。各職缺儲存的搜尋條件與評分條件設定不會刪除。刪除前會自動備份資料庫到 data 資料夾；需輸入「del」確認。</p>
 <button class="clr">刪除全部資料</button>
 <div id="syslog" class="log" style="margin-top:10px"></div></div>
 </div>
@@ -578,4 +588,5 @@ details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);p
 <script src="/web/dashboard.js"></script>
 <script src="/web/resumes.js"></script>
 <script src="/web/mails.js"></script>
+<script src="/web/qa.js"></script>
 <script>startApp()</script></body></html>`;

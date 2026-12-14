@@ -56,7 +56,14 @@ function showPage(id){const sec=(id==='p7'||id==='p6')?id:null;if(ALIAS[id])id=A
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
 // 開啟網址指定的分頁（#p1～#p13），並載入郵件匣與匯入狀態（左側選單的郵件匣徽章也靠這個）
 async function notifyOnce(){if(sessionStorage.getItem('notified'))return;try{const n=await (await fetch('/api/notify')).json();const parts=[];if(n.unknown)parts.push('有 '+n.unknown+' 封無法判斷郵件');if(n.renewal&&n.renewal.length)parts.push('職缺到期提醒：'+n.renewal.join('；'));if(!parts.length)return;sessionStorage.setItem('notified','1');const tip=el('div',{className:'boottip',style:'left:16px;right:auto;max-width:560px'},el('span',{textContent:parts.join('。')}),el('button',{className:'primary',textContent:'到郵件匣',onclick:()=>{tip.remove();showPage('p3')}}),el('button',{textContent:'知道了',onclick:()=>tip.remove()}));document.body.append(tip)}catch(e){}}
-function startApp(){notifyOnce();showPage(/^#p([1-9]|1[0-3])$/.test(location.hash)?location.hash.slice(1):'p1');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}
+// AI 輔助（2026-12-14）：系統頁開啟後才顯示 AI 按鈕（body.ai-on）；各功能可個別關閉（body.ai-off-功能）。
+// aiBtn() 建立按鈕（預設隱藏，不影響原本的畫面）；aiCall() 呼叫 POST /api/ai/功能，失敗（含「AI 尚未串接」）用 toast 告知。AI 只給建議，要人確認才使用。
+window.AI={enabled:false,connected:false,features:{},tasks:[]};
+window.loadAiStatus=async()=>{try{const j=await (await fetch('/api/ai')).json();window.AI=j;document.body.classList.toggle('ai-on',!!j.enabled);for(const t of j.tasks||[])document.body.classList.toggle('ai-off-'+t.id,!j.features[t.id])}catch(e){}};
+window.aiBtn=(task,label,run)=>{const b=el('button',{type:'button',className:'aibtn aibtn-'+task,textContent:'✦ '+label,title:'AI 建議（僅供參考，要您確認後才會使用）'});b.onclick=async(e)=>{e.preventDefault();e.stopPropagation();await run(b)};return b};
+window.aiCall=async(task,body,btn)=>{const t=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='AI 處理中…'}try{const r=await fetch('/api/ai/'+task,{method:'POST',headers:{'X-Requested-By':'recruit-ui','Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json();if(!j.ok)window.toast(j.error||'AI 呼叫失敗');return j}catch(e){window.toast('AI 呼叫失敗');return {ok:false,error:'AI 呼叫失敗'}}finally{if(btn){btn.disabled=false;btn.textContent=t}}};
+window.aiNote=(t)=>el('div',{className:'ainote',textContent:'✦ '+(t||'AI 建議（僅供參考，請確認後再使用）')});
+function startApp(){notifyOnce();window.loadAiStatus();showPage(/^#p([1-9]|1[0-7])$/.test(location.hash)?location.hash.slice(1):'p1');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}
 
 // 釘選上方選單（2026-12-10）：選單在上方時可固定在頂端；記在這個瀏覽器（localStorage），下次打開沿用
 (function(){const b=document.getElementById('pinbtn');if(!b)return;const set=(on)=>{document.body.classList.toggle('pinned',on);b.setAttribute('aria-pressed',String(on));b.textContent=on?'📌 取消釘選':'📌 釘選選單';try{localStorage.setItem('pinTop',on?'1':'0')}catch(e){}};let on=false;try{on=localStorage.getItem('pinTop')==='1'}catch(e){}set(on);b.onclick=(e)=>{e.stopPropagation();set(!document.body.classList.contains('pinned'))}})();

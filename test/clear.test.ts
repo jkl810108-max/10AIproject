@@ -61,7 +61,9 @@ describe('刪除全部資料', () => {
   it('首頁只剩一個刪除按鈕，提示輸入 del', async () => {
     const html = await (await fetch(base)).text();
     assert.equal((html.match(/class="clr"/g) ?? []).length, 1);
-    assert.match(html, /需輸入「del」確認/);
+    // 說明文字集中在 Q&A 分頁（2026-12-14）
+    assert.ok(!/需輸入「del」確認/.test(html));
+    assert.match(await (await fetch(base + '/web/qa.js')).text(), /需輸入「del」確認/);
     assert.ok(!/清除匯入資料|保留人工覆核/.test(html));
   });
 });

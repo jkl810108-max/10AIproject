@@ -126,7 +126,7 @@ const r=await (await fetch('/api/views',{method:'POST',headers:VH,body:JSON.stri
 views=r.views;fillViewSel();$('#rview').value=name.value.trim();close();if(window.toast)window.toast('已儲存常用檢視「'+name.value.trim()+'」')};
 const del=async()=>{const v=$('#rview').value;if(!v){msg.className='msg err';msg.textContent='目前套用的是預設檢視，沒有可刪除的';return}if(!confirm('刪除常用檢視「'+v+'」？'))return;
 const r=await (await fetch('/api/views',{method:'POST',headers:VH,body:JSON.stringify({action:'delete',name:v})})).json();if(!r.ok){msg.className='msg err';msg.textContent=r.error;return}views=r.views;fillViewSel();close()};
-dlg.append(el('h3',{textContent:'履歷資料庫：欄位與常用檢視'}),el('div',{className:'dim',textContent:'勾選要顯示的欄位，用 ↑↓ 調整順序。排序：直接點表格的欄位標題。常用檢視會一起記住欄位、排序與目前的篩選條件。'}),
+dlg.append(el('h3',{textContent:'履歷資料庫：欄位與常用檢視'}),
 el('fieldset',{},el('legend',{textContent:'欄位'}),list,el('div',{className:'row'},el('button',{type:'button',className:'primary',textContent:'套用',onclick:()=>{if(apply())close()}}),el('button',{type:'button',textContent:'恢復預設欄位',onclick:()=>{all.splice(0,all.length,...DEFAULT_COLS,...COLS.map(c=>c.id).filter(id=>!DEFAULT_COLS.includes(id)));on.clear();DEFAULT_COLS.forEach(id=>on.add(id));draw()}}))),
 el('fieldset',{},el('legend',{textContent:'存成常用檢視'}),el('label',{},'檢視名稱'),name,el('div',{className:'row'},el('button',{type:'button',textContent:'儲存（欄位＋排序＋篩選）',onclick:save}),el('button',{type:'button',className:'clr',textContent:'刪除目前套用的檢視',onclick:del}))),
 msg,el('div',{className:'row'},el('button',{type:'button',textContent:'關閉',onclick:close})));
@@ -144,6 +144,8 @@ const stp=(s)=>el('span',{className:'stp st-'+(STL[s]?s:'none'),textContent:STL[
 const htmlLine=(h)=>{const x=el('div',{className:'ev'});x.innerHTML=h;return x}; // 證據在伺服器端已跳脫，只含 <mark>（與 judge.js 相同）
 function pick(d,tr,user){selKey=d.key;$('#rrows').querySelectorAll('tr.sel').forEach(x=>{x.classList.remove('sel');x.ariaSelected='false'});if(tr){tr.classList.add('sel');tr.ariaSelected='true'}showDetail(d);
 if(user){const box=$('#rdetail');const r=box.getBoundingClientRect();if(r.top>innerHeight-60||r.bottom<0)box.scrollIntoView({block:'start',behavior:'smooth'})}}
+// AI 輔助（2026-12-14）：有「工作性質未註明」的經歷時，可請 AI 提示可能的工作性質（只提示；要修改請到「重複與修正」）
+function aiExp(d,node){if(!d.experiences.some(x=>/未註明/.test(x.type||'')))return node;const out=el('div');return el('div',{},node,window.aiBtn('employment-type','AI 提示工作性質',async(bt)=>{const x=await window.aiCall('employment-type',{key:d.key},bt);if(!x.ok)return;const it=x.result.items||[];out.replaceChildren(el('div',{className:'aibox'},window.aiNote('AI 提示（只是參考；年資仍照規則算，要改工作性質請到「郵件匣 → 重複與修正」修正並填理由）'),...(it.length?it.map(y=>el('div',{},el('b',{textContent:(y.company||'')+'／'+(y.title||'')}),el('span',{className:'dim',textContent:'（'+y.period+'）'}),'：可能是 '+y.type+(y.reason?'（'+y.reason+'）':''))):[el('div',{className:'dim',textContent:'AI 沒有提出建議'})])))}),out)}
 function showDetail(d){const box=$('#rdetail');if(!box)return;
 if(!d){box.replaceChildren(el('div',{className:'rdcard'},el('h3',{textContent:'所選候選人'}),el('p',{className:'dim',textContent:'清單沒有符合條件的人。調整搜尋或篩選後，點清單中的一列，這裡會顯示履歷摘要、必要條件證據與覆核狀態。'})));return}
 const kv=(k,v)=>v?[el('dt',{textContent:k}),el('dd',{},v)]:[];
@@ -151,7 +153,7 @@ const exps=d.experiences.map(x=>x.company+'／'+x.title+'（'+x.period+'，'+x.t
 const expNode=exps.length?el('div',{},...exps.slice(0,3).map(x=>el('div',{textContent:'· '+x.split('：')[0]})),exps.length>3||d.experiences.some(x=>x.duties)?cellPop('看完整工作經歷','工作經歷（'+exps.length+' 段）',exps):''):(d.freeTextExperience?cellPop('敘述文字（點開看）','工作經歷（敘述文字）',[d.freeTextExperience]):'');
 const sum=el('dl',{className:'rdkv'},...kv('聯絡',[d.phone,d.email].filter(Boolean).join(' · ')),...kv('居住地',d.residence+(d.commute?'（通勤：'+d.commute+'）':'')),
 ...kv('投遞',d.firstReceivedAt.slice(0,10)+' · '+d.channels.join('、')+(d.submissions>1?' · '+d.submissions+' 次':'')),...kv('學歷',d.education.join('；')),...kv('正職年資',d.fulltime),
-...kv('技能',d.skills),...kv('證照',d.certs),...kv('語言',d.languages),...kv('期望薪資',d.desiredSalary),...kv('可到職日',d.availableDate),...kv('工作經歷',expNode),
+...kv('技能',d.skills),...kv('證照',d.certs),...kv('語言',d.languages),...kv('期望薪資',d.desiredSalary),...kv('可到職日',d.availableDate),...kv('工作經歷',aiExp(d,expNode)),
 ...kv('非正職',d.otherExperienceNotes.join('；')),...kv('排班',d.screeningAnswer));
 const warn=d.warnings.length||d.securityFlags.length?el('div',{style:'margin-top:6px'},warnBtn(d,false),d.securityFlags.length?tipBtn(' 🛡夾帶指令','sec','夾帶指令（已忽略、未採用，請人工留意）',d.securityFlags):''):'';
 const jobs=d.jobs.map(j=>{const r=side.jr.get(j.candidateKey),c=side.cand.get(j.candidateKey);
@@ -174,7 +176,9 @@ for(const id of ['rjob','rch','rcounty','rcs','rsal','ryu','rwarn','rexp','rall'
 for(const id of ['ryr','rcert','rlang','rsmin','rsmax'])$('#'+id).oninput=renderResumes;
 // 搜尋框改完按「搜尋」或 Ctrl+Enter 才搜（與原進階搜尋相同）；條件寫法、範圍一改自動重搜
 $('#rq').onkeydown=(e)=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();runKw()}};
-$('#rgo').onclick=()=>runKw();$('#rclr').onclick=()=>{$('#rq').value='';say('');runKw()};$('#rfill').onclick=fillFromJob;
+$('#rgo').onclick=()=>runKw();
+// AI 輔助（2026-12-14）：把搜尋框裡的口語需求轉成條件寫法（每行一個條件），填回搜尋框，由您確認後按「搜尋」
+$('#rgo').after(window.aiBtn('search-query','AI 轉成條件',async(bt)=>{const x=await window.aiCall('search-query',{text:$('#rq').value},bt);if(!x.ok)return;if(!x.result.conditions.length){say('AI 沒有轉出條件'+(x.result.note?'：'+x.result.note:''),'err');return}$('#rq').value=x.result.conditions.join(String.fromCharCode(10));say('✦ AI 已轉成條件，請確認後按「搜尋」'+(x.result.note?'（沒有轉成關鍵字：'+x.result.note+'）':''))}));$('#rclr').onclick=()=>{$('#rq').value='';say('');runKw()};$('#rfill').onclick=fillFromJob;
 $('#rmode').onchange=()=>runKw();$('#rscopes').addEventListener('change',()=>runKw());
 $('#rreset').onclick=()=>{for(const id of ['rjob','rch','rcounty','rcs','rsal','rq','ryr','rcert','rlang','rsmin','rsmax','rwarn','rexp'])$('#'+id).value='';$('#ryu').checked=false;$('#rall').checked=false;$('#rmode').value='all';if(meta)$('#rscopes').querySelectorAll('input').forEach(i=>{i.checked=meta.defaultScopes.includes(i.value)});kw=null;say('');salaryUi();renderResumes()};
 $('#rcols').onclick=openColumns;

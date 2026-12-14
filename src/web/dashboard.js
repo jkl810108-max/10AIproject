@@ -103,8 +103,7 @@
         el('div', { className: 'dec' }, '進面試 ', el('b', { textContent: String(j.interview) }), '　備取 ', el('b', { textContent: String(j.backup) }), '　不適合 ', el('b', { textContent: String(j.unsuitable) })));
     });
     const head = el('div', { className: 'frow h' }, el('div', { textContent: '職缺' }), el('div', { textContent: '必要條件判定（系統，人數去重）' }), el('div', { className: 'num', textContent: '人數' }), el('div', { className: 'dec', textContent: '覆核決定（人資）' }));
-    const c = card('各職缺招募漏斗', legend, head, ...rows, el('div', { className: 'hint', style: { marginTop: '6px' }, textContent: '跨職缺推薦另列，不計入符合人數；點此看各職缺的判定與理由 →' }));
-    c.lastChild.style.cursor = 'pointer'; c.lastChild.onclick = () => go('p4');
+    const c = card('各職缺招募漏斗', legend, head, ...rows);
     return c;
   }
 
@@ -112,7 +111,7 @@
     const t = d.todo;
     const row = (label, n, to, hot) => el('div', { className: 'todo', onclick: () => (typeof to === 'function' ? to() : go(to)), title: '點一下前往' }, el('span', { textContent: label }),
       n ? el('span', { className: 'pill' + (hot ? ' red' : ''), textContent: String(n) }) : el('span', { className: 'pill ok', textContent: '✓', title: '沒有待處理' }));
-    return card('待辦', el('span', { className: 'hint', textContent: '目前狀態，不受期間與篩選影響' }),
+    return card('待辦',
       row('逾期：本週收件（超過 ' + d.overdueDays + ' 天、未決定且未勾已回覆）', t.overdueWeek, () => goReview('odw'), true),
       row('逾期積件：上週以前收件、仍未處理', t.overdueBacklog, () => goReview('odb'), true),
       row('尚未覆核（人資還沒標決定）', t.undecided, () => goReview('todo')),
@@ -131,7 +130,7 @@
         el('div', { className: 'num', textContent: String(c.resumes) }),
         el('div', { className: 'dec' }, '符合率 ', el('b', { textContent: pct(c.passRate) }))))));
     if (!groups.length) groups.push(el('p', { className: 'dim', textContent: '這段期間沒有履歷。' }));
-    return card('管道成效比較', el('span', { className: 'hint', textContent: '履歷封數照實計算（不去重）；少於 ' + d.minSample + ' 封標「樣本少」，不參與「品質最好」的比較；依職缺類型分組（暫定）' }), ...groups);
+    return card('管道成效比較', ...groups);
   }
 
   function cohort(d) {
@@ -139,8 +138,7 @@
     const base = c.applications;
     const rate = (n) => (base ? Math.round((n / base) * 100) + '%' : '—');
     const step = (k, v, r, t) => el('div', { className: 'step', title: t || '' }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: String(v) }), el('div', { className: 'r', textContent: r }));
-    return card('區間成效（這段期間收到的履歷）', el('span', { className: 'hint', textContent: '統計截止日 ' + d.asOf + '；後續判定與覆核以目前紀錄計' }),
-      el('div', { className: 'steps' },
+    return card('區間成效（這段期間收到的履歷）',       el('div', { className: 'steps' },
         step('收到履歷（封）', c.resumes, '每封都計，不去重'),
         step('應徵（人＋職缺）', base, '同一人投兩個職缺算 2 筆', '同職缺重複投遞合併為 1 筆'),
         step('合格（符合必要條件）', c.pass, '占應徵 ' + rate(c.pass), '系統判定必要條件全部符合；跨職缺推薦另列，不計入'),
@@ -151,7 +149,7 @@
         step('不適合', c.unsuitable, '占應徵 ' + rate(c.unsuitable)),
         step('尚未覆核', c.undecided, '人資還沒標決定'),
         step('已回覆', c.replied, '已勾「已回覆」')),
-      el('div', { className: 'hint', style: { marginTop: '6px' }, textContent: '期間依投遞時間（同事轉寄的履歷依人資規則選項）歸屬；本系統沒有記錄邀約、到場與錄取。' + (c.unscored ? '另有 ' + c.unscored + ' 筆未評分。' : '') }));
+      el('div', { className: 'hint', style: { marginTop: '6px' }, textContent: (c.unscored ? '另有 ' + c.unscored + ' 筆未評分。' : '') }));
   }
 
   async function load() {
@@ -178,11 +176,9 @@
         kpi('符合人數', k.pass, '各職缺合計；同一人投兩職缺各計 1', 'p4'),
         kpi('尚未覆核（人資）', k.undecided, '人資還沒標決定', () => goReview('todo')),
         kpi('逾期未回覆', k.overdue, '本週收件 ' + k.overdueWeek + '、積件 ' + k.overdueBacklog + '（超過 ' + d.overdueDays + ' 天仍未處理）', () => goReview('od'), k.overdue > 0)),
-      el('p', { className: 'hint', style: { margin: '0 0 12px' }, textContent: '「條件待確認」是系統的判定：履歷缺少某條必要條件的證據（例如出差、駕照要電話確認）；「尚未覆核」是人資還沒標決定（進面試／備取／不適合）。兩者不同：條件待確認的人也要人資覆核。' }),
       cohort(d), funnel(d), todo(d), channels(d),
       el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: '週報' }),
-        el('button', { type: 'button', textContent: '前往週報 →', onclick: () => go('p5') })),
-        el('div', { className: 'hint', textContent: '收信量與人數、各管道、各職缺明細、逾期名單、給主管的信，都在「週報」分頁。' })));
+        el('button', { type: 'button', textContent: '前往週報 →', onclick: () => go('p5') }))));
     setBadges(d.todo);
   }
 
