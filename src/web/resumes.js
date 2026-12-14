@@ -18,7 +18,7 @@ const jm=new Map(Object.entries(window.jobNames||{}));rdata.forEach(d=>d.jobs.fo
 const ct=$('#rcounty'),ctv=ct.value,cl=[...new Set(rdata.flatMap(d=>d.counties||[]))].sort((a,b)=>/未填|無法/.test(a)?1:/未填|無法/.test(b)?-1:a.localeCompare(b,'zh-Hant'));ct.replaceChildren(new Option('全部',''),...cl.map(x=>new Option(x,x)));ct.value=cl.includes(ctv)?ctv:'';
 if($('#rq').value.trim())await runKw(true);else renderResumes()}
 // ---- 欄位設定與排序（2026-12-10 依使用者要求）：可選要顯示的欄位、調整順序、點欄位標題排序 ----
-// 預設 10 欄（2026-12-14 依使用者指定）；「常用檢視」的畫面同日移除（/api/views 與資料表保留）。
+// 預設 10 欄（2026-12-14 依使用者指定）；「常用檢視」的畫面同日移除（同日整個刪除）。
 const salaryKey=(d)=>d.salaryAmount==null?null:d.salaryAmount;
 const COLS=[
 {id:'job',label:'職缺',w:8,sort:d=>d.jobs.map(j=>j.title).join('、'),cell:(d)=>el('td',{className:'jobs',textContent:d.jobs.map(j=>j.title).join('\n')})},

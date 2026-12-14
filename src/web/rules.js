@@ -1,7 +1,7 @@
 // 「評分設定」分頁：系統計算評分用的所有設定都在這裡確認與修改，也可以新增職缺。
 // - 職缺：基本資料（名稱、全職／兼職、對應關鍵字、薪資、地點）、開放／關閉、必要條件、加分條件
 // - 全部職缺共用：同義詞表、跨職缺推薦門檻、人才庫的決定、旗標
-// 上方切換「各職缺設定／全部職缺共用設定」；下方只有備註、儲存、取消（2026-12-14 依使用者要求）。填備註後「儲存」；儲存後判定立即重算（職缺對應有變時會重新匯入信件），人工覆核不受影響；舊版自動備份、可還原。
+// 上方切換「各職缺設定／全部職缺共用設定」；下方只有備註、儲存、取消（2026-12-14 依使用者要求）。填備註後「儲存」；儲存後判定立即重算（職缺對應有變時會重新匯入信件），人工覆核不受影響；舊版自動備份；只有刪掉的職缺能在操作紀錄還原。
 (function () {
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
@@ -40,11 +40,11 @@
   const banner = el('div');
   const reason = el('input', { ariaLabel: '備註', style: 'flex:1;min-width:0;box-sizing:border-box' });
   const msg = el('div', { className: 'msg' });
-  const hist = el('div');
   const delBox = el('div');
 
-  // 兩個介面：各職缺設定／全部職缺共用設定（儲存與修改紀錄兩邊共用）
-  const jobView = el('div', {}, el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', jobSel), el('button', { textContent: '＋ 新增職缺', onclick: addJob }), el('button', { className: 'clr', textContent: '刪除這個職缺', title: '刪除目前選的職缺（儲存後才生效，可還原）', onclick: deleteJob })), delBox), body);
+  // 兩個介面：各職缺設定／全部職缺共用設定（儲存兩邊共用）
+  const hist = el('div');
+  const jobView = el('div', {}, el('div', { className: 'filters' }, el('div', { className: 'bar' }, el('label', {}, '職缺 ', jobSel), el('button', { textContent: '＋ 新增職缺', onclick: addJob }), el('button', { className: 'clr', textContent: '刪除這個職缺', title: '刪除目前選的職缺（儲存後才生效，可在操作紀錄還原）', onclick: deleteJob })), delBox), body);
   const sharedView = el('div', {}, shared);
   const tabs = [['job', '各職缺設定', jobView], ['shared', '全部職缺共用設定', sharedView]].map(([k, t, view]) => ({ k, view, b: el('button', { type: 'button', textContent: t, onclick: () => showView(k) }) }));
   function showView(k) {
@@ -362,6 +362,23 @@
     msg.textContent = j.error || '發生錯誤';
     if (j.errors) msg.append(el('ul', {}, ...j.errors.map((e) => el('li', { textContent: e }))));
   }
+  function countsTable(before, after) {
+    const keys = [['pass', '符合'], ['pending', '條件待確認'], ['fail', '未達'], ['recommend', '建議推薦（他職缺）'], ['possible', '可能適合（他職缺）']];
+    const tb = el('tbody');
+    Object.keys(after).forEach((code) => {
+      const b = before[code], a = after[code];
+      tb.append(el('tr', {}, el('td', { textContent: window.jobName(code) + (b ? '' : '（新增）') }), ...keys.map(([k]) => {
+        const diff = !b ? a[k] > 0 : a[k] !== b[k];
+        return el('td', { textContent: !b || b[k] === a[k] ? String(a[k]) : b[k] + ' → ' + a[k], style: diff ? 'background:#fff4c2;font-weight:bold' : '' });
+      })));
+    });
+    return window.fxTable([28, 14, 14, 14, 15, 15], el('thead', {}, el('tr', {}, el('th', { textContent: '職缺' }), ...keys.map(([, t]) => el('th', { textContent: t })))), tb);
+  }
+  // 儲存當時的各職缺人數與名次變動（2026-12-14 依使用者要求記進操作紀錄）；舊紀錄沒有這兩項
+  function effectBtn(h) {
+    if (!h.after) return el('span', { className: 'dim', textContent: '舊紀錄沒有這項' });
+    return window.popOn(el('button', { textContent: '看人數與名次' }), () => [countsTable(h.before, h.after), el('b', { textContent: h.moves && h.moves.length ? '名次或狀態有變動的人（' + h.moves.length + ' 位）' : '名次與狀態：沒有人變動（或名單已清除）' }), h.moves && h.moves.length ? changesList(h.moves) : ''], true);
+  }
   function changesList(cs) { return el('ul', {}, ...cs.map((c) => el('li', { textContent: c }))); }
   const payload = () => ({ jobs: S.rules, jobDefs: S.jobDefs, synonyms: S.synonyms, flags: S.flags, recommend: S.recommend, talentPool: S.talentPool });
 
@@ -371,7 +388,7 @@
   }
   function doneMsg(j, what) {
     msg.className = 'msg ok';
-    msg.textContent = what + '，' + (j.reimported ? '已重新匯入信件、重新對應職缺並重新判定' : '判定已重新計算') + '；履歷覆核、週報、履歷資料庫都已更新。舊版已備份，可到「操作紀錄」還原。';
+    msg.textContent = what + '，' + (j.reimported ? '已重新匯入信件、重新對應職缺並重新判定' : '判定已重新計算') + '；履歷覆核、週報、履歷資料庫都已更新。';
     if (j.note) msg.append(el('div', { className: 'err', textContent: j.note }));
   }
   async function save() {
@@ -381,7 +398,7 @@
     if (orig.jobDefs.some((o) => !jobDef(o.code))) {
       const p = await (await fetch('/api/rules-preview', { method: 'POST', headers: H, body: JSON.stringify(payload()) })).json();
       if (!p.ok) return showErr(p);
-      if (p.deleted && p.deleted.length && !confirm('刪除職缺的影響：\n' + p.deleted.join('\n') + '\n\n確定儲存？')) return;
+      if (p.deleted && p.deleted.length && !confirm('刪除職缺的影響：\n' + p.deleted.join('\n') + '\n\n刪除後可到「操作紀錄 → 評分設定」刪除職缺那一筆按「還原職缺」。確定儲存？')) return;
     }
     msg.className = 'msg'; msg.textContent = '儲存中…（若需要重新匯入信件，會花幾秒鐘）';
     const j = await (await fetch('/api/rules-save', { method: 'POST', headers: H, body: JSON.stringify({ ...payload(), baseVersion: meta.version, reason: reason.value }) })).json();
@@ -397,32 +414,37 @@
     S = clone(orig); if (!jobDef(job)) job = S.jobDefs[0].code;
     msg.textContent = ''; banner.textContent = ''; renderAll();
   }
-  async function restore(h) {
-    if (dirty() && !confirm('目前有尚未儲存的修改，還原會一併放棄。繼續？')) return;
-    const why = prompt('把設定還原成第 ' + h.fromVersion + ' 版（這次修改之前的樣子）。\n請輸入還原原因（必填）：');
+  // 修改紀錄顯示在「操作紀錄」分頁（2026-12-14 依使用者要求）：不顯示版本號；只有刪除職缺那一筆有還原按鈕（只加回該職缺）
+  let gone = [];
+  window.showRulesHistory = async (box) => {
+    await load(false);
+    gone = (await (await fetch('/api/rules-deleted-jobs')).json()).jobs;
+    renderHistory();
+    box.replaceChildren(hist);
+  };
+  async function restoreJob(d, btn) {
+    if (S) await load(false);
+    if (S && dirty() && !confirm('評分設定頁有尚未儲存的修改，還原會一併放棄。繼續？')) return;
+    const why = prompt('把職缺「' + d.title + '」加回來（其他設定不變）。\n請輸入還原原因（必填）：');
     if (!why || !why.trim()) return;
-    msg.className = 'msg'; msg.textContent = '還原中…';
-    const j = await (await fetch('/api/rules-restore', { method: 'POST', headers: H, body: JSON.stringify({ backup: h.backup, reason: why }) })).json();
-    if (!j.ok) { showErr(j); window.toast(j.error || (j.errors || []).join('；') || '還原失敗', false); return; }
+    btn.disabled = true;
+    const j = await (await fetch('/api/rules-restore-job', { method: 'POST', headers: H, body: JSON.stringify({ code: d.code, reason: why }) })).json();
+    if (!j.ok) { btn.disabled = false; window.toast(j.error || (j.errors || []).join('；') || '還原失敗', false); return; }
     await load(true);
-    doneMsg(j, '已還原並儲存');
     await refreshOthers();
-    window.toast('評分設定已還原並儲存', true);
+    window.toast('職缺「' + d.title + '」已還原' + (j.note ? '。' + j.note : ''), true);
     window.reloadRecords();
   }
-  // 修改紀錄顯示在「操作紀錄」分頁（2026-12-14 依使用者要求），還原功能不變
-  window.showRulesHistory = async (box) => { await load(false); box.replaceChildren(hist); };
   function renderHistory() {
     hist.textContent = '';
     if (!meta.history.length) { hist.append(el('p', { className: 'dim', textContent: '還沒有從這個畫面修改過設定。' })); return; }
     const tb = el('tbody');
     meta.history.forEach((h) => tb.append(el('tr', {},
       el('td', { textContent: new Date(h.at).toLocaleString('zh-TW', { hour12: false }) }),
-      el('td', { textContent: '第 ' + h.fromVersion + ' → ' + h.toVersion + ' 版' + (h.restoredFrom ? '（還原）' : '') + (h.reimported ? '（重新匯入）' : '') }),
       el('td', { textContent: h.reason }),
-      el('td', {}, changesList(h.changes), h.talent ? el('div', { className: 'ok', textContent: '人才庫提醒 ' + h.talent.length + ' 位：' + h.talent.map((t) => t.split('：')[1].split('（')[0]).join('、') }) : ''),
-      el('td', {}, el('button', { textContent: '還原成第 ' + h.fromVersion + ' 版', onclick: () => restore(h) })))));
-    hist.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([14, 11, 25, 36, 14], el('thead', {}, el('tr', {}, ...['時間', '版本', '原因', '修改內容', '還原'].map((t) => el('th', { textContent: t })))), tb))));
+      el('td', {}, changesList(h.changes), effectBtn(h), h.talent ? el('div', { className: 'ok', textContent: '人才庫提醒 ' + h.talent.length + ' 位：' + h.talent.map((t) => t.split('：')[1].split('（')[0]).join('、') }) : ''),
+      el('td', {}, ...gone.filter((d) => d.backup === h.backup).map((d) => el('button', { textContent: '還原職缺「' + d.title + '」', onclick: (e) => restoreJob(d, e.target) }))))));
+    hist.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable([15, 22, 45, 18], el('thead', {}, el('tr', {}, ...['時間', '原因', '修改內容', '還原'].map((t) => el('th', { textContent: t })))), tb))));
   }
 
   window.pageHooks = window.pageHooks || {};

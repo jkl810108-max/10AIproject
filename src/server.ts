@@ -7,10 +7,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listJudgements } from './judgements.ts';
 import { createTransfer, createTransfers, inquiryDraft, listTransfers, undoTransfer } from './transfer.ts';
-import { deleteView, listViews, saveView } from './views.ts';
-import { getRulesForEdit, previewRules, restoreRules, saveRules } from './rules-edit.ts';
+import { getRulesForEdit, previewRules, deletedJobs, restoreDeletedJob, restoreRules, saveRules } from './rules-edit.ts';
 import type { RulesEditInput } from './rules-edit.ts';
-import { SCOPE_OPTIONS, comparePeople, conditionsFromRules, getPresets, quickSearch, savePreset, searchPeople } from './search.ts';
+import { SCOPE_OPTIONS, comparePeople, conditionsFromRules, quickSearch, searchPeople } from './search.ts';
 import type { SearchParams } from './search.ts';
 import { DEFAULT_SEARCH_SCOPES } from './lib/match.ts';
 import { JOBS } from './lib/jobs.ts';
@@ -29,11 +28,11 @@ import { candidateKeysOf, carryReview, correctionLog, listDecisions, listFixTarg
 import type { DecisionInput, FixBatch, FixInput } from './dupes.ts';
 import type { ActionResult, Ctx } from './actions.ts';
 import { openDb } from './db.ts';
-import { decisionDraft, decisionDrafts, listCandidates, managerList, rejectionDraft, rejectionDrafts, saveReview, saveReviews } from './review.ts';
+import { decisionDraft, decisionDrafts, listCandidates, rejectionDraft, rejectionDrafts, saveReview, saveReviews } from './review.ts';
 import { listResumes } from './resumes.ts';
 import { listMails, mailContent, moveMail } from './mails.ts';
 import type { MailAction } from './mails.ts';
-import { getPolicyForEdit, previewPolicy, restorePolicy, savePolicy } from './policy-edit.ts';
+import { getPolicyForEdit, restorePolicy, savePolicy } from './policy-edit.ts';
 import { POLICY } from './policy.ts';
 import { retentionDue } from './retention.ts';
 import { aiStatus, saveAiConfig } from './ai.ts';
@@ -42,7 +41,6 @@ import { CHANNELS, listManualResumes, returnResume, saveManualResume, undoManual
 import type { ManualResume } from './manual-resume.ts';
 import type { ReviewInput } from './review.ts';
 
-const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** 本系統的識別字（/api/ping）；cli.ts 與使用說明.html 用來分辨連接埠上是不是本系統。 */
 export const APP_ID = 'recruit-screening-local';
@@ -228,14 +226,6 @@ export function createReviewServer(opts: string | Ctx): Server {
         if (!sv.ok) return send(res, 200, { ok: false, rebuilt: true, error: '已建立應徵紀錄，但標「面試」失敗：' + sv.error + '。請到「履歷覆核」手動標。' });
         return send(res, 200, { ok: true, rebuilt: true, count: keys.length, message: `已為 ${keys.length} 位建立應徵紀錄並標為「面試」` + (missing.length ? `；${missing.join('、')} 的應徵紀錄沒有產生（原履歷可能已不在），請到「履歷覆核」確認` : '') });
       }
-      // 履歷資料庫的常用檢視（2026-12-10）
-      if (req.method === 'GET' && url.pathname === '/api/views') return send(res, 200, { views: listViews(db) });
-      if (req.method === 'POST' && url.pathname === '/api/views') {
-        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
-        const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
-        const r = body.action === 'delete' ? deleteView(db, body.name) : saveView(db, body.name, body.settings);
-        return send(res, r.ok ? 200 : 400, r.ok ? { ...r, views: listViews(db) } : r);
-      }
       if (req.method === 'POST' && url.pathname === '/api/mail-to-resume') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const body = JSON.parse(await readBody(req)) as Partial<ManualResume> & { action?: string };
@@ -271,15 +261,14 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       if (req.method === 'GET' && url.pathname === '/api/resumes') return send(res, 200, listResumes(db));
       if (req.method === 'GET' && url.pathname === '/api/judgements') return send(res, 200, listJudgements(db));
-      if (req.method === 'GET' && url.pathname === '/api/search-presets') return send(res, 200, { presets: getPresets(db), scopes: SCOPE_OPTIONS, defaultScopes: DEFAULT_SEARCH_SCOPES, jobs: JOBS.map((j) => ({ code: j.code, title: j.title })) });
+      if (req.method === 'GET' && url.pathname === '/api/search-presets') return send(res, 200, { scopes: SCOPE_OPTIONS, defaultScopes: DEFAULT_SEARCH_SCOPES, jobs: JOBS.map((j) => ({ code: j.code, title: j.title })) });
       if (req.method === 'GET' && url.pathname === '/api/quick-search') return send(res, 200, quickSearch(db, url.searchParams.get('q') ?? ''));
       if (req.method === 'GET' && url.pathname === '/api/search-fill') return send(res, 200, { conditions: conditionsFromRules(url.searchParams.get('job') ?? '') });
-      if (req.method === 'POST' && (url.pathname === '/api/search' || url.pathname === '/api/compare' || url.pathname === '/api/search-presets')) {
+      if (req.method === 'POST' && (url.pathname === '/api/search' || url.pathname === '/api/compare')) {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
         if (url.pathname === '/api/search') return send(res, 200, searchPeople(db, body as unknown as SearchParams));
-        if (url.pathname === '/api/compare') { const r = comparePeople(db, Array.isArray(body.keys) ? (body.keys as unknown[]).map(String) : [], String(body.conditions ?? '')); return send(res, r.ok ? 200 : 400, r); }
-        const r = savePreset(db, String(body.jobCode ?? ''), String(body.conditions ?? ''), Array.isArray(body.scopes) ? (body.scopes as unknown[]).map(String) : []);
+        const r = comparePeople(db, Array.isArray(body.keys) ? (body.keys as unknown[]).map(String) : [], String(body.conditions ?? ''));
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'GET' && url.pathname === '/api/records') return send(res, 200, { categories: allRecords(db, rulesHistoryDir(ctx), policyHistoryDir(ctx)) });
@@ -337,28 +326,28 @@ export function createReviewServer(opts: string | Ctx): Server {
         const f = join(WEB_DIR, basename(url.pathname));
         return existsSync(f) ? send(res, 200, readFileSync(f, 'utf8'), 'text/javascript; charset=utf-8') : send(res, 404, { error: 'not found' });
       }
+      if (req.method === 'GET' && url.pathname === '/api/rules-deleted-jobs') return send(res, 200, { jobs: deletedJobs(rulesHistoryDir(ctx)) });
       if (req.method === 'GET' && url.pathname === '/api/rules') return send(res, 200, getRulesForEdit(rulesHistoryDir(ctx)));
-      if (req.method === 'POST' && (url.pathname === '/api/rules-preview' || url.pathname === '/api/rules-save' || url.pathname === '/api/rules-restore')) {
+      if (req.method === 'POST' && (url.pathname === '/api/rules-preview' || url.pathname === '/api/rules-save' || url.pathname === '/api/rules-restore' || url.pathname === '/api/rules-restore-job')) {
         // 評分設定：試算不寫檔；儲存與還原必填原因、先備份舊版，再立即重算判定（人工覆核不受影響）
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
-        const body = JSON.parse(await readBody(req)) as RulesEditInput & { backup?: unknown };
+        const body = JSON.parse(await readBody(req)) as RulesEditInput & { backup?: unknown; code?: unknown };
         const r = url.pathname === '/api/rules-preview' ? previewRules(db, body)
           : url.pathname === '/api/rules-save' ? saveRules(db, body, rulesHistoryDir(ctx), ctx.dbPath)
+            : url.pathname === '/api/rules-restore-job' ? restoreDeletedJob(db, body.code, body.reason, rulesHistoryDir(ctx), ctx.dbPath)
             : restoreRules(db, body.backup, body.reason, rulesHistoryDir(ctx), ctx.dbPath);
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'GET' && url.pathname === '/api/policy') return send(res, 200, getPolicyForEdit(policyHistoryDir(ctx)));
-      if (req.method === 'POST' && (url.pathname === '/api/policy-preview' || url.pathname === '/api/policy-save' || url.pathname === '/api/policy-restore')) {
-        // 規則設定：試算不寫檔（在交易內算完整個還原）；儲存與還原必填原因、先備份，判定類選項會立即重算判定（人工覆核不受影響）
+      if (req.method === 'POST' && (url.pathname === '/api/policy-save' || url.pathname === '/api/policy-restore')) {
+        // 規則設定：儲存與還原必填原因、先備份，判定類選項會立即重算判定（人工覆核不受影響）
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const body = JSON.parse(await readBody(req)) as { backup?: unknown; reason?: unknown };
-        const r = url.pathname === '/api/policy-preview' ? previewPolicy(db, body)
-          : url.pathname === '/api/policy-save' ? savePolicy(db, body, policyHistoryDir(ctx), ctx.dbPath)
+        const r = url.pathname === '/api/policy-save' ? savePolicy(db, body, policyHistoryDir(ctx), ctx.dbPath)
             : restorePolicy(db, body.backup, body.reason, policyHistoryDir(ctx), ctx.dbPath);
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'GET' && url.pathname === '/api/candidates') return send(res, 200, listCandidates(db));
-      if (req.method === 'GET' && url.pathname === '/manager-list') return send(res, 200, renderManagerList(), 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/api/rejection-drafts') return send(res, 200, rejectionDrafts(db)); // 只產草稿，系統不寄信
       // 面試信／備取信／婉拒信草稿（decision＝面試／備取／不適合；2026-12-11）。只產草稿，系統不寄信
       if (req.method === 'GET' && url.pathname === '/api/decision-drafts') return send(res, 200, decisionDrafts(db, url.searchParams.get('decision') ?? ''));
@@ -396,16 +385,6 @@ export function createReviewServer(opts: string | Ctx): Server {
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
 
-  function renderManagerList(): string {
-    const rows = managerList(db);
-    const bk = POLICY.review.managerBackup, pf = POLICY.review.managerPortfolio; // 規則設定（第 1 題 c、d）
-    const cell = (s: string) => `<td>${esc(s)}</td>`;
-    return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>面試名單（給用人主管）</title>
-<style>body{font-family:"Microsoft JhengHei",sans-serif;margin:24px;color:#222}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;font-size:14px;text-align:left;vertical-align:top}th{background:#2f5d8a;color:#fff}.n{color:#666;font-size:13px}</style></head><body>
-<h1>面試名單（給用人主管）</h1><p class="n">只列招募專員已勾選「面試」${bk ? '或「備取」' : ''}者；不含聯絡方式，也不含任何受保護的個人屬性（系統依規定不保存）。</p>
-<table><tr><th>職缺</th><th>姓名</th>${bk ? '<th>決定</th>' : ''}<th>學歷</th><th>正職年資</th><th>專員理由</th>${pf ? '<th>作品集／連結</th>' : ''}</tr>
-${rows.map((r) => `<tr>${cell(r.job)}${cell(r.name)}${bk ? cell(r.decision) : ''}${cell(r.education)}${cell(r.fulltime)}${cell(r.reason)}${pf ? cell(r.links.join('\n')) : ''}</tr>`).join('') || `<tr><td colspan="${4 + (bk ? 1 : 0) + (pf ? 1 : 0)}">目前沒有勾選面試的人</td></tr>`}</table></body></html>`;
-  }
   return server;
 }
 

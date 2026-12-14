@@ -69,12 +69,9 @@ describe('F1 年資無法判斷時顯示「待確認」，並可人工補經歷'
     const cmp = await (await post('/api/compare', { keys: [z.key, (w as { key: string }).key] })).json() as { cols: Array<{ name: string; fulltime: string }> };
     assert.equal(cmp.cols.find((c) => c.name === '周測試')?.fulltime, TENURE_FREE_TEXT);
   });
-  it('面試名單（主管版）也顯示「待確認」', async () => {
+  it('可以標決定', async () => {
     const key = withDb((db) => (db.prepare("SELECT candidate_key k FROM candidates WHERE name = '周測試'").get() as { k: string }).k);
     assert.equal((await post('/api/review', { key, decision: '面試', reason: '測試' })).status, 200);
-    const html = await (await fetch(`${base}/manager-list`)).text();
-    assert.ok(html.includes(TENURE_FREE_TEXT), '主管名單的正職年資');
-    assert.ok(!html.includes('zhou.test@example.com'), '主管名單不含 Email');
   });
   it('修正履歷欄位可新增一段經歷：年資與判定重新計算；可刪除還原', async () => {
     const t = withDb((db) => listFixTargets(db, '周測試'))[0];

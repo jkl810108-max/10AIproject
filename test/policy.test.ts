@@ -19,7 +19,7 @@ import { computeFlags } from '../src/flags.ts';
 import { JOBS } from '../src/lib/jobs.ts';
 import { gaps, tenure, tenureKind } from '../src/lib/exp.ts';
 import type { Experience } from '../src/types.ts';
-import { managerList, rejectionDraft, saveReview } from '../src/review.ts';
+import { rejectionDraft, saveReview } from '../src/review.ts';
 import { expandGroups } from '../src/lib/synonyms.ts';
 import { DEFAULT_POLICY, POLICY, defaultValues, elapsedDays, fillTemplate, handled, policyPath, policyValues, reportWeek, setPolicyPath, setTemplatePath, templatePath, validateValues, withPolicy } from '../src/policy.ts';
 import type { PolicyValues } from '../src/policy.ts';
@@ -254,12 +254,6 @@ describe('規則設定：覆核、主管名單、週報（範例信件）', { sk
       });
       withPolicy(with_({ reasonRequired: 'none' }), () => assert.equal(saveReview(db, { key: keys[1], decision: '不適合', reason: '' }).ok, true));
       assert.equal(saveReview(db, { key: keys[2], decision: '面試', reason: '測試' }).ok, true);
-      assert.ok(managerList(db).every((r) => r.decision === '面試'));
-      withPolicy(with_({ managerBackup: true, managerPortfolio: false }), () => {
-        const ml = managerList(db);
-        assert.ok(ml.some((r) => r.decision === '備取'));
-        assert.ok(ml.every((r) => r.links.length === 0));
-      });
       const d0 = rejectionDraft(db, keys[1]);
       assert.ok(d0.ok && d0.subject.startsWith('應徵結果通知｜') && d0.body.includes('您好'));
       withPolicy(with_({ rejectSubject: '【{職缺}】應徵結果', rejectBody: '親愛的 {姓名}：謝謝您。' }), () => {
@@ -298,27 +292,13 @@ describe('規則設定：網頁 API', () => {
   });
   it('沒有自訂標頭不能寫入', async () => {
     const m = await getMeta();
-    for (const p of ['/api/policy-preview', '/api/policy-save', '/api/policy-restore']) {
+    for (const p of ['/api/policy-save', '/api/policy-restore']) {
       const { status } = await post(p, { values: m.values, reason: 'x', baseVersion: m.version }, { 'Content-Type': 'application/json' });
       assert.equal(status, 403);
     }
   });
-  it('試算不寫檔：回傳數字前後、受影響的人、信件草稿前後', async () => {
-    const before_ = readFileSync(polFile, 'utf8');
-    const m = await getMeta();
-    const { j } = await post('/api/policy-preview', { values: { ...m.values, overdueUnit: 'workday', manualMode: 'resume' } });
-    assert.equal(j.ok, true);
-    assert.equal(j.changes.length, 2);
-    assert.ok(Array.isArray(j.rows) && j.rows.length > 0);
-    assert.ok(Array.isArray(j.affected.judge) && Array.isArray(j.affected.overdue) && Array.isArray(j.affected.recommend));
-    assert.ok(j.mail.before.length > 0 && j.mail.after.length > 0);
-    assert.equal(readFileSync(polFile, 'utf8'), before_);
-    assert.deepEqual((await getMeta()).values, m.values);
-    assert.equal(POLICY.judge.manualMode, 'phone');
-  });
   it('擋下：選項不正確、沒填原因、版本不符', async () => {
     const m = await getMeta();
-    assert.equal((await post('/api/policy-preview', { values: { ...m.values, overdueUnit: 'xx' } })).j.ok, false);
     assert.match((await post('/api/policy-save', { values: { ...m.values, advice: false }, reason: ' ', baseVersion: m.version })).j.error, /原因/);
     assert.equal((await post('/api/policy-save', { values: { ...m.values, advice: false }, reason: 'x', baseVersion: m.version + 5 })).j.ok, false);
   });
@@ -351,13 +331,9 @@ describe('規則設定：網頁 API', () => {
     assert.equal((await getMeta()).history.length, 2);
     assert.equal((await post('/api/policy-restore', { backup: '../x', reason: 'x' })).j.ok, false);
   });
-  it('範本：試算列出婉拒信前後；儲存寫入範本檔（policy.json 不放內文）；還原改回', async () => {
+  it('範本：儲存寫入範本檔（policy.json 不放內文）；還原改回', async () => {
     const m = await getMeta();
     const orig = readFileSync(tplFile, 'utf8');
-    const pv = await post('/api/policy-preview', { values: { ...m.values, rejectBody: '{姓名} 您好：測試範本' } });
-    assert.equal(pv.j.ok, true);
-    assert.match(pv.j.reject.after.body, /王小明 您好：測試範本/);
-    assert.equal(readFileSync(tplFile, 'utf8'), orig);
     const { j } = await post('/api/policy-save', { values: { ...m.values, rejectBody: '{姓名} 您好：測試範本' }, reason: '測試範本', baseVersion: m.version });
     assert.equal(j.ok, true, j.error);
     assert.equal(readFileSync(tplFile, 'utf8'), '{姓名} 您好：測試範本\n');

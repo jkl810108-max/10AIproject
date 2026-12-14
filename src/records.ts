@@ -1,6 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
 // 「操作紀錄」分頁（2026-12-14 依使用者要求）：把系統裡現有的處理紀錄與修改紀錄依類別整理成唯讀表格。
 // 只讀取、不寫入；還原仍在原本的畫面（評分設定、規則設定等）。
-import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { correctionLog, listDecisions } from './dupes.ts';
@@ -68,20 +68,20 @@ function transferRows(db: DatabaseSync, action: 'create' | 'undo'): string[][] {
   });
 }
 
-/** 評分條件與人資規則的修改紀錄（data/*-history/log.jsonl）。 */
+/** 評分設定與規則設定的修改紀錄（data/*-history/log.jsonl）。 */
 function historyRows(dir: string): string[][] {
   const file = join(dir, 'log.jsonl');
   if (!existsSync(file)) return [];
   return readFileSync(file, 'utf8').split('\n').filter(Boolean).reverse().slice(0, LIMIT).map((line) => {
     const h = detailOf(line);
     const changes = Array.isArray(h.changes) ? h.changes.map(str).join('；') : '';
-    return [when(h.at), `第 ${str(h.fromVersion)} → ${str(h.toVersion)} 版${h.restoredFrom ? '（還原）' : ''}`, changes, str(h.reason)];
+    return [when(h.at), changes, str(h.reason)];
   });
 }
 
 export function allRecords(db: DatabaseSync, rulesDir: string, policyDir: string): RecordCategory[] {
   const table = (title: string, columns: string[], widths: number[], r: string[][]): RecordTable => ({ title, columns, widths, rows: r });
-  const settings = (title: string, dir: string) => table(title, ['時間', '版本', '修改內容', '原因'], [14, 12, 50, 24], historyRows(dir));
+  const settings = (title: string, dir: string) => table(title, ['時間', '修改內容', '原因'], [16, 56, 28], historyRows(dir));
   const review = reviewTables(db);
   const dupLog = listDecisions(db).log;
   const dup = (title: string, action: string) => table(title, ['時間', '履歷 A', '履歷 B', '備註'], [16, 30, 30, 24], dupLog.filter((l) => l.action === action).map((l) => [l.at, l.a, l.b, l.note || '']));

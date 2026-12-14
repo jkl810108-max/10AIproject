@@ -360,10 +360,18 @@ describe('評分設定（網頁調整規則）', () => {
       const again: JobDefIn = { code: 'J08', title: '新職缺', type: '全職', keywords: ['新職缺'], salary: { unit: '月薪', min: 40000, max: 50000 }, location: '臺北市' };
       const reuse = await post('/api/rules-save', { ...all(r, { jobs: { ...r.rules, J08: { must: [{ id: '', label: '會 SQL', type: 'keyword' as const, groups: [['SQL']] }], bonus: [] } }, jobDefs: [...r.jobs, again] }), baseVersion: r.version, reason: 'x' });
       assert.match(reuse.j.error, /J08.*用過/);
-      // 從修改紀錄還原：職缺回來
-      const back = await post('/api/rules-restore', { backup: r.history[0].backup, reason: '還是要招' });
+      // 從「已刪除的職缺」還原：只加回該職缺，之後的其他修改保留
+      r = await getRules();
+      const s2 = await post('/api/rules-save', { ...all(r, { jobDefs: r.jobs.map((j) => (j.code === 'J01' ? { ...j, location: '新北市' } : j)) }), baseVersion: r.version, reason: '改地點' });
+      assert.equal(s2.status, 200, JSON.stringify(s2.j));
+      const gone = (await (await fetch(base + '/api/rules-deleted-jobs')).json()) as { jobs: Array<{ code: string; title: string }> };
+      assert.deepEqual(gone.jobs.map((j) => [j.code, j.title]), [['J08', '資料工程師']]);
+      assert.equal((await post('/api/rules-restore-job', { code: 'J08', reason: '' })).j.ok, false);
+      const back = await post('/api/rules-restore-job', { code: 'J08', reason: '還是要招' });
       assert.equal(back.status, 200, JSON.stringify(back.j));
       assert.ok(JOBS.some((j) => j.code === 'J08'));
+      assert.equal((await getRules()).jobs.find((j) => j.code === 'J01')!.location, '新北市', '刪除之後的其他修改保留');
+      assert.equal(((await (await fetch(base + '/api/rules-deleted-jobs')).json()) as { jobs: unknown[] }).jobs.length, 0);
     } finally { db.close(); }
   });
 

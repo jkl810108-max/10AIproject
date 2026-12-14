@@ -92,19 +92,6 @@ describe('婉拒信：只產草稿，不寄送', { skip: SKIP }, () => {
   });
 });
 
-describe('主管名單', { skip: SKIP }, () => {
-  it('只含「面試」者，不含電話、Email、備取與不適合者', async () => {
-    const html = await (await fetch(`${base}/manager-list`)).text();
-    assert.ok(html.includes(people[0].name));
-    assert.ok(!html.includes(people[1].name) || people[1].name === people[0].name);
-    for (const p of people.slice(0, 3)) {
-      assert.ok(!p.phone || !html.includes(p.phone));
-      assert.ok(!p.email || !html.toLowerCase().includes(p.email.toLowerCase()));
-    }
-    assert.ok(!/(男|女)性|\d+\s*歲|出生|婚/.test(html));
-  });
-});
-
 describe('本機介面安全', { skip: SKIP }, () => {
   it('缺少自訂標頭的寫入請求被拒（防跨站）', async () => assert.equal((await post({ key: people[0].key, note: 'x' }, {})).status, 403));
   it('來自其他網站的 Origin 被拒', async () => assert.equal((await post({ key: people[0].key, note: 'x' }, { 'X-Requested-By': 'recruit-ui', Origin: 'http://evil.example.com' })).status, 403));

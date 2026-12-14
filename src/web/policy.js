@@ -16,7 +16,6 @@
   const reason = el('input', { ariaLabel: '備註', style: 'flex:1;min-width:0;box-sizing:border-box' });
   const btnSave = el('button', { className: 'primary', style: 'white-space:nowrap', textContent: '儲存', onclick: () => save() });
   const btnReset = el('button', { style: 'white-space:nowrap', textContent: '取消', title: '放棄尚未儲存的修改', onclick: () => { V = JSON.parse(JSON.stringify(meta.values)); reason.value = ''; say('', true); render(); } });
-  const hist = el('div');
   // 依類型分頁（2026-12-14 依使用者要求）：上方按鈕切換類型，每一組是一張卡片；不在清單裡的組歸到最後一類
   const CATS = [
     ['履歷判定', ['判定細節', '年資計算', '旗標', '投遞時間']],
@@ -71,6 +70,7 @@
     for (const [b, name, opts] of sums) { const n = opts.filter((o) => !same(V[o.key], meta.values[o.key])).length; b.textContent = name + (n ? '（已改 ' + n + '）' : ''); }
   }
 
+  const hist = el('div');
   function render() {
     marks.length = 0; sums.length = 0;
     const groups = [...new Set(meta.options.map((o) => o.group))];
@@ -120,14 +120,13 @@
     show(cur);
   }
 
-  // 修改紀錄顯示在「操作紀錄」分頁（2026-12-14 依使用者要求），還原功能不變
-  window.showPolicyHistory = async (box) => { if (!meta) await load(); else renderHistory(); box.replaceChildren(hist); };
+  // 修改紀錄顯示在「操作紀錄」分頁（2026-12-14 依使用者要求）：不顯示版本號、沒有還原按鈕
+  window.showPolicyHistory = async (box) => { if (!meta) await load(); renderHistory(); box.replaceChildren(hist); };
   function renderHistory() {
     if (!meta.history.length) { hist.replaceChildren(el('p', { className: 'dim', textContent: '還沒有修改紀錄（目前全部是原本的做法）。' })); return; }
-    hist.replaceChildren(window.fit8(el('div', { className: 'wrap' }, window.fxTable([16, 14, 50, 20], el('thead', {}, el('tr', {}, ...['時間', '版本', '修改內容與原因', ''].map((t) => el('th', { textContent: t })))),
-      el('tbody', {}, ...meta.history.map((h) => el('tr', {}, el('td', { textContent: h.at.slice(0, 16).replace('T', ' ') }), el('td', { textContent: '第 ' + h.fromVersion + ' → ' + h.toVersion + ' 版' + (h.restoredFrom ? '（還原）' : '') }),
-        el('td', {}, ...h.changes.map((c) => el('div', { textContent: c })), el('div', { className: 'dim', textContent: '原因：' + h.reason })),
-        el('td', {}, el('button', { textContent: '還原成第 ' + h.fromVersion + ' 版', onclick: () => restore(h) })))))))));
+    hist.replaceChildren(window.fit8(el('div', { className: 'wrap' }, window.fxTable([20, 80], el('thead', {}, el('tr', {}, ...['時間', '修改內容與原因'].map((t) => el('th', { textContent: t })))),
+      el('tbody', {}, ...meta.history.map((h) => el('tr', {}, el('td', { textContent: h.at.slice(0, 16).replace('T', ' ') }),
+        el('td', {}, ...h.changes.map((c) => el('div', { textContent: c })), el('div', { className: 'dim', textContent: '原因：' + h.reason })))))))));
   }
 
   async function after(j, text) {
@@ -145,25 +144,14 @@
     try {
       const j = await (await fetch('/api/policy-save', { method: 'POST', headers: H, body: JSON.stringify({ values: V, reason: reason.value, baseVersion: meta.version }) })).json();
       if (!j.ok) { say(j.error, false); return; }
-      await after(j, '已儲存' + (j.reimported ? '，已從信件副本重新匯入' : j.rescored ? '，判定已重新計算' : '') + '；履歷覆核、週報、履歷資料庫都已更新。舊版已備份，可到「操作紀錄」還原。');
+      await after(j, '已儲存' + (j.reimported ? '，已從信件副本重新匯入' : j.rescored ? '，判定已重新計算' : '') + '；履歷覆核、週報、履歷資料庫都已更新。');
     } finally { btnSave.disabled = false; }
-  }
-
-  async function restore(h) {
-    const why = prompt('把選項還原成第 ' + h.fromVersion + ' 版（這次修改之前的樣子）。' + String.fromCharCode(10) + '請輸入還原原因（必填）：');
-    if (why === null) return;
-    const j = await (await fetch('/api/policy-restore', { method: 'POST', headers: H, body: JSON.stringify({ backup: h.backup, reason: why }) })).json();
-    if (!j.ok) { say(j.error, false); window.toast(j.error, false); return; }
-    await after(j, '已還原成第 ' + h.fromVersion + ' 版的選項（存為第 ' + j.version + ' 版）。');
-    window.toast('已還原成第 ' + h.fromVersion + ' 版的選項', true);
-    window.reloadRecords();
   }
 
   async function load() {
     meta = await (await fetch('/api/policy')).json();
     V = JSON.parse(JSON.stringify(meta.values));
     render();
-    renderHistory();
   }
 
   window.pageHooks = window.pageHooks || {};

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { openDb } from '../src/db.ts';
 import { ROOT, importInbox, inboxDirOf } from '../src/pipeline.ts';
-import { COMPARE_ROWS, comparePeople, conditionsFromRules, getPresets, quickSearch, savePreset, searchPeople } from '../src/search.ts';
+import { COMPARE_ROWS, comparePeople, conditionsFromRules, quickSearch, searchPeople } from '../src/search.ts';
 import { createReviewServer } from '../src/server.ts';
 
 mkdirSync(join(ROOT, 'data'), { recursive: true });
@@ -205,19 +205,7 @@ describe('履歷資料表／判定結果的搜尋框（與進階搜尋同一套�
   });
 });
 
-describe('各職缺的搜尋條件', () => {
-  it('儲存、讀回；變更留紀錄；不存在的職缺被拒', () => {
-    withDb((db) => {
-      assert.deepEqual(savePreset(db, 'J01', 'Java\nSQL', ['skills']), { ok: true });
-      savePreset(db, 'J01', 'Java\nSQL\nDocker', ['skills', 'experiences']);
-      const p = getPresets(db).find((x) => x.jobCode === 'J01')!;
-      assert.equal(p.conditions, 'Java\nSQL\nDocker');
-      assert.deepEqual(p.scopes, ['skills', 'experiences']);
-      const log = db.prepare('SELECT old_conditions o, new_conditions n FROM search_preset_log WHERE job_code = ? ORDER BY id').all('J01') as Array<{ o: string; n: string }>;
-      assert.deepEqual(log.map((l) => [l.o, l.n]), [['', 'Java\nSQL'], ['Java\nSQL', 'Java\nSQL\nDocker']]);
-      assert.equal(savePreset(db, 'J99', 'x', []).ok, false);
-    });
-  });
+describe('帶入職缺判定條件', () => {
   it('可一鍵帶入該職缺的判定條件（同義詞用「|」）', () => {
     const t = conditionsFromRules('J01');
     assert.match(t, /^Java$/m);

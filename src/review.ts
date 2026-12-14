@@ -2,7 +2,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { JOBS } from './lib/jobs.ts';
 import { dateToIsoTaipei } from './lib/text.ts';
-import { tenureText } from './lib/exp.ts';
 import { REPORT_CONFIG } from './settings.ts';
 import { POLICY, fillTemplate, overdueOf } from './policy.ts';
 import { loadRules } from './rules.ts';
@@ -313,24 +312,5 @@ export function rejectionDrafts(db: DatabaseSync, template: string = currentTemp
     if (!d.ok) return [];
     const c = db.prepare('SELECT name FROM candidates WHERE candidate_key = ?').get(r.k as string) as Row;
     return [{ key: r.k as string, name: c.name as string, jobCode: r.job_code as string, job: jobTitle(r.job_code as string), to: d.to, subject: d.subject, body: d.body, repliedAt: (r.replied_at as string) ?? null, decidedAt: (r.updated_at as string) ?? '' }];
-  });
-}
-
-export interface ManagerRow { name: string; jobCode: string; job: string; decision: string; education: string; fulltime: string; reason: string; links: string[] }
-
-/** 給用人主管的名單：預設只含「面試」（規則設定可加「備取」、可不列作品集）；不含電話、Email、性別、年齡等。 */
-export function managerList(db: DatabaseSync): ManagerRow[] {
-  const rows = db.prepare(`SELECT c.candidate_key k, c.name, c.job_code, c.fulltime_months, c.fulltime_unknown_count, c.fulltime_tentative_count, c.primary_submission_id pid,
-    (SELECT free_text_experience FROM submissions WHERE id = c.primary_submission_id) free_text, (SELECT COUNT(*) FROM experiences WHERE submission_id = c.primary_submission_id) exp_count, m.reason, m.decision
-    FROM manual_review m JOIN candidates c ON c.candidate_key = m.candidate_key
-    WHERE m.decision IN (${POLICY.review.managerBackup ? "'面試','備取'" : "'面試'"}) ORDER BY c.job_code, m.decision DESC, c.first_received_at`).all() as Row[];
-  const sub = db.prepare('SELECT education, portfolio_urls FROM submissions WHERE id = ?');
-  return rows.map((r) => {
-    const s = sub.get(r.pid as number) as Row;
-    return {
-      name: r.name as string, jobCode: r.job_code as string, job: jobTitle(r.job_code as string), decision: r.decision as string, education: arr(s.education)[0] ?? '（履歷未提供）',
-      fulltime: tenureText({ months: r.fulltime_months as number, unknownCount: r.fulltime_unknown_count as number, tentativeCount: (r.fulltime_tentative_count as number) ?? 0, freeText: !(r.exp_count as number) && !!((r.free_text as string) ?? '').trim() }),
-      reason: r.reason as string, links: POLICY.review.managerPortfolio ? arr(s.portfolio_urls) : [],
-    };
   });
 }

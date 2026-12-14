@@ -1,5 +1,5 @@
 // 各項功能的共用動作：終端機指令（cli.ts）與網頁按鈕（server.ts）呼叫同一套，結果一致。
-import { copyFileSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, rmSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { openDb, rebuildMachineTables } from './db.ts';
 import { backfillPersonKeys, personGroupsOf } from './dupes.ts';
@@ -65,6 +65,13 @@ export function runImport(ctx: Ctx, dir?: string): ActionResult {
 /** 含應徵者個資的人工表（「刪除全部資料」時清除）。 */
 export const PERSONAL_MANUAL_TABLES = ['manual_review', 'review_log', 'mail_trash', 'mail_as_resume', 'mail_as_resume_log', 'resume_as_mail', 'resume_as_mail_log', 'dup_decisions', 'dup_log', 'corrections', 'correction_log', 'job_transfers', 'job_transfer_log'];
 
+/** 評分設定修改紀錄裡的應徵者姓名（人才庫提醒；舊紀錄的名次變動）。 */
+function stripNames(file: string): void {
+  if (!existsSync(file)) return;
+  const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { const { moves: _m, talent: _t, ...h } = JSON.parse(l) as Record<string, unknown>; return JSON.stringify(h) + '\n'; });
+  writeFileSync(file, lines.join(''), 'utf8');
+}
+
 export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
   if (!existsSync(ctx.dbPath)) return fail('資料庫不存在，沒有資料可清除。');
   let db;
@@ -80,9 +87,10 @@ export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
     rebuildMachineTables(db);
     rmSync(inboxDirOf(ctx.dbPath), { recursive: true, force: true }); // 一併清掉專案內的信件副本，否則下次匯入會把資料救回來
     // 全部刪除＝所有含應徵者個資的人工紀錄都清掉（覆核、垃圾桶、轉成履歷、重複判定、欄位修正及其歷史），否則重新匯入時會自動套回。
-    // 不刪：各職缺儲存的搜尋條件、評分設定（只有關鍵字，不含個資）。
+    // 不刪：評分設定（只有關鍵字，不含個資）；修改紀錄裡的人名（名次變動、人才庫提醒）要清掉。
     if (includeReview) for (const t of PERSONAL_MANUAL_TABLES) db.exec(`DELETE FROM ${t}`);
-    return { ok: true, files: [], message: `已清除${includeReview ? '全部資料（含人工覆核、重複判定與欄位修正紀錄；搜尋條件與評分設定保留）' : '匯入資料（人工覆核紀錄保留）'}，專案內的信件副本也已刪除（原始信件不受影響）。刪除前已備份資料庫：${backup}（內含個資，不需要時請自行刪除）。` };
+    if (includeReview) stripNames(join(dirname(ctx.dbPath), 'rules-history', 'log.jsonl'));
+    return { ok: true, files: [], message: `已清除${includeReview ? '全部資料（含人工覆核、重複判定與欄位修正紀錄；評分設定保留）' : '匯入資料（人工覆核紀錄保留）'}，專案內的信件副本也已刪除（原始信件不受影響）。刪除前已備份資料庫：${backup}（內含個資，不需要時請自行刪除）。` };
   } catch (e) { return fail(`清除失敗：${msg(e)}`); } finally { db?.close(); }
 }
 

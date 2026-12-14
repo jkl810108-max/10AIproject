@@ -12,7 +12,6 @@ import { buildReport } from '../src/report.ts';
 import { getRulesPath, setRulesPath } from '../src/rules.ts';
 import type { RulesFile } from '../src/rules.ts';
 import { createTransfer, inquiryDraft, listTransfers, undoTransfer } from '../src/transfer.ts';
-import { deleteView, listViews, saveView } from '../src/views.ts';
 import { searchPeople } from '../src/search.ts';
 import { listJudgements } from '../src/judgements.ts';
 import { buildSettings, currentSettings } from '../src/rules-edit.ts';
@@ -182,24 +181,5 @@ describe('進階搜尋：居住縣市', () => {
     const r = withDb((db) => searchPeople(db, { conditions: '', county: '新北市' }));
     assert.deepEqual(r.rows.map((x) => x.name).sort(), ['丙三', '乙二']);
     assert.ok(r.countyOptions.includes('臺北市'));
-  });
-});
-
-describe('履歷資料表：常用檢視', () => {
-  it('存、列出、覆蓋、刪除；檢查格式', async () => {
-    withDb((db) => {
-      assert.equal(saveView(db, '', { columns: ['name'] }).ok, false);
-      assert.equal(saveView(db, '兼職排班', { columns: [] }).ok, false);
-      assert.equal(saveView(db, '兼職排班', { columns: ['<x>'] }).ok, false);
-      assert.ok(saveView(db, '兼職排班', { columns: ['name', 'screening', 'residence'], sort: { key: 'name', dir: 'desc' }, filters: { rjob: 'J05', ryu: true } }).ok);
-      const v = listViews(db);
-      assert.equal(v.length, 1);
-      assert.deepEqual(v[0].settings.sort, { key: 'name', dir: 'desc' });
-      assert.ok(deleteView(db, '兼職排班').ok);
-      assert.equal(listViews(db).length, 0);
-    });
-    const r = await fetch(base + '/api/views', { method: 'POST', headers: H, body: JSON.stringify({ name: '我的檢視', settings: { columns: ['job', 'name'] } }) });
-    assert.equal(r.status, 200);
-    assert.equal(((await (await fetch(base + '/api/views')).json()) as { views: unknown[] }).views.length, 1);
   });
 });

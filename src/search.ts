@@ -4,20 +4,15 @@ import type { DatabaseSync } from 'node:sqlite';
 import { personGroupsOf } from './dupes.ts';
 import { loadJudgeViews } from './judge.ts';
 import type { JudgeView } from './judge.ts';
-import { JOBS, jobName } from './lib/jobs.ts';
+import { jobName } from './lib/jobs.ts';
 import { DEFAULT_SEARCH_SCOPES, SCOPES, matchResume, norm, parseConditions } from './lib/match.ts';
 import type { CondResult } from './lib/match.ts';
-import { dateToIsoTaipei } from './lib/text.ts';
 import { loadRules } from './rules.ts';
 import { monthsText, tenureText } from './lib/exp.ts';
 import { NO_COUNTY, countyOfResidence } from './report.ts';
 
 type Row = Record<string, unknown>;
-const arr = (s: unknown): string[] => (typeof s === 'string' && s ? (JSON.parse(s) as string[]) : []);
 
-export const SEARCH_DDL = `
-CREATE TABLE IF NOT EXISTS search_presets (job_code TEXT PRIMARY KEY, conditions TEXT NOT NULL, scopes TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS search_preset_log (id INTEGER PRIMARY KEY AUTOINCREMENT, job_code TEXT NOT NULL, old_conditions TEXT NOT NULL, new_conditions TEXT NOT NULL, logged_at TEXT NOT NULL);`;
 
 export interface SearchParams {
   conditions: string; mode?: 'all' | 'any'; scopes?: string[]; minYears?: number; includeUnknown?: boolean;
@@ -163,26 +158,7 @@ export function comparePeople(db: DatabaseSync, keys: string[], conditions = '')
   return { ok: true, cols, rows: COMPARE_ROWS, differs };
 }
 
-// ---------------------------------------------------------------- 搜尋條件（依職缺儲存）
-export function getPresets(db: DatabaseSync): Array<{ jobCode: string; conditions: string; scopes: string[]; updatedAt: string }> {
-  return (db.prepare('SELECT * FROM search_presets ORDER BY job_code').all() as Row[]).map((r) => ({ jobCode: r.job_code as string, conditions: r.conditions as string, scopes: arr(r.scopes), updatedAt: r.updated_at as string }));
-}
-
-export function savePreset(db: DatabaseSync, jobCode: string, conditions: string, scopes: string[], now: Date = new Date()): { ok: true } | { ok: false; error: string } {
-  if (!JOBS.some((j) => j.code === jobCode)) return { ok: false, error: '找不到這個職缺' };
-  const text = (conditions ?? '').slice(0, 4000);
-  const old = (db.prepare('SELECT conditions FROM search_presets WHERE job_code = ?').get(jobCode) as Row | undefined)?.conditions as string | undefined;
-  const at = dateToIsoTaipei(now);
-  db.exec('BEGIN');
-  try {
-    db.prepare(`INSERT INTO search_presets (job_code, conditions, scopes, updated_at) VALUES (?,?,?,?)
-      ON CONFLICT(job_code) DO UPDATE SET conditions = excluded.conditions, scopes = excluded.scopes, updated_at = excluded.updated_at`).run(jobCode, text, JSON.stringify(validScopes(scopes)), at);
-    db.prepare('INSERT INTO search_preset_log (job_code, old_conditions, new_conditions, logged_at) VALUES (?,?,?,?)').run(jobCode, old ?? '', text, at);
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); throw e; }
-  return { ok: true };
-}
-
+// ---------------------------------------------------------------- 帶入判定條件
 /** 把該職缺的判定條件（必要＋加分）轉成搜尋條件文字，方便一鍵帶入再自行增刪。 */
 export function conditionsFromRules(jobCode: string): string {
   const j = loadRules().jobs[jobCode];

@@ -10,7 +10,7 @@ import { recordDecision, undoDecision } from '../src/dupes.ts';
 import { ROOT, importInbox, inboxDirOf } from '../src/pipeline.ts';
 import { buildReport } from '../src/report.ts';
 import { listResumes } from '../src/resumes.ts';
-import { listCandidates, managerList, saveReview } from '../src/review.ts';
+import { listCandidates, saveReview } from '../src/review.ts';
 import { createReviewServer } from '../src/server.ts';
 import { stripQuoted } from '../src/ingest.ts';
 
@@ -109,7 +109,6 @@ describe('改派職缺：保留原職缺的覆核紀錄供查閱，新職缺是�
     assert.equal(c.jobCode, 'J02');
     assert.equal(c.decision, null, '不自動沿用原先的「面試」');
     assert.deepEqual(c.previousReviews.map((p) => [p.jobCode, p.decision, p.reason]), [['J01', '面試', 'Java 經歷完整']]);
-    assert.ok(!withDb((db) => managerList(db)).some((m) => m.name === '周八'), '主管名單只看目前職缺的決定');
     const old = withDb((db) => db.prepare("SELECT decision FROM manual_review WHERE candidate_key = 'J01:0966000001'").get() as { decision: string });
     assert.equal(old.decision, '面試', '人工表原紀錄保留');
   });

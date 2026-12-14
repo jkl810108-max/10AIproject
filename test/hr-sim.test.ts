@@ -248,7 +248,7 @@ describe('HR-05：還沒匯入任何信時，各分頁與試算不是 500', () =
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
-      for (const p of ['/api/resumes', '/api/judgements', '/api/candidates', '/api/mails', '/api/dups', '/api/report', '/api/quick-search?q=Java', '/api/rejection-drafts', '/report-manager.html', '/manager-list', '/api/rules', '/api/system']) {
+      for (const p of ['/api/resumes', '/api/judgements', '/api/candidates', '/api/mails', '/api/dups', '/api/report', '/api/quick-search?q=Java', '/api/rejection-drafts', '/report-manager.html', '/api/rules', '/api/system']) {
         const r = await fetch(base + p);
         assert.equal(r.status, 200, p);
         await r.arrayBuffer();

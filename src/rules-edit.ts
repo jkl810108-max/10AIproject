@@ -30,7 +30,7 @@ import { alertText, newlyQualified, talentDecisions } from './talent.ts';
 
 export interface JobCounts { pass: number; pending: number; fail: number; recommend: number; possible: number }
 export type Counts = Record<string, JobCounts>;
-export interface HistoryEntry { at: string; fromVersion: number; toVersion: number; reason: string; changes: string[]; backup: string; restoredFrom?: string; talent?: string[]; reimported?: boolean }
+export interface HistoryEntry { at: string; fromVersion: number; toVersion: number; reason: string; changes: string[]; backup: string; restoredFrom?: string; talent?: string[]; reimported?: boolean; before?: Counts; after?: Counts; moves?: string[] }
 /** jobs＝各職缺的條件（沿用舊名）；其餘沒送就維持目前的設定。 */
 export interface RulesEditInput { jobs?: unknown; jobDefs?: unknown; synonyms?: unknown; flags?: unknown; recommend?: unknown; talentPool?: unknown; baseVersion?: unknown; reason?: unknown }
 type Fail = { ok: false; error: string; errors?: string[] };
@@ -457,7 +457,7 @@ function writeSettings(db: DatabaseSync, dbPath: string | undefined, current: Se
   const B = judgeAll(loadJudgeViews(db), saved.rules);
   const codes = saved.jobs.jobs.map((j) => j.code);
   const before = countsOf(A, codes), after = countsOf(B, codes), moves = rankChanges(db, A, B), talent = newlyQualified(db, saved.rules, A, B).map(alertText);
-  const entry: HistoryEntry = { at: new Date().toISOString(), fromVersion: current.rules.version, toVersion: saved.rules.version, reason, changes, backup, ...(restoredFrom ? { restoredFrom } : {}), ...(talent.length ? { talent } : {}), ...(reimported ? { reimported } : {}) };
+  const entry: HistoryEntry = { at: new Date().toISOString(), fromVersion: current.rules.version, toVersion: saved.rules.version, reason, changes, backup, before, after, moves, ...(restoredFrom ? { restoredFrom } : {}), ...(talent.length ? { talent } : {}), ...(reimported ? { reimported } : {}) };
   appendFileSync(join(historyDir, 'log.jsonl'), JSON.stringify(entry) + '\n', 'utf8');
   const note = remap && !reimported ? '職缺對應有變動，但專案內沒有信件副本可重新匯入；請到「履歷資料庫」重新匯入信件，履歷才會對應到新職缺。' : '';
   return { ok: true as const, version: saved.rules.version, changes, before, after, moves, talent, reimported, note };
@@ -486,6 +486,40 @@ export function usedJobCodes(historyDir: string): Set<string> {
     try { for (const j of (JSON.parse(readFileSync(f, 'utf8')) as JobsFile).jobs) out.add(j.code); } catch { /* 壞掉的備份略過 */ }
   }
   return out;
+}
+
+/** 刪除後可加回的職缺：備份裡有、目前沒有的；每個取最新一份含它的備份（就是刪除那次修改前的樣子）。 */
+export function deletedJobs(historyDir: string): Array<{ code: string; title: string; at: string; reason: string; backup: string }> {
+  const seen = new Set(loadJobsFile().jobs.map((j) => j.code));
+  const out: Array<{ code: string; title: string; at: string; reason: string; backup: string }> = [];
+  for (const h of readLog(historyDir)) {
+    const f = join(historyDir, h.backup, 'jobs.json');
+    if (!existsSync(f)) continue;
+    let jobs: JobDef[];
+    try { jobs = (JSON.parse(readFileSync(f, 'utf8')) as JobsFile).jobs; } catch { continue; }
+    for (const j of jobs) if (!seen.has(j.code)) { seen.add(j.code); out.push({ code: j.code, title: j.title, at: h.at, reason: h.reason, backup: h.backup }); }
+  }
+  return out;
+}
+
+/** 只把刪掉的那個職缺（基本資料與條件）加回來，其他設定維持目前的樣子；一樣備份、留紀錄。 */
+export function restoreDeletedJob(db: DatabaseSync, code: unknown, reason: unknown, historyDir: string, dbPath?: string) {
+  const hit = deletedJobs(historyDir).find((d) => d.code === str(code, 8));
+  if (!hit) return { ok: false as const, error: '找不到這個已刪除的職缺（可能已經加回）' };
+  const why = str(reason, 500);
+  if (!why) return { ok: false as const, error: '請填寫還原原因' };
+  const current = currentSettings();
+  const read = <T>(f: string): T => JSON.parse(readFileSync(join(historyDir, hit.backup, f), 'utf8')) as T;
+  const def = read<JobsFile>('jobs.json').jobs.find((j) => j.code === hit.code)!;
+  const rule = read<RulesFile>('rules.json').jobs[hit.code];
+  if (!rule) return { ok: false as const, error: '備份裡沒有這個職缺的條件' };
+  const num_ = (c: string) => Number(c.replace(/\D/g, ''));
+  const b = buildSettings({
+    jobs: { ...current.rules.jobs, [hit.code]: rule }, jobDefs: [...current.jobs.jobs, def].sort((x, y) => num_(x.code) - num_(y.code)),
+    recommend: current.rules.recommend, talentPool: current.rules.talentPool,
+  }, current);
+  if (!b.ok) return b;
+  return writeSettings(db, dbPath, current, b.settings, why, historyDir, hit.backup);
 }
 
 /**

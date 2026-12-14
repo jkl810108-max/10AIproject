@@ -1,20 +1,14 @@
-// 「規則設定」分頁的後端（2026-12-08）：讀取、試算（不寫檔）、儲存（原因必填、版本要對上、先備份）、還原。
-// 做法比照「評分設定」（src/rules-edit.ts）。試算：在交易裡用新選項重算判定並寫入，算完週報與覆核清單後整個 ROLLBACK，資料庫不會改變。
+// 「規則設定」分頁的後端（2026-12-08）：讀取、儲存（原因必填、版本要對上、先備份）、還原。
+// 做法比照「評分設定」（src/rules-edit.ts）。畫面沒有試算（2026-12-14 依使用者要求移除）。
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { FLAG_CONFIG } from './flags.ts';
-import { judgeAll, loadJudgeViews, rescore, writeEvaluations } from './judge.ts';
-import type { JudgeOutput } from './judge.ts';
+import { rescore } from './judge.ts';
 import { JOBS, jobName } from './lib/jobs.ts';
-import { JUDGE_KEYS, OPTIONS, POLICY, REIMPORT_KEYS, defaultValues, fillTemplate, loadPolicy, policyPath, policyValues, reloadPolicy, templatePath, toFile, validateValues, withPolicy } from './policy.ts';
+import { JUDGE_KEYS, OPTIONS, POLICY, REIMPORT_KEYS, defaultValues, loadPolicy, policyPath, policyValues, reloadPolicy, templatePath, toFile, validateValues } from './policy.ts';
 import { importInbox, inboxDirOf } from './pipeline.ts';
 import type { PolicyValues } from './policy.ts';
-import { buildReport, renderMailDraft } from './report.ts';
-import type { Report } from './report.ts';
-import { listCandidates } from './review.ts';
-import type { CandidateRow } from './review.ts';
-import { countsOf, rankChanges } from './rules-edit.ts';
 import { loadRules } from './rules.ts';
 import type { RulesFile } from './rules.ts';
 import { REPORT_CONFIG, reloadReportConfig, reportConfigPath, saveReportValues } from './settings.ts';
@@ -74,76 +68,6 @@ export function getPolicyForEdit(historyDir: string) {
     jobs: JOBS.map((j) => ({ code: j.code, title: j.title, closed: !!rules.jobs[j.code]?.closed })),
     linked: linked(rules), history: history(historyDir),
   };
-}
-
-// ---------------------------------------------------------------- 試算
-interface Snap { out: JudgeOutput; cands: CandidateRow[]; rep: Report; draft: string; reject: { subject: string; body: string } }
-/** 婉拒信範例用的虛構姓名（只給試算對照）。 */
-const SAMPLE_NAME = '王小明';
-function snapshot(db: DatabaseSync, rules: RulesFile, write: boolean): Snap {
-  const views = loadJudgeViews(db);
-  const out = judgeAll(views, rules);
-  if (write) writeEvaluations(db, views, out, rules); // 呼叫端在交易內、算完會 ROLLBACK
-  const rep = buildReport(db);
-  const vars = { 姓名: SAMPLE_NAME, 職缺: JOBS[0] ? jobName(JOBS[0].code) : '（職缺）' };
-  const t = POLICY.templates;
-  return { out, cands: listCandidates(db), rep, draft: renderMailDraft(rep), reject: { subject: fillTemplate(t.rejectionSubject, vars), body: fillTemplate(t.rejectionBody ?? '', vars) } };
-}
-
-interface Row { section: string; label: string; before: string; after: string }
-function summaryRows(a: Snap, b: Snap): Row[] {
-  const rows: Row[] = [];
-  const codes = JOBS.map((j) => j.code);
-  const ca = countsOf(a.out, codes), cb = countsOf(b.out, codes);
-  for (const code of codes) rows.push({ section: '各職缺判定（原應徵職缺）', label: jobName(code), before: `符合 ${ca[code].pass}、條件待確認 ${ca[code].pending}、未達 ${ca[code].fail}`, after: `符合 ${cb[code].pass}、條件待確認 ${cb[code].pending}、未達 ${cb[code].fail}` });
-  for (const code of codes) rows.push({ section: '跨職缺推薦（另列）', label: jobName(code), before: `建議推薦 ${ca[code].recommend}、可能適合 ${ca[code].possible}`, after: `建議推薦 ${cb[code].recommend}、可能適合 ${cb[code].possible}` });
-  const od = (s: Snap) => { const o = s.cands.filter((c) => c.overdue); return [o.length, o.filter((c) => !c.overdueBacklog).length, o.filter((c) => c.overdueBacklog).length]; };
-  const [oa, ob] = [od(a), od(b)];
-  rows.push({ section: '逾期（履歷覆核、儀表板）', label: '逾期（全部）', before: `${oa[0]} 人`, after: `${ob[0]} 人` });
-  rows.push({ section: '逾期（履歷覆核、儀表板）', label: '本週收件', before: `${oa[1]} 人`, after: `${ob[1]} 人` });
-  rows.push({ section: '逾期（履歷覆核、儀表板）', label: '上週以前的積件', before: `${oa[2]} 人`, after: `${ob[2]} 人` });
-  const r = (s: Snap, f: (x: Report) => string) => f(s.rep);
-  const W = '週報';
-  rows.push({ section: W, label: '統計期間', before: r(a, (x) => `${x.weekStart}～${x.weekEnd}`), after: r(b, (x) => `${x.weekStart}～${x.weekEnd}`) });
-  rows.push({ section: W, label: '各職缺「可約」合計', before: r(a, (x) => `${x.labels.available} ${x.jobs.reduce((n, j) => n + j.pass, 0)} 人`), after: r(b, (x) => `${x.labels.available} ${x.jobs.reduce((n, j) => n + j.pass, 0)} 人`) });
-  rows.push({ section: W, label: '列入統計的職缺數', before: `${a.rep.jobs.length} 個`, after: `${b.rep.jobs.length} 個` });
-  rows.push({ section: W, label: '推薦自其他職缺（合計）', before: `${a.rep.jobs.reduce((n, j) => n + j.recommendedIn, 0)} 人次`, after: `${b.rep.jobs.reduce((n, j) => n + j.recommendedIn, 0)} 人次` });
-  const sc = (x: Report) => (x.scarcest ? `${x.scarcest.title}${x.scarcest.quota !== null ? `（名額 ${x.scarcest.quota}、還缺 ${x.scarcest.gap}）` : `（${x.labels.available} ${x.scarcest.pass} 人）`}` : '—');
-  rows.push({ section: W, label: '最缺人的職缺', before: sc(a.rep), after: sc(b.rep) });
-  const best = (x: Report) => x.channelGroups.filter((g) => g.type !== '未對應職缺').map((g) => `${g.type}：${g.best ? g.best.name : '資料不足'}`).join('；') || '—';
-  rows.push({ section: W, label: '品質最好的管道', before: `${best(a.rep)}（${a.rep.labels.group}）`, after: `${best(b.rep)}（${b.rep.labels.group}）` });
-  rows.push({ section: W, label: '管道數', before: `${a.rep.channels.length} 個（${a.rep.channels.map((c) => c.name).join('、')}）`, after: `${b.rep.channels.length} 個（${b.rep.channels.map((c) => c.name).join('、')}）` });
-  return rows;
-}
-
-/** 受影響的人：判定狀態或名次、逾期、跨職缺推薦有變動的（含姓名，只在專員畫面）。 */
-function affected(db: DatabaseSync, a: Snap, b: Snap): { judge: string[]; overdue: string[]; recommend: string[] } {
-  const names = new Map((db.prepare('SELECT candidate_key k, name FROM candidates').all() as Array<{ k: string; name: string }>).map((r) => [r.k, r.name]));
-  const st = (c: CandidateRow | undefined) => (!c ? '—' : c.overdue ? `逾期 ${c.daysElapsed} ${c.dayUnit}${c.overdueBacklog ? '（積件）' : ''}` : '未逾期');
-  const ba = new Map(a.cands.map((c) => [c.key, c]));
-  const overdue = b.cands.filter((c) => st(ba.get(c.key)) !== st(c)).map((c) => `${c.jobTitle} ${c.name}：${st(ba.get(c.key))} → ${st(c)}`);
-  const TIER = { recommend: '建議推薦', possible: '可能適合' } as const;
-  const rec = (s: Snap) => new Map(s.out.recommended.map((r) => [`${r.candidateKey}|${r.jobCode}`, TIER[r.tier]]));
-  const ra = rec(a), rb = rec(b);
-  const recommend = [...new Set([...ra.keys(), ...rb.keys()])].filter((k) => ra.get(k) !== rb.get(k)).map((k) => {
-    const [key, job] = k.split('|');
-    return `${names.get(key) ?? '?'}：推薦到 ${jobName(job)}　${ra.get(k) ?? '不列'} → ${rb.get(k) ?? '不列'}`;
-  });
-  return { judge: rankChanges(db, a.out, b.out), overdue, recommend };
-}
-
-export function previewPolicy(db: DatabaseSync, input: unknown) {
-  const v = validateValues((input as { values?: unknown })?.values, JOBS.map((j) => j.code));
-  if (!v.ok) return v;
-  const cur = policyValues();
-  const rules = loadRules();
-  const needJudge = judgeChanged(cur, v.values);
-  const A = snapshot(db, rules, false);
-  let B: Snap;
-  db.exec('BEGIN');
-  try { B = withPolicy(v.values, () => snapshot(db, rules, needJudge)); } finally { db.exec('ROLLBACK'); } // 試算不留下任何寫入
-  return { ok: true as const, changes: diffValues(cur, v.values), rows: summaryRows(A, B), affected: affected(db, A, B), mail: { before: A.draft, after: B.draft },
-    reject: { before: A.reject, after: B.reject }, reimport: reimportChanged(cur, v.values) };
 }
 
 // ---------------------------------------------------------------- 儲存與還原

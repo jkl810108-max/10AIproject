@@ -6,10 +6,8 @@ import type { Candidate, SubEntry } from './dedupe.ts';
 import type { IngestResult } from './ingest.ts';
 import { rescore } from './judge.ts';
 import { HUMAN_DDL, backfillPersonKeys } from './dupes.ts';
-import { SEARCH_DDL } from './search.ts';
 import { MANUAL_RESUME_DDL } from './manual-resume.ts';
 import { TRANSFER_DDL } from './transfer.ts';
-import { VIEW_DDL } from './views.ts';
 import { loadRules } from './rules.ts';
 import { reconcileReviews } from './review.ts';
 import { jobName } from './lib/jobs.ts';
@@ -96,10 +94,10 @@ export function openDb(path: string): DatabaseSync {
     backfillPersonKeys(db);
   }
   db.exec(HUMAN_DDL); // 疑似重複判定與人工修正：人工表，永不重建
-  db.exec(SEARCH_DDL); // 各職缺儲存的搜尋條件：人工表
+  // 常用檢視與各職缺搜尋條件已依使用者要求刪除（2026-12-14）：舊資料庫開啟時一併移除這三張表
+  for (const t of ['table_views', 'search_presets', 'search_preset_log']) db.exec(`DROP TABLE IF EXISTS ${t}`);
   db.exec(MANUAL_RESUME_DDL); // 人工轉成履歷的信：人工表
   db.exec(TRANSFER_DDL); // 人才庫轉介建立的應徵紀錄：人工表
-  db.exec(VIEW_DDL); // 履歷資料庫的常用檢視：人工表
   return db;
 }
 
