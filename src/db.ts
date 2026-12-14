@@ -42,6 +42,11 @@ function renameDecision(db: DatabaseSync): void {
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
+/** 記一筆系統操作。 */
+export function logSystem(db: DatabaseSync, action: string, detail = ''): void {
+  db.prepare('INSERT INTO system_log (action, detail, logged_at) VALUES (?, ?, ?)').run(action, detail, new Date().toISOString());
+}
+
 export function openDb(path: string): DatabaseSync {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -76,6 +81,14 @@ export function openDb(path: string): DatabaseSync {
   }
   renameDecision(db);
   // 非履歷郵件的垃圾桶：以信件內容 sha256 為鍵，重新匯入不會被洗掉。
+  // 系統操作紀錄（2026-12-14 依使用者要求：匯入、基準日、寄件網域、AI 設定、備份還原、刪除全部資料、垃圾桶救回）：人工表。
+  // detail 不放姓名、聯絡資料或信件主旨（刪除全部資料後這張表會保留）
+  db.exec(`CREATE TABLE IF NOT EXISTS system_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    logged_at TEXT NOT NULL
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS mail_trash (
     sha256 TEXT PRIMARY KEY,
     trashed_at TEXT NOT NULL

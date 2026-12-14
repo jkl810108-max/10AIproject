@@ -27,7 +27,7 @@ import { importInbox, inboxDirOf } from './pipeline.ts';
 import { candidateKeysOf, carryReview, correctionLog, listDecisions, listFixTargets, recordDecision, saveCorrection, saveCorrections, suggestions, undoDecision } from './dupes.ts';
 import type { DecisionInput, FixBatch, FixInput } from './dupes.ts';
 import type { ActionResult, Ctx } from './actions.ts';
-import { openDb } from './db.ts';
+import { logSystem, openDb } from './db.ts';
 import { decisionDraft, decisionDrafts, listCandidates, rejectionDraft, rejectionDrafts, saveReview, saveReviews } from './review.ts';
 import { listResumes } from './resumes.ts';
 import { listMails, mailContent, moveMail } from './mails.ts';
@@ -37,6 +37,7 @@ import { POLICY } from './policy.ts';
 import { retentionDue } from './retention.ts';
 import { aiStatus, saveAiConfig } from './ai.ts';
 import { aiRun } from './ai-tasks.ts';
+import { isResumeFile, wrapResumeFile } from './lib/resume-file.ts';
 import { CHANNELS, listManualResumes, returnResume, saveManualResume, undoManualResume, undoReturnResume } from './manual-resume.ts';
 import type { ManualResume } from './manual-resume.ts';
 import type { ReviewInput } from './review.ts';
@@ -108,12 +109,15 @@ export function createReviewServer(opts: string | Ctx): Server {
         const batch = url.searchParams.get('batch') ?? '';
         const name = basename(url.searchParams.get('name') ?? '');
         if (!/^\d{14}$/.test(batch)) return send(res, 400, { ok: false, message: '批次代碼不正確', files: [] });
-        if (!name.toLowerCase().endsWith('.eml') || name.startsWith('.')) return send(res, 400, { ok: false, message: '只接受 .eml 檔案', files: [] });
-        const buf = await readBuffer(req, 25 * 1024 * 1024);
+        const isDoc = isResumeFile(name); // PDF／Word 履歷檔：包成一封信存起來，之後在「無法判別」按「轉成履歷」
+        if (!(name.toLowerCase().endsWith('.eml') || isDoc) || name.startsWith('.')) return send(res, 400, { ok: false, message: '只接受 .eml、.pdf、.docx 檔案', files: [] });
+        const raw = await readBuffer(req, 25 * 1024 * 1024);
+        const buf = isDoc ? wrapResumeFile(name, raw, Number(url.searchParams.get('modified')) || 0) : raw;
         const dir = join(inboxDir(ctx), batch);
         mkdirSync(dir, { recursive: true });
-        let target = join(dir, name);
-        for (let i = 2; existsSync(target); i++) target = join(dir, `${name.slice(0, -4)}_${i}.eml`);
+        const stem = isDoc ? name : name.slice(0, -4);
+        let target = join(dir, `${stem}.eml`);
+        for (let i = 2; existsSync(target); i++) target = join(dir, `${stem}_${i}.eml`);
         writeFileSync(target, buf);
         return send(res, 200, { ok: true, message: '已複製', files: [] });
       }
@@ -128,6 +132,7 @@ export function createReviewServer(opts: string | Ctx): Server {
           case 'import': r = body.batch !== undefined ? runImportInbox(ctx) : runImport(ctx, body.dir); break;
           default: return send(res, 400, { ok: false, message: '未知的動作', files: [] });
         }
+        if (r.ok) logSystem(db, '匯入資料', r.message);
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'POST' && url.pathname === '/api/clear') {
@@ -157,6 +162,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         try {
           if (existsSync(inboxDir(ctx)) && readdirSync(inboxDir(ctx)).length) importInbox(ctx.dbPath); else rescore(db, loadRules());
         } catch (e) { saveAsOf(old); throw e; }
+        logSystem(db, '基準日', `${old} → ${body.asOf}`);
         return send(res, 200, { ok: true, asOf: body.asOf, message: `基準日已改為 ${body.asOf}，年資、逾期與旗標已重新計算（您的覆核決定不受影響）。` });
       }
       // AI 輔助（2026-12-14）：系統頁的開關與設定；各功能 POST /api/ai/<功能>，只回建議，不寫入任何資料
@@ -164,6 +170,7 @@ export function createReviewServer(opts: string | Ctx): Server {
       if (req.method === 'POST' && url.pathname === '/api/ai-config') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const r = saveAiConfig(JSON.parse(await readBody(req)));
+        if (r.ok) { const a = aiStatus(); logSystem(db, 'AI 設定', a.enabled ? '使用 AI 輔助' : '不使用 AI 輔助'); }
         return send(res, r.ok ? 200 : 400, r.ok ? { ok: true, status: aiStatus() } : r);
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/ai/')) {
@@ -177,6 +184,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const r = saveSenders(JSON.parse(await readBody(req)));
         if (!r.ok) return send(res, 400, r);
+        logSystem(db, '寄件網域', Object.entries(r.senders).filter(([, v]) => (v as string[]).length).map(([k, v]) => `${(SENDER_LABELS as Record<string, string>)[k] ?? k}：${(v as string[]).join('、')}`).join('；') || '沒有自訂網域');
         const root = inboxDirOf(ctx.dbPath);
         const rebuilt = existsSync(root) && readdirSync(root).length > 0;
         if (rebuilt) importInbox(ctx.dbPath);
@@ -257,6 +265,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         const { sha256, action } = JSON.parse(await readBody(req)) as { sha256?: string; action?: string };
         if (!['trash', 'restore', 'delete'].includes(action ?? '')) return send(res, 400, { ok: false, error: '未知的動作' });
         const r = moveMail(db, sha256 ?? '', action as MailAction, inboxDir(ctx));
+        if (r.ok && action === 'restore') logSystem(db, '垃圾桶救回', sha256 ?? '');
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'GET' && url.pathname === '/api/resumes') return send(res, 200, listResumes(db));
@@ -556,8 +565,8 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div class="bar" id="mailsw"><button type="button" data-mail="imp">匯入資料</button><button type="button" data-mail="unk">無法判別</button><button type="button" data-mail="conv">人工履歷</button><button type="button" data-mail="fix">履歷修正</button><button type="button" data-mail="trash">垃圾桶</button></div>
 <div class="mailpane" data-mail="imp">
 <div id="status" class="msg"></div>
-<input type="file" id="pick" multiple accept=".eml" hidden>
-<div class="bar"><label>匯入來源 <select id="mode"><option value="dir">整個資料夾</option><option value="files">單封或多封信件（.eml，可多選）</option></select></label>
+<input type="file" id="pick" multiple accept=".eml,.pdf,.docx" hidden>
+<div class="bar"><label>匯入來源 <select id="mode"><option value="dir">整個資料夾</option><option value="files">單封或多個檔案（.eml、PDF、Word，可多選）</option></select></label>
 <button class="primary" id="doImport">匯入資料</button></div>
 <div id="log" class="log"></div>
 </div>

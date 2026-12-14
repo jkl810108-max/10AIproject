@@ -1,7 +1,7 @@
 // 各項功能的共用動作：終端機指令（cli.ts）與網頁按鈕（server.ts）呼叫同一套，結果一致。
 import { copyFileSync, existsSync, readdirSync, rmSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { openDb, rebuildMachineTables } from './db.ts';
+import { logSystem, openDb, rebuildMachineTables } from './db.ts';
 import { backfillPersonKeys, personGroupsOf } from './dupes.ts';
 import { rescore } from './judge.ts';
 import { loadRules } from './rules.ts';
@@ -90,6 +90,7 @@ export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
     // 不刪：評分設定（只有關鍵字，不含個資）；修改紀錄裡的人名（名次變動、人才庫提醒）要清掉。
     if (includeReview) for (const t of PERSONAL_MANUAL_TABLES) db.exec(`DELETE FROM ${t}`);
     if (includeReview) stripNames(join(dirname(ctx.dbPath), 'rules-history', 'log.jsonl'));
+    logSystem(db, '刪除全部資料', `刪除前備份：${backup.replace(/^.*[\\/]/, '')}`);
     return { ok: true, files: [], message: `已清除${includeReview ? '全部資料（含人工覆核、重複判定與欄位修正紀錄；評分設定保留）' : '匯入資料（人工覆核紀錄保留）'}，專案內的信件副本也已刪除（原始信件不受影響）。刪除前已備份資料庫：${backup}（內含個資，不需要時請自行刪除）。` };
   } catch (e) { return fail(`清除失敗：${msg(e)}`); } finally { db?.close(); }
 }
@@ -158,6 +159,7 @@ export function runRestore(ctx: Ctx, db: import('node:sqlite').DatabaseSync, fil
     // 舊版備份可能沒有「人」的鍵、判定是舊規則算的：補上並依目前規則重算判定（人工表不動）
     if ((db.prepare("SELECT COUNT(*) n FROM candidates WHERE person_key = ''").get() as { n: number }).n) backfillPersonKeys(db);
     rescore(db, loadRules());
+    logSystem(db, '從備份還原', `還原 ${file}；還原前另存 ${before.replace(/^.*[\\/]/, '')}`);
     return { ok: true, files: [before], message: `已從 ${file} 還原。還原前的資料已另存：${before}（內含個資，不需要時請自行刪除）。備份不含信件副本，之後若要重新匯入，請重新上傳原始信件。` };
   } catch (e) { return fail(`還原失敗，資料未變更：${msg(e)}`); }
 }

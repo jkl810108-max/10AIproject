@@ -238,6 +238,22 @@ function buildSubmission(t: MailText, manual?: ManualResume): Submission {
   return s;
 }
 
+/**
+ * A／B 人力銀行的信版面和範例不同（全英文、中英混合、欄位順序不同…）時的後備讀法（2026-12-14 依使用者要求）：
+ * 改依欄位名稱（中英文）讀取，只補原本讀不到的欄位。讀不出逐段經歷時不使用（避免把不是履歷的信當成履歷）。
+ */
+export function fillFromLabels(path: string, sub: Submission): void {
+  if (sub.name && (sub.phone || sub.email) && sub.experiences.length) return;
+  const g = buildSubmission(readMail(path));
+  if (!g.experiences.length) return;
+  const to = sub as unknown as Record<string, unknown>, from = g as unknown as Record<string, unknown>;
+  for (const k of ['name', 'phone', 'email', 'jobTitleRaw', 'residence', 'desiredSalary', 'availableDate', 'desiredLocation', 'employmentStatus', 'skills', 'languages', 'certs', 'claimedYears', 'commute'])
+    if (!to[k] && from[k]) to[k] = from[k];
+  if (!sub.education.length) sub.education = g.education;
+  if (!sub.experiences.length) sub.experiences = g.experiences;
+  sub.warnings.push('版面和範例不同：部分欄位改依欄位名稱讀取，請核對原信', ...g.warnings);
+}
+
 /** 轉成履歷表單的預填值（專員確認後才會存）。 */
 export function guessResume(path: string): Guess {
   const s = buildSubmission(readMail(path));

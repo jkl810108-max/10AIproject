@@ -21,7 +21,7 @@ export interface ExperienceRow {
 export interface JobApplied { code: string; title: string; candidateKey: string; submissions: number }
 
 export interface SubmissionDetail {
-  receivedAt: string; receivedAtSource: string; channel: string; jobCode: string; jobTitle: string; forwardedBy: string; file: string;
+  receivedAt: string; receivedAtSource: string; channel: string; jobCode: string; jobTitle: string; forwardedBy: string; file: string; sha256: string;
 }
 
 export interface ResumeRow {
@@ -83,6 +83,7 @@ export function salaryAmount(raw: string): number | null {
 export function listResumes(db: DatabaseSync): ResumeRow[] {
   const cands = db.prepare('SELECT * FROM candidates ORDER BY job_code, first_received_at').all() as Row[];
   const subs = db.prepare('SELECT * FROM submissions ORDER BY received_at, id').all() as Row[];
+  const shaOf = new Map((db.prepare('SELECT file, sha256 FROM emails').all() as Row[]).map((r) => [r.file as string, r.sha256 as string]));
   const expCount = new Map((db.prepare('SELECT submission_id id, COUNT(*) n FROM experiences GROUP BY submission_id').all() as Row[]).map((r) => [r.id as number, r.n as number]));
   const exps = db.prepare('SELECT * FROM experiences WHERE submission_id = ? ORDER BY id');
   const candByKey = new Map(cands.map((c) => [c.candidate_key as string, c]));
@@ -123,7 +124,7 @@ export function listResumes(db: DatabaseSync): ResumeRow[] {
       jobs, channels: uniq(mine.map((s) => s.channel as string)), submissions: mine.length, firstReceivedAt: mine[0].received_at as string,
       submissionDetails: mine.map((s) => ({
         receivedAt: s.received_at as string, receivedAtSource: (s.received_at_source as string) ?? '', channel: s.channel as string,
-        jobCode: s.job_code as string, jobTitle: jobTitle(s.job_code as string), forwardedBy: (s.forwarded_by as string) ?? '', file: s.file as string,
+        jobCode: s.job_code as string, jobTitle: jobTitle(s.job_code as string), forwardedBy: (s.forwarded_by as string) ?? '', file: s.file as string, sha256: shaOf.get(s.file as string) ?? '',
       })),
       sameNameHints: hints,
       desiredSalary: (show.desired_salary as string) ?? '', availableDate: (show.available_date as string) ?? '',

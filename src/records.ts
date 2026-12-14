@@ -79,6 +79,17 @@ function historyRows(dir: string): string[][] {
   });
 }
 
+/** 系統操作紀錄（system_log）：依種類各一張表。 */
+function systemRows(db: DatabaseSync, actions: string[]): string[][] {
+  return (db.prepare(`SELECT action, detail, logged_at FROM system_log WHERE action IN (${actions.map(() => '?').join(',')}) ORDER BY id DESC LIMIT ${LIMIT}`).all(...actions) as Row[])
+    .map((r) => [when(r.logged_at), str(r.action), str(r.detail)]);
+}
+/** 從垃圾桶救回的信：主旨查詢時才帶出（信件刪掉後就不再顯示）。 */
+function rescuedRows(db: DatabaseSync): string[][] {
+  const mail = mailSubjects(db);
+  return systemRows(db, ['垃圾桶救回']).map(([at, , sha]) => [at, mail.get(sha) ?? '（信件已不在）']);
+}
+
 export function allRecords(db: DatabaseSync, rulesDir: string, policyDir: string): RecordCategory[] {
   const table = (title: string, columns: string[], widths: number[], r: string[][]): RecordTable => ({ title, columns, widths, rows: r });
   const settings = (title: string, dir: string) => table(title, ['時間', '修改內容', '原因'], [16, 56, 28], historyRows(dir));
@@ -97,6 +108,7 @@ export function allRecords(db: DatabaseSync, rulesDir: string, policyDir: string
       table('轉成履歷', mailCols, mailW, mailLog(db, 'mail_as_resume_log', { convert: '轉成履歷', undo: '改回無法判別' })),
       table('退回', mailCols, mailW, mailLog(db, 'resume_as_mail_log', { return: '履歷退回無法判別', undo: '改回履歷' })),
       table('垃圾桶', ['移入時間', '信件主旨'], [24, 76], trashRows(db)),
+      table('垃圾桶救回', ['救回時間', '信件主旨'], [24, 76], rescuedRows(db)),
     ] },
     { id: 'fix', name: '履歷修正', tables: [
       dup('合併', 'merge'),
@@ -111,5 +123,7 @@ export function allRecords(db: DatabaseSync, rulesDir: string, policyDir: string
     ] },
     { id: 'rules', name: '評分設定', tables: [settings('評分設定修改紀錄', rulesDir)] },
     { id: 'policy', name: '規則設定', tables: [settings('規則設定修改紀錄', policyDir)] },
+    { id: 'system', name: '系統', tables: ([['匯入資料', ['匯入資料']], ['基準日', ['基準日']], ['寄件網域', ['寄件網域']], ['AI 設定', ['AI 設定']], ['備份與刪除', ['從備份還原', '刪除全部資料']]] as Array<[string, string[]]>)
+      .map(([t, a]) => table(t, ['時間', '動作', '內容'], [18, 18, 64], systemRows(db, a))) },
   ];
 }

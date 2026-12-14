@@ -134,6 +134,10 @@ function aiExp(d,node){if(!d.experiences.some(x=>/未註明/.test(x.type||'')))r
 // 各階段備註（2026-12-14 依使用者要求）：覆核／面試／備取／不適合在這裡也能看與改，用履歷覆核同一個備註視窗（window.openNote），只存備註、不動決定
 function stageNoteRows(c){return el('div',{style:'margin-top:6px'},el('b',{textContent:'各階段備註'}),...[null,'面試','備取','不適合'].map(st=>{const lb=(st||'覆核')+'備註';const t=((st?(c.stageNotes||{})[st]:c.reason)||'').trim();
 return el('div',{style:'display:flex;gap:8px;align-items:flex-start;margin-top:4px'},el('button',{type:'button',textContent:lb,title:'點一下編輯'+lb,style:'padding:1px 10px;flex:none;min-width:7em',onclick:()=>window.openNote&&window.openNote(c,st,async()=>{const y=window.scrollY;await loadSide();showDetail(rdata.find(x=>x.key===selKey)||null);window.scrollTo(0,y)})}),el('span',{className:t?'':'dim',style:'white-space:pre-wrap;overflow-wrap:anywhere',textContent:t||'—'}))}))}
+// 原信與欄位修正（2026-12-14 依使用者要求）：每次投遞各一個「看原信」（敏感欄位遮蔽）；「修正欄位／經歷」跳到郵件匣的履歷修正
+function mailActs(d){const ms=(d.submissionDetails||[]).filter(s=>s.sha256);
+return el('div',{className:'rdacts',style:'flex-wrap:wrap'},...ms.map(s=>window.mailViewer(s.sha256,ms.length>1?'看原信 '+String(s.receivedAt).slice(5,10)+' '+s.channel:'看原信')),
+el('button',{type:'button',textContent:'修正欄位／經歷',title:'到「郵件匣 → 履歷修正」修正這個人的資料（要填原因，可還原）',onclick:()=>window.openFix&&window.openFix(d.name||d.phone||d.email)}))}
 function showDetail(d){const box=$('#rdetail');if(!box)return;
 if(!d){box.replaceChildren(el('div',{className:'rdcard'},el('h3',{textContent:'所選候選人'}),el('p',{className:'dim',textContent:'清單沒有符合條件的人。調整搜尋或篩選後，點清單中的一列，這裡會顯示履歷摘要、必要條件證據與覆核狀態。'})));return}
 const kv=(k,v)=>v?[el('dt',{textContent:k}),el('dd',{},v)]:[];
@@ -154,7 +158,7 @@ el('div',{className:'rdacts'},el('button',{type:'button',className:'primary',tex
 const hr=hitOf(d);const hits=hr?el('div',{className:'rdsec'},el('h4',{textContent:'關鍵字命中（'+hr.matchedCount+' / '+kw.n+'）'}),...hr.conditions.map(hitCell)):'';
 const xfer=el('div',{className:'rdacts'},el('button',{type:'button',textContent:'轉介…',title:'人才庫轉介：詢問意願草稿、建立其他職缺的應徵紀錄',onclick:()=>window.openTransfer&&window.openTransfer({key:d.jobs[0]?d.jobs[0].candidateKey:d.key,name:d.name,job:'',applied:d.jobs.map(j=>j.code)})}));
 box.replaceChildren(el('div',{className:'rdcard'},el('h3',{textContent:d.name||'（未填姓名）'}),el('div',{className:'dim',textContent:d.jobs.map(j=>j.title).join('、')}),warn,hits,
-el('div',{className:'rdsec'},el('h4',{textContent:'履歷摘要'}),sum),el('div',{className:'rdsec'},el('h4',{textContent:'各職缺判定與覆核'}),...jobs),xfer,
+el('div',{className:'rdsec'},el('h4',{textContent:'履歷摘要'}),sum,mailActs(d)),el('div',{className:'rdsec'},el('h4',{textContent:'各職缺判定與覆核'}),...jobs),xfer,
 innerWidth<1600?el('div',{className:'rdacts'},el('button',{type:'button',textContent:'↑ 回到清單',onclick:()=>$('#rwrap').scrollIntoView({block:'center',behavior:'smooth'})})):''))}
 // 履歷資料庫一次顯示約 5 筆（2026-12-11 由 8 改 5），其餘用表格內的捲軸；#rwrap 有 fit8，由 common.js 的 fitWrap() 依實際前 FIT_ROWS 列的高度計算
 function fitRows(){window.fitWrap($('#rwrap'))}

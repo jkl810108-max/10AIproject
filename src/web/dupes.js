@@ -217,4 +217,6 @@
 
   window.pageHooks = window.pageHooks || {};
   window.pageHooks.p6 = load;
+  // 從履歷資料庫按「修正欄位」進來：切到「履歷修正 → 修正履歷欄位」並先搜好這個人
+  window.openFix = async (text) => { window.showPage('p6'); pick(fFix); q.value = text; await search(); results.querySelector('details') && (results.querySelector('details').open = true); fixBox.scrollIntoView({ block: 'start' }); };
 })();

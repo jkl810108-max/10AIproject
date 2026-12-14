@@ -199,7 +199,7 @@ describe('AI 輔助：畫面掛點（AI 關閉時都隱藏，不影響原本功�
   });
   it('12 項功能在各頁都有按鈕', async () => {
     const where: Record<string, string> = {
-      'resume-fields': 'mails', ocr: 'mails', 'mail-class': 'mails', 'experience-split': 'dupes', evidence: 'judge', summary: 'judge',
+      'resume-fields': 'mails', ocr: 'common', 'mail-class': 'mails', 'experience-split': 'dupes', evidence: 'judge', summary: 'judge',
       'mail-polish': 'judge', 'talent-similar': 'judge', 'search-query': 'resumes', 'employment-type': 'resumes', 'rules-draft': 'rules', synonyms: 'rules',
     };
     assert.deepEqual(Object.keys(where).sort(), AI_TASKS.map((t) => t.id).sort());

@@ -6,6 +6,8 @@ import type { ParsedMail } from './lib/mime.ts';
 import { dateToIsoTaipei, htmlToLines, isoTaipei } from './lib/text.ts';
 import { extractAttachment } from './lib/attachments.ts';
 import { matchJob } from './lib/jobs.ts';
+import { UPLOAD_FROM } from './lib/resume-file.ts';
+import { fillFromLabels } from './manual-resume.ts';
 import { parseA, parseB } from './parsers/jobbank.ts';
 import { parseC, parseD } from './parsers/platforms.ts';
 import { parseAttachmentText, parseReferralDocx, parseSelfPitch } from './parsers/freetext.ts';
@@ -48,7 +50,7 @@ function channelOf(addr: string): { chan: 'A' | 'B' | 'C' | 'D'; custom: boolean
 /** 寄件者是人力銀行等平台、公司自己的信箱，或 noreply 一類的系統信箱（不是應徵者本人）。「轉成履歷」預填 Email 時不採用這些地址（2026-12-09 驗收第 2 項）。 */
 export function isSystemSender(addr: string): boolean {
   const a = (addr ?? '').trim().toLowerCase();
-  if (!a || !a.includes('@')) return true;
+  if (!a || !a.includes('@') || a === UPLOAD_FROM) return true;
   if (isCompany(a) || channelOf(a)) return true;
   return /^(no-?reply|do-?not-?reply|donotreply|notify|notification|notifications|system|mailer-daemon|postmaster|bounce|service|news(letter)?)([._+-]|@)/.test(a);
 }
@@ -121,6 +123,10 @@ export function ingestFile(path: string): IngestResult {
       },
     };
   }
+
+  // 直接匯入的 PDF／Word 履歷檔：不猜內容，交給專員「轉成履歷」
+  if (mail.fromAddr.toLowerCase() === UPLOAD_FROM)
+    return { ...base, kind: 'unknown', notice: { type: 'unknown', senderName: '匯入的檔案', senderEmail: '', summary: `${subj}（請按「轉成履歷」確認欄位）` } };
 
   // 2. 轉寄還原
   const fwd = unwrapForward(mail, lines);
@@ -198,6 +204,9 @@ export function ingestFile(path: string): IngestResult {
       notice: { type: 'unknown', senderName: mail.fromName, senderEmail: mail.fromAddr, summary: `無法判斷類型：${subj}` },
     };
   }
+
+  // 版面和範例不同的 A／B 信：改依欄位名稱補讀（寄件者辨識不變：不認得的寄件者仍列無法判別）
+  if (chan === 'A' || chan === 'B') fillFromLabels(path, sub);
 
   // 專員自己加的網域：版面不一定和該解析器相同，讀不到姓名或聯絡方式就不建立空白履歷，改列無法判別讓人處理
   if (route?.custom && (!sub.name || (!sub.phone && !sub.email))) {

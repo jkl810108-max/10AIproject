@@ -8,6 +8,6 @@
     { "code": "J05", "title": "兼職客服專員", "type": "兼職", "keywords": ["兼職-客服專員", "兼職客服"], "salary": {"unit": "時薪", "min": 200, "max": 220}, "location": "臺北市內湖區（近捷運內湖站）", "mustHave": [], "niceToHave": [] },
     { "code": "J06", "title": "業務專員", "type": "全職", "keywords": ["業務專員"], "salary": {"unit": "底薪", "min": 35000, "max": 40000}, "location": "臺北市內湖區（需外勤）", "mustHave": [], "niceToHave": [] },
     { "code": "J07", "title": "行政專員", "type": "全職", "keywords": ["行政專員"], "salary": {"unit": "月薪", "min": 33000, "max": 38000}, "location": "臺北市內湖區", "mustHave": [], "niceToHave": [] },
-    { "code": "J08", "title": "001", "type": "全職", "keywords": ["java"], "salary": {"unit": "月薪", "min": 10000, "max": 50000}, "location": "", "mustHave": [], "niceToHave": [] }
+    { "code": "J08", "title": "軟體測試工程師(測試用)", "type": "全職", "keywords": ["軟體測試工程師", "測試工程師"], "salary": {"unit": "月薪", "min": 42000, "max": 58000}, "location": "臺北市內湖區", "mustHave": [], "niceToHave": [] }
   ]
 }

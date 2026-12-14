@@ -127,7 +127,7 @@ export function mailContent(db: DatabaseSync, sha: string, inboxRoot: string): M
   if (!/^[0-9a-f]{64}$/.test(sha)) return { ok: false, error: '信件代碼格式不對' };
   const row = db.prepare('SELECT file, kind FROM emails WHERE sha256 = ? LIMIT 1').get(sha) as Row | undefined;
   if (!row) return { ok: false, error: '找不到這封信' };
-  if (row.kind === 'resume' && !db.prepare('SELECT 1 FROM mail_as_resume WHERE sha256 = ?').get(sha)) return { ok: false, error: '履歷信請到履歷資料庫查看' };
+  // 履歷信也可看原信（2026-12-14 使用者決定，從履歷資料庫開啟）；敏感欄位照樣遮蔽
   const direct = join(inboxRoot, row.file as string);
   const sameSha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex') === sha;
   const path = existsSync(direct) && sameSha(direct) ? direct : copiesOf(inboxRoot, sha)[0];
