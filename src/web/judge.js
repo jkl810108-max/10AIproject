@@ -119,7 +119,7 @@
     for (const f of flags || []) td.append(el('div', { className: f.level === 'warn' ? 'warn' : 'dim', textContent: '⚑ ' + f.text, style: 'cursor:default' }));
     return td;
   }
-  // 面試／備取／不適合頁的「覆核（人資）：決定」欄已依使用者要求刪除（2026-12-11）：改決定用上方批次列，不能勾已回覆；備註在「各階段備註」欄，不適合頁的婉拒信草稿按鈕也在那一欄。
+  // 面試／備取／不適合頁的「覆核（人資）：決定」欄已依使用者要求刪除（2026-12-11）：改決定用批次按鈕；備註在「各階段備註」欄；「已回覆」勾選在信件草稿按鈕下方（repliedBox，2026-12-14）。
   // 各階段備註（面試／備取／不適合頁）：最上面是這個階段的「備註」按鈕（跳出視窗編輯、單獨儲存，寫過的以灰字顯示），下面唯讀列出覆核備註與其他階段的備註
   function stageNotesCell(c, stage) {
     const ls = [];
@@ -153,7 +153,8 @@
     return t ? [b, el('div', { className: 'dim', title: t, style: 'font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', textContent: lb + '：' + (t.length > 30 ? t.slice(0, 30) + '…' : t) })] : [b];
   }
   let noteCss = false;
-  function noteDialog(c, stage) {
+  // done：履歷資料庫借用同一個視窗時（window.openNote），儲存後由對方自己重畫
+  function noteDialog(c, stage, done) {
     const lb = stage ? DEC_LABEL[stage] + '備註' : '備註';
     if (!noteCss) {
       noteCss = true;
@@ -176,9 +177,8 @@
       save.disabled = false;
       if (!j.ok) { err.textContent = j.error; err.hidden = false; ta.focus(); return; }
       close();
-      const keep = snapScroll();
-      await load();
-      restoreScroll(keep);
+      if (done) await done();
+      else { const keep = snapScroll(); await load(); restoreScroll(keep); }
       if (window.toast) window.toast('已儲存' + lb + '：' + c.name, true);
     } });
     dlg.append(el('h3', { textContent: lb + '｜' + c.name }), ta,
@@ -572,7 +572,7 @@
         tb.append(el('tr', {}, el('td', { title: interview ? '加分高到低，同分先投遞者先' : '依投遞先後' }, batchBox(c), String(i + 1)), nm,
           bonusTd(c), otherJobsCell(c),
           warnCell(c, r ? r.flags : []), stageNotesCell(c, v),
-          el('td', {}, c.decision === v ? draftBtn(c, v) : '')));
+          el('td', {}, ...(c.decision === v ? [draftBtn(c, v), repliedBox(c)] : []))));
       });
       // 三頁欄位相同（2026-12-11 依使用者要求：先改面試頁，備取、不適合比照）：拿掉「判定·管道·首投」「學歷／正職年資」，
       // 多「符合的其他職缺」與該頁的信件草稿欄（面試信／備取信／婉拒信）
@@ -583,6 +583,23 @@
     if (!list.length) root.append(el('p', { className: 'msg', textContent: '沒有符合搜尋條件的人' }));
   }
   const draftText = (x) => '收件人：' + x.to + '\n主旨：' + x.subject + '\n\n' + x.body;
+  // 信件草稿按鈕下方的「已回覆」（2026-12-14 依使用者要求）：勾了就停止逾期提醒，取消勾選則恢復；只改已回覆，不動決定與備註
+  function repliedBox(c) {
+    const cb = el('input', { type: 'checkbox', checked: !!c.repliedAt, style: 'margin:0 4px 0 0;vertical-align:-2px' });
+    cb.onchange = async () => {
+      cb.disabled = true;
+      let j;
+      try { j = await (await fetch('/api/review', { method: 'POST', headers: H, body: JSON.stringify({ key: c.key, replied: cb.checked }) })).json(); } catch (e) { j = { ok: false, error: '儲存失敗：' + e }; }
+      if (!j.ok) { cb.disabled = false; cb.checked = !cb.checked; say(j.error, false); if (window.toast) window.toast(j.error, false); return; }
+      const keep = snapScroll();
+      if (window.refreshBadges) window.refreshBadges();
+      await load();
+      restoreScroll(keep);
+      if (window.toast) window.toast((cb.checked ? '已勾「已回覆」：' : '已取消「已回覆」：') + c.name, true);
+    };
+    return el('label', { style: 'display:block;margin-top:6px;white-space:nowrap', title: '信寄出後請勾選；勾了就不再算逾期' }, cb, '已回覆',
+      ...(c.repliedAt ? [el('span', { className: 'dim', style: 'font-size:12px;margin-left:4px', textContent: String(c.repliedAt).slice(5, 10) })] : []));
+  }
   function draftBtn(c, decision = '不適合') {
     const name = MAIL[decision];
     const b = el('button', { textContent: name + '草稿', title: '點一下在彈出視窗看草稿，再點一下關閉' });
@@ -664,6 +681,7 @@
   window.pageHooks.p4 = () => { cur = 'p4'; return load(); };
   for (const pid of Object.keys(DEC)) window.pageHooks[pid] = () => { cur = pid; return load(); };
   window.reloadJudge = load;
+  window.openNote = noteDialog;
   // 由其他頁指定職缺（''＝全部）；第一次進本頁前選單還沒載入，先放一個選項，load() 會保留
   function pickJob(job) {
     for (const sel of jobSels()) {

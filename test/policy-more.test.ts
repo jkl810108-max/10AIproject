@@ -1,4 +1,4 @@
-// 規則設定（2026-12-08 第二批，《人資確認問題》第 4、5、6、9、10、13 題）：預設＝原本的做法，切換後才改變。
+// 規則設定（2026-12-08 第二批，原《人資確認問題》第 4、5、6、9、10、13 題）：預設＝原本的做法，切換後才改變。
 // 一律用 withPolicy() 暫時套用（不寫檔）；匯入用暫存資料庫（data/test-*），不動正式資料與 config。
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';

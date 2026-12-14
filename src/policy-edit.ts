@@ -74,7 +74,7 @@ export function getPolicyForEdit(historyDir: string) {
 function formatPolicy(v: PolicyValues, version: number): string {
   const f = toFile(v, { ...POLICY, version });
   delete f.templates.rejectionBody; // 婉拒信內文另存在 rejection-template.txt
-  return JSON.stringify({ ...f, note: f.note ?? '【暫定】人資確認問題中尚未定案的做法；預設＝系統原本的做法。請在網頁「規則設定」分頁修改（會留修改紀錄、可還原）。' }, null, 2) + '\n';
+  return JSON.stringify({ ...f, note: f.note ?? '【暫定】規則決定紀錄中尚未定案的做法；預設＝系統原本的做法。請在網頁「規則設定」分頁修改（會留修改紀錄、可還原）。' }, null, 2) + '\n';
 }
 
 function writeValues(db: DatabaseSync, next: PolicyValues, reason: string, historyDir: string, dbPath: string | undefined, restoredFrom?: string) {
