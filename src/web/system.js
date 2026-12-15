@@ -16,7 +16,7 @@
   todayBtn.onclick = () => { if (today) asOf.value = today; };
   saveBtn.onclick = async () => {
     if (!asOf.value) return;
-    if (!confirm('把基準日（「今天」）改為 ' + asOf.value + '？\n年資（在職至今）、逾期天數、可到職日旗標都會重新計算；您的覆核決定不受影響。')) return;
+    if (!await ask('把基準日（「今天」）改為 ' + asOf.value + '？\n年資（在職至今）、逾期天數、可到職日旗標都會重新計算；您的覆核決定不受影響。')) return;
     saveBtn.disabled = true;
     try { const j = await (await fetch('/api/as-of', { method: 'POST', headers: H, body: JSON.stringify({ asOf: asOf.value }) })).json(); say(asOfLog, j); if (j.ok && window.resetReportAsOf) window.resetReportAsOf(); }
     catch (e) { say(asOfLog, { ok: false, message: String(e) }); }
@@ -36,40 +36,134 @@
   const retBox = el('div', {});
   const retCard = el('div', { className: 'syscard', hidden: true }, el('h2', { textContent: '超過保存期限的應徵者' }), retBox);
 
-  // AI 輔助（2026-12-14 依使用者要求）：是否使用 AI（預設不使用）、之後串接的位址與模型、各功能開關。
+  // AI 輔助（2026-12-14 依使用者要求）：是否使用 AI（預設不使用）、連線與模型、各功能開關。
   // 不使用時所有 AI 按鈕都不顯示，系統照原本運作；AI 只給建議，要人確認才使用。
-  const aiOn = el('input', { type: 'checkbox', id: 'aion' });
+  const providers = { off: '無 AI', local: '本地模型', gemini: 'Gemini' };
+  let selected = 'off', saved, revision = 0;
+  const providerOf = model => model?.startsWith('gemini/') ? 'gemini' : 'local';
+  const choices = Object.entries(providers).map(([value, label]) => {
+    const radio = el('input', { type: 'radio', name: 'ai-provider', value, disabled: true });
+    radio.onchange = () => { if (radio.checked) selectProvider(value); };
+    return el('label', {}, radio, ' ' + label);
+  });
   const aiState = el('span', { className: 'dim' });
-  const aiEp = el('input', { id: 'aiep', placeholder: '尚未串接（之後填 AI 服務的網址）', style: 'min-width:320px' });
-  const aiModel = el('input', { id: 'aimodel', placeholder: '模型名稱（可留空）', style: 'width:200px' });
-  const aiTime = el('input', { id: 'aitime', type: 'number', min: 1, max: 600, step: 1, style: 'width:80px' });
-  const aiFeat = el('div', { className: 'aifeat' });
-  const aiLog = el('div', { className: 'log', style: 'margin-top:8px', hidden: true });
-  const aiSave = el('button', { type: 'button', className: 'primary', textContent: '儲存 AI 設定' });
-  let aiTasks = [];
-  const drawAi = (s) => {
-    aiTasks = s.tasks || [];
-    aiOn.checked = !!s.enabled; aiEp.value = s.endpoint || ''; aiModel.value = s.model || ''; aiTime.value = Math.round((s.timeoutMs || 60000) / 1000);
-    aiState.textContent = '目前：' + (s.enabled ? '使用 AI 輔助' : '不使用') + '｜' + (s.connected ? 'AI 已串接' : 'AI 尚未串接（按 AI 按鈕會顯示「AI 尚未串接」）');
-    aiFeat.replaceChildren(...aiTasks.map((t) => el('label', { style: 'display:block;margin:3px 0' }, el('input', { type: 'checkbox', checked: s.features[t.id] !== false, value: t.id }), ' ' + t.label, el('span', { className: 'dim', textContent: '　（' + t.where + '）' }))));
+  const aiHost = el('input', { id: 'aihost', autocomplete: 'off', spellcheck: false, placeholder: '主機 IP 或 https://….trycloudflare.com', style: 'width:390px;max-width:100%' });
+  const aiPort = el('input', { id: 'aiport', type: 'number', min: 1024, max: 65535, step: 1, style: 'width:100px' });
+  const aiModel = el('select', { id: 'aimodel', style: 'min-width:220px' });
+  const aiLoad = el('button', { type: 'button', textContent: '載入模型' });
+  const ipField = el('label', {}, '位址 ', aiHost);
+  const portField = el('label', {}, '連接埠 ', aiPort);
+  const pairCode = el('input', { type: 'password', autocomplete: 'off', placeholder: '首次配對請貼上完整配對碼', style: 'width:250px;max-width:100%' });
+  const pairBtn = el('button', { type: 'button', textContent: '配對主機' });
+  const pairRow = el('div', { className: 'bar', style: 'margin-top:6px' }, el('label', {}, '裝置配對碼 ', pairCode), pairBtn);
+  const showProvider = () => {};
+  aiModel.onchange = showProvider;
+  let demoAccess;
+  const demoName = () => /^https:\/\/([a-z0-9-]+\.trycloudflare\.com)\/?$/i.exec(aiHost.value.trim())?.[1].toLowerCase();
+  const target = () => ({ center: true, host: demoName() || aiHost.value.trim(), port: demoName() ? 11435 : Number(aiPort.value) });
+  pairBtn.onclick = async () => {
+    const code = pairCode.value.trim();
+    if (!/^[a-f0-9]{64}\.[\w-]{43}$/.test(code)) return say(aiLog, { ok: false, message: '請貼上主機 [6] 產生的完整配對碼。' });
+    if (!await ask('請和主機畫面核對 SHA-256 指紋，完全相同才按確定。\n' + code.slice(0,64))) return;
+    pairBtn.disabled = true;
+    try {
+      const response = await fetch('/api/ai-pair', { method: 'POST', headers: H, body: JSON.stringify({ ...target(), code }) });
+      say(aiLog, await response.json());
+    } catch { say(aiLog, {ok:false,message:'配對失敗，請檢查主機。'}); }
+    finally { pairCode.value = ''; pairBtn.disabled = false; }
   };
-  const loadAi = async () => { try { drawAi(await (await fetch('/api/ai')).json()); } catch (e) { /* 讀不到就維持原樣 */ } };
+  const resetConnection = () => {
+    revision++; pairCode.value = ''; aiLog.hidden = true;
+    portField.style.display = demoName() ? 'none' : '';
+    pairRow.style.display = demoName() || aiHost.value.trim() === '127.0.0.1' ? 'none' : 'flex';
+    setModels([], '');
+  };
+  aiHost.oninput = () => {
+    const [url, code] = aiHost.value.trim().split('#');
+    aiHost.value = url;
+    const host = demoName();
+    demoAccess = host && /^[\w-]{43}$/.test(code || '') ? { host, code } : undefined;
+    resetConnection();
+    if (host && code !== undefined) say(aiLog, demoAccess
+      ? {ok:true,message:'已讀取 DEMO 連結，授權資訊已隱藏。請載入模型。'}
+      : {ok:false,message:'連結不完整，請複製主機 [8] 顯示的整行連結。'});
+  };
+  aiPort.oninput = resetConnection;
+  const setModels = (names, cur) => {
+    aiModel.replaceChildren(new Option('（請選擇模型）', ''), ...Array.from(new Set([...(cur ? [cur] : []), ...names])).map((m) => new Option(m, m)));
+    aiModel.value = cur || ''; showProvider();
+  };
+  const aiTime = el('input', { id: 'aitime', type: 'number', min: 1, max: 600, step: 1, style: 'width:80px' });
+  const aiLog = el('div', { className: 'log', style: 'margin-top:8px', hidden: true });
+  const aiSave = el('button', { type: 'button', className: 'primary', textContent: '儲存設定' });
+  const selectProvider = value => {
+    selected = value;
+    aiModel.disabled = value === 'gemini';
+    const off = value === 'off';
+    aiSettings.style.display = off ? 'none' : '';
+    (off ? saveHome : featSlot).append(aiSave); // 無 AI 時整張設定收起，儲存鈕改放卡片底部
+    resetConnection();
+    const sameTarget = target().host === saved.host && target().port === saved.port;
+    if (!off && sameTarget && providerOf(saved.model) === value) setModels([], saved.model);
+    for (const label of choices) {
+      label.firstChild.checked = label.firstChild.value === value;
+      label.firstChild.disabled = false;
+    }
+  };
+  const drawAi = (s) => {
+    saved = s;
+    demoAccess = undefined;
+    aiHost.value = s.host?.endsWith('.trycloudflare.com') ? 'https://' + s.host : s.host || '127.0.0.1'; aiPort.value = s.port;
+    aiTime.value = Math.round((s.timeoutMs || 60000) / 1000);
+    selected = 'off';
+    selectProvider(s.enabled ? providerOf(s.model) : 'off');
+    aiState.textContent = '已儲存：' + providers[selected] + (s.enabled && s.model ? '｜' + s.model : '');
+    aiSave.disabled = false;
+  };
+  const loadAi = async () => { try { drawAi(await (await fetch('/api/ai')).json()); } catch { say(aiLog, {ok:false,message:'無法讀取 AI 設定，請重新整理。'}); } };
+  // 用畫面上目前填的主機位址試連，還沒儲存也可以先載入
+  aiLoad.onclick = async () => {
+    const current = revision;
+    aiLoad.disabled = true; aiLoad.textContent = '連線中…';
+    try {
+      if (demoAccess && demoAccess.host === demoName()) {
+        const auth = await (await fetch('/api/ai-pair', { method: 'POST', headers: H, body: JSON.stringify({ ...target(), code: demoAccess.code }) })).json();
+        if (current !== revision) return;
+        if (!auth.ok) return say(aiLog, auth);
+        demoAccess = undefined;
+      }
+      const j = await (await fetch('/api/ai-models', { method: 'POST', headers: H, body: JSON.stringify(target()) })).json();
+      if (current !== revision) return;
+      if (!j.ok) return say(aiLog, j);
+      const names = j.models.filter(name => providerOf(name) === selected);
+      setModels(names, selected === 'gemini' ? names[0] : names.includes(aiModel.value) ? aiModel.value : '');
+      const empty = selected === 'gemini' ? '找不到 gemini-3.1-flash-lite，請確認主機已啟用 Gemini，且金鑰有效。' : '找不到本地模型，請確認主機已連接 GPUtw 並安裝模型。';
+      say(aiLog, { ok: !!names.length, message: names.length && selected === 'gemini' ? '已自動選擇 gemini-3.1-flash-lite，請儲存設定。' : names.length ? '已載入 ' + names.length + ' 個模型，請選擇後儲存。' : empty });
+    } catch (e) { if (current === revision) say(aiLog, { ok: false, message: String(e) }); }
+    finally { aiLoad.disabled = false; aiLoad.textContent = '載入模型'; }
+  };
   aiSave.onclick = async () => {
-    const features = {};
-    aiFeat.querySelectorAll('input[type=checkbox]').forEach((c) => { features[c.value] = c.checked; });
+    if (selected !== 'off' && (!aiModel.value || providerOf(aiModel.value) !== selected)) { say(aiLog, { ok: false, message: '使用 AI 輔助前，請先載入模型並選擇模型。' }); return; }
     aiSave.disabled = true;
     try {
-      const j = await (await fetch('/api/ai-config', { method: 'POST', headers: H, body: JSON.stringify({ enabled: aiOn.checked, endpoint: aiEp.value, model: aiModel.value, timeoutMs: Number(aiTime.value || 60) * 1000, features }) })).json();
-      say(aiLog, j.ok ? { ok: true, message: 'AI 設定已儲存：' + (aiOn.checked ? '使用 AI 輔助，各頁會出現「✦」開頭的 AI 按鈕。' : '不使用 AI，AI 按鈕都已隱藏。') } : j);
+      const j = await (await fetch('/api/ai-config', { method: 'POST', headers: H, body: JSON.stringify(selected === 'off' ? { ...saved, enabled: false } : { enabled: true, ...target(), model: aiModel.value, timeoutMs: Number(aiTime.value || 60) * 1000 }) })).json();
       if (j.ok) { drawAi(j.status); if (window.loadAiStatus) await window.loadAiStatus(); }
+      say(aiLog, j.ok ? { ok: true, message: '已儲存：' + providers[selected] } : j);
     } catch (e) { say(aiLog, { ok: false, message: String(e) }); }
     aiSave.disabled = false;
   };
+  const featSlot = el('div', { style: 'margin-left:auto' }); // 儲存設定放在「模型／等候上限」那一列的右側
+  const saveHome = el('div', { className: 'bar', style: 'margin-top:8px' });
+  const aiSettings = el('div', { style: 'display:none' },
+    el('div', { className: 'bar', style: 'margin-top:6px' }, el('strong', { textContent: '主機連線' }), ipField, portField, aiLoad),
+
+    pairRow,
+    el('div', { className: 'bar', style: 'margin-top:6px' }, el('label', {}, '模型 ', aiModel), el('label', {}, '等候上限 ', aiTime, ' 秒'), featSlot));
+  aiSave.disabled = true;
+  saveHome.append(aiSave);
   const aiCard = el('div', { className: 'syscard', id: 'aicard' }, el('h2', { textContent: 'AI 輔助' }),
-    el('div', { className: 'bar' }, el('label', {}, aiOn, ' 使用 AI 輔助'), aiState),
-    el('div', { className: 'bar', style: 'margin-top:6px' }, el('label', {}, 'AI 位址 ', aiEp), el('label', {}, '模型 ', aiModel), el('label', {}, '等候上限 ', aiTime, ' 秒')),
-    el('details', { className: 'sfold', open: false }, el('summary', { textContent: '各項 AI 功能（可個別關閉）' }), aiFeat),
-    el('div', { className: 'bar', style: 'margin-top:8px' }, aiSave), aiLog);
+    el('div', { className: 'bar', role: 'radiogroup', ariaLabel: 'AI 模式' }, ...choices, aiState), aiSettings,
+    saveHome, aiLog);
   loadAi();
 
   // 寄件網域（2026-12-14）：逐筆新增，起始為空；真實網域由專員填寫，系統不預填
@@ -136,7 +230,7 @@
     const bs = Array.isArray(j.backups) ? j.backups : [];
     if (!bs.length) { list.replaceChildren(el('p', { className: 'dim', textContent: '目前沒有備份檔。' })); return; }
     const restore = async (b) => {
-      const c = prompt('要從「' + b.file + '」還原嗎？目前的資料會先另存一份備份，再換成這份備份的內容。\n確定請輸入：restore');
+      const c = await askText('要從「' + b.file + '」還原嗎？目前的資料會先另存一份備份，再換成這份備份的內容。\n確定請輸入：restore');
       if (c !== 'restore') { say(restoreLog, { ok: false, message: '已取消，資料沒有變更。' }); return; }
       try { say(restoreLog, await (await fetch('/api/restore', { method: 'POST', headers: H, body: JSON.stringify({ file: b.file, confirm: c }) })).json()); }
       catch (e) { say(restoreLog, { ok: false, message: String(e) }); }
@@ -157,7 +251,7 @@ async function loadSys(){const j=await (await fetch('/api/system')).json();$('#s
 window.pageHooks=window.pageHooks||{};window.pageHooks.p9=loadSys;
 // 只綁系統頁自己的按鈕：其他分頁也用 .clr 樣式（例如評分設定的「刪除」），不可被接成刪除全部資料
 document.querySelectorAll('#p9 .clr').forEach(b=>b.onclick=async()=>{
-const c=prompt('將刪除全部資料：候選人、投遞、經歷、專員的勾選／理由／備註、重複判定、欄位修正紀錄，以及專案內複製的信件副本（你電腦上的原始信件不受影響；評分設定保留）。\n刪除前會自動備份資料庫。\n確定請輸入：del');
+const c=await askText('將刪除全部資料：候選人、投遞、經歷、專員的勾選／理由／備註、重複判定、欄位修正紀錄，以及專案內複製的信件副本（你電腦上的原始信件不受影響；評分設定保留）。\n刪除前會自動備份資料庫。\n確定請輸入：del');
 if(c!=='del'){logIt({ok:false,message:'已取消，沒有刪除任何資料。'},'#syslog');return}
 busy(true);try{const r=await fetch('/api/clear',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({confirm:c})});logIt(await r.json(),'#syslog')}catch(e){logIt({ok:false,message:String(e)},'#syslog')}
 busy(false);await window.refreshAfterRules()});

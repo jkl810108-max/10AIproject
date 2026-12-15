@@ -45,7 +45,7 @@
     }
     async function create() {
       if (!reason.value.trim()) { msg.className = 'msg err'; msg.textContent = '請填理由'; reason.focus(); return; }
-      if (!confirm('為「' + name + '」建立「' + window.jobName(sel.value) + '」的應徵紀錄？\n\n・管道標示「人才庫轉介」，照一般規則判定，會出現在履歷覆核該職缺\n・原本職缺的覆核紀錄不變\n・之後可在「人才庫轉介紀錄」取消')) return;
+      if (!await ask('為「' + name + '」建立「' + window.jobName(sel.value) + '」的應徵紀錄？\n\n・管道標示「人才庫轉介」，照一般規則判定，會出現在履歷覆核該職缺\n・原本職缺的覆核紀錄不變\n・之後可在「人才庫轉介紀錄」取消')) return;
       msg.className = 'msg'; msg.textContent = '建立中…（會重新計算，需要幾秒鐘）';
       const r = await (await fetch('/api/transfer', { method: 'POST', headers: H, body: JSON.stringify({ key, jobCode: sel.value, reason: reason.value, date: date.value }) })).json();
       if (!r.ok) { msg.className = 'msg err'; msg.textContent = r.error; return; }
@@ -78,7 +78,7 @@
     const tb = el('tbody');
     for (const t of list) {
       const undo = async () => {
-        const why = prompt('取消「' + t.name + '」的「' + t.jobTitle + '」應徵紀錄？\n（這份應徵會從履歷覆核移除；原職缺的覆核紀錄不受影響）\n請輸入理由（必填）：');
+        const why = await askText('取消「' + t.name + '」的「' + t.jobTitle + '」應徵紀錄？\n（這份應徵會從履歷覆核移除；原職缺的覆核紀錄不受影響）\n請輸入理由（必填）：');
         if (!why || !why.trim()) return;
         const r = await (await fetch('/api/transfer', { method: 'POST', headers: H, body: JSON.stringify({ action: 'undo', id: t.id, reason: why }) })).json();
         if (!r.ok) { alert(r.error); return; }

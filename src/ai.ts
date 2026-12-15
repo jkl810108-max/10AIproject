@@ -1,24 +1,26 @@
 // AI 輔助（2026-12-14 依使用者要求新增；預設關閉）
 // - 系統頁的「AI 輔助」設定存在 config/ai.json（沒有這個檔＝預設值：關閉）。
 // - AI 只給建議：每個任務的結果都要人看過、按確認，才走原本的儲存流程（理由、紀錄、可還原都照舊）。
-// - AI 接口（AiProvider）先保留：目前用 notConnected，按下 AI 按鈕會回「AI 尚未串接」。
-//   之後串接時，寫一個實作 AiProvider 的物件，在 connectProvider() 依設定（endpoint、model）建立即可，其他程式不用改。
+// - AI 接口（AiProvider）：選了模型就用 Ollama（src/ai-ollama.ts；GPUtw 執行個體用 gputw-connect.bat 開好通道後連本機）；
+//   沒選模型就是 notConnected，按下 AI 按鈕會回「AI 尚未串接」。換別種服務只改 connectProvider()。
 // - 送出前一律遮蔽：敏感欄位（maskSensitive）、Email、電話；AI 不寄信、輸出只接受 JSON，並逐項檢查格式與內容。
-// - 串接位址不限制（使用者 2026-12-14 決定），但畫面會提醒內容會送到該位址。
+import { demoHost, pairCenter } from './lib/ai-center.ts';
+import { isIPv4 } from 'node:net';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { configFile } from './lib/config-dir.ts';
+import { AiError, listModels, ollamaProvider } from './ai-ollama.ts';
 import { maskSensitive } from './lib/sensitive.ts';
 
 /** 導入 AI 後可用的功能（依評估結果「中」以上）。where＝在畫面的哪裡。 */
 export const AI_TASKS = [
   { id: 'resume-fields', label: '轉成履歷：預填欄位', where: '郵件匣 → 無法判別郵件 → 轉成履歷' },
-  { id: 'experience-split', label: '敘述經歷整理成逐段', where: '郵件匣 → 履歷修正 → 修正履歷欄位 → ＋ 新增一段經歷' },
   { id: 'ocr', label: '掃描 PDF／圖片讀出文字', where: '郵件匣 → 看原信 → 附件' },
   { id: 'mail-class', label: '無法判別郵件：建議分類', where: '郵件匣 → 無法判別郵件' },
   { id: 'evidence', label: '「履歷沒寫到」的條件：找可能相關的原文', where: '履歷覆核 → 看逐條理由' },
   { id: 'employment-type', label: '工作性質未註明：提示可能的工作性質', where: '履歷資料庫 → 右側候選人資料' },
   { id: 'summary', label: '面試：候選人重點摘要', where: '面試 → 勾選後「AI 重點摘要」' },
   { id: 'mail-polish', label: '信件草稿：潤飾措辭', where: '面試／備取／不適合 → 信件草稿' },
+  { id: 'template-draft', label: '信件範本：依需求產生草稿', where: '規則設定 → 信件範本' },
   { id: 'search-query', label: '自然語言轉成搜尋條件', where: '履歷資料庫 → 搜尋框旁' },
   { id: 'talent-similar', label: '人才庫：找意思相近的人選', where: '履歷覆核 → 人才庫回撈' },
   { id: 'rules-draft', label: '從職缺說明產生條件草稿', where: '評分設定 → 必要條件' },
@@ -30,27 +32,48 @@ export const isAiTask = (s: string): s is AiTaskId => AI_TASKS.some((t) => t.id 
 export interface AiConfig {
   /** 系統頁「使用 AI 輔助」：false＝所有 AI 按鈕都不顯示，系統照原本運作。 */
   enabled: boolean;
-  /** 之後串接的 AI 位址（不限制，使用者決定）；空白＝尚未串接。 */
-  endpoint: string;
+  /** 相容舊設定，履歷軟體固定透過 主機連線。 */
+  center: true;
+  host: string;
+  port: number;
+  /** 空白＝尚未串接。 */
   model: string;
   timeoutMs: number;
   /** 各功能的開關（預設全開；整體仍受 enabled 控制）。 */
   features: Record<AiTaskId, boolean>;
 }
 const allOn = (): Record<AiTaskId, boolean> => Object.fromEntries(AI_TASKS.map((t) => [t.id, true])) as Record<AiTaskId, boolean>;
-export const DEFAULT_AI: AiConfig = { enabled: false, endpoint: '', model: '', timeoutMs: 60000, features: allOn() };
+export const DEFAULT_AI: AiConfig = { enabled: false, center: true, host: '127.0.0.1', port: 11435, model: '', timeoutMs: 60000, features: allOn() };
+
+const GEMINI_MODEL = 'gemini/gemini-3.1-flash-lite';
+const allowedModel = (name:string) => !name.startsWith('gemini/') || name === GEMINI_MODEL;
+export const AI_HOST = '127.0.0.1';
+const validHost = (h: unknown): h is string => typeof h === 'string' && (demoHost(h) || isIPv4(h)
+  && (h === AI_HOST || /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(h)));
+const HOST_ERROR = '請輸入 127.0.0.1、內網 IPv4 或主機顯示的 Cloudflare DEMO 網址';
+const validPort = (p: unknown): p is number => Number.isInteger(p) && (p as number) >= 1024 && (p as number) <= 65535;
+const PORT_ERROR = '連接埠要是 1024～65535 的整數';
+const CENTER_ERROR = '請使用「主機連線」，並在雲地模型連線工具管理 SSH。';
+
+export async function pairAi(v: {host?:unknown;port?:unknown;code?:unknown}) {
+  if (!validHost(v?.host) || v.host === AI_HOST || !validPort(v.port) || typeof v.code !== 'string') return {ok:false,error:'請確認主機位址及配對碼'};
+  try { await pairCenter(v.host,v.port,v.code); return {ok:true,message:demoHost(v.host)?'已連接 DEMO，重啟履歷系統後請再次貼上完整連結。':'已驗證主機並加密保存配對資料，請載入模型。'}; }
+  catch(e){ return {ok:false,error:e instanceof Error ? e.message : '配對失敗'}; }
+}
 
 const DEFAULT_PATH = configFile('ai.json');
 let path = DEFAULT_PATH;
 function load(): AiConfig {
-  let raw: Partial<AiConfig> = {};
-  try { if (existsSync(path)) raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<AiConfig>; } catch { raw = {}; }
+  let raw: Partial<Omit<AiConfig,'center'>> & {ssh?:string;center?:boolean} = {};
+  try { if (existsSync(path)) raw = JSON.parse(readFileSync(path, 'utf8')) as typeof raw; } catch { raw = {}; }
   const features = allOn();
   for (const t of AI_TASKS) if (typeof raw.features?.[t.id] === 'boolean') features[t.id] = raw.features[t.id];
   return {
     enabled: raw.enabled === true,
-    endpoint: typeof raw.endpoint === 'string' ? raw.endpoint : '',
-    model: typeof raw.model === 'string' ? raw.model : '',
+    center: true,
+    host: !raw.ssh && validHost(raw.host) ? raw.host : AI_HOST,
+    port: !raw.ssh && validPort(raw.port) ? raw.port : DEFAULT_AI.port,
+    model: typeof raw.model === 'string' ? (allowedModel(raw.model) ? raw.model : GEMINI_MODEL) : '',
     timeoutMs: Number.isInteger(raw.timeoutMs) && (raw.timeoutMs as number) >= 1000 && (raw.timeoutMs as number) <= 600000 ? (raw.timeoutMs as number) : DEFAULT_AI.timeoutMs,
     features,
   };
@@ -61,25 +84,29 @@ export function reloadAiConfig(): void { Object.assign(AI_CONFIG, load()); }
 /** 測試用暫存檔；null 改回正式的 config/ai.json。 */
 export function setAiConfigPath(p: string | null): void { path = p ?? DEFAULT_PATH; reloadAiConfig(); }
 
-/** 系統頁儲存 AI 設定（只接受認得的欄位；位址不限制，但要是 http(s) 網址或空白）。 */
+/** 系統頁儲存 AI 設定（只接受認得的欄位）。 */
 export function saveAiConfig(v: unknown): { ok: true; config: AiConfig } | { ok: false; error: string } {
   const b = (v ?? {}) as Record<string, unknown>;
   if (typeof b.enabled !== 'boolean') return { ok: false, error: '「使用 AI 輔助」要選是或否' };
-  const endpoint = typeof b.endpoint === 'string' ? b.endpoint.trim() : '';
-  if (endpoint && !/^https?:\/\/[^\s]+$/i.test(endpoint)) return { ok: false, error: 'AI 位址要是 http:// 或 https:// 開頭的網址（或留白）' };
+  if (b.ssh || b.center === false) return { ok: false, error: CENTER_ERROR };
+  const host = b.host === undefined ? AI_HOST : b.host;
+  if (!validHost(host)) return { ok: false, error: HOST_ERROR };
+  const port = b.port === undefined ? DEFAULT_AI.port : b.port;
+  if (!validPort(port)) return { ok: false, error: PORT_ERROR };
   const model = typeof b.model === 'string' ? b.model.trim().slice(0, 200) : '';
+  if (!allowedModel(model)) return { ok:false, error:'Gemini 僅允許 gemini-3.1-flash-lite' };
   const timeoutMs = b.timeoutMs === undefined || b.timeoutMs === '' ? DEFAULT_AI.timeoutMs : Number(b.timeoutMs);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600000) return { ok: false, error: '等候時間要是 1,000～600,000 毫秒' };
   const features = allOn();
   const fb = (b.features ?? {}) as Record<string, unknown>;
   for (const t of AI_TASKS) if (typeof fb[t.id] === 'boolean') features[t.id] = fb[t.id] as boolean;
-  const cfg: AiConfig = { enabled: b.enabled, endpoint, model, timeoutMs, features };
+  const cfg: AiConfig = { enabled: b.enabled, center: true, host, port, model, timeoutMs, features };
   writeFileSync(path, JSON.stringify({ _說明: 'AI 輔助設定（系統頁修改）。enabled＝false 時所有 AI 功能隱藏；AI 只給建議，要人確認才儲存。', ...cfg }, null, 2) + '\n');
   reloadAiConfig();
   return { ok: true, config: { ...AI_CONFIG } };
 }
 
-// ── AI 接口（保留，之後串接）──
+// ── AI 接口 ──
 export interface AiFile { name: string; mime: string; /** base64 */ data: string }
 export interface AiRequest {
   task: AiTaskId;
@@ -99,23 +126,47 @@ export interface AiProvider {
   /** 回傳模型的輸出（JSON 文字或已解析的物件）。 */
   complete(req: AiRequest): Promise<unknown>;
 }
-/** 目前的接口：尚未串接。 */
+/** 還沒選模型：尚未串接。 */
 export const notConnected: AiProvider = { connected: () => false, complete: async () => { throw new AiError('not_connected', 'AI 尚未串接'); } };
-/** 依設定建立接口。之後串接 AI 時改這裡（例如用 fetch 呼叫 AI_CONFIG.endpoint），其他程式不用動。 */
-export function connectProvider(_cfg: AiConfig): AiProvider { return notConnected; }
+/** 依設定建立接口：選了模型 → Ollama。 */
+export function connectProvider(cfg: AiConfig): AiProvider { return cfg.model ? ollamaProvider(cfg) : notConnected; }
 let override: AiProvider | null = null;
 /** 測試或之後串接時直接指定接口；null＝改回依設定建立。 */
 export function setAiProvider(p: AiProvider | null): void { override = p; }
 const provider = (): AiProvider => override ?? connectProvider(AI_CONFIG);
 
-export class AiError extends Error {
-  code: string;
-  constructor(code: string, msg: string) { super(msg); this.code = code; }
+export { AiError };
+
+export interface AiStatus { enabled: boolean; connected: boolean; center: boolean; host: string; port: number; model: string; timeoutMs: number; features: Record<AiTaskId, boolean>; tasks: typeof AI_TASKS }
+export function aiStatus(): AiStatus {
+  return { enabled: AI_CONFIG.enabled, connected: provider().connected(), center: AI_CONFIG.center, host: AI_CONFIG.host, port: AI_CONFIG.port, model: AI_CONFIG.model, timeoutMs: AI_CONFIG.timeoutMs, features: { ...AI_CONFIG.features }, tasks: AI_TASKS };
 }
 
-export interface AiStatus { enabled: boolean; connected: boolean; endpoint: string; model: string; timeoutMs: number; features: Record<AiTaskId, boolean>; tasks: typeof AI_TASKS }
-export function aiStatus(): AiStatus {
-  return { enabled: AI_CONFIG.enabled, connected: provider().connected(), endpoint: AI_CONFIG.endpoint, model: AI_CONFIG.model, timeoutMs: AI_CONFIG.timeoutMs, features: { ...AI_CONFIG.features }, tasks: AI_TASKS };
+/** 系統頁「載入模型」：用畫面上目前填的 主機 IP 與連接埠試連（還沒儲存也可以），沒給就用已存的設定。 */
+export async function loadModels(v: { center?: unknown; ssh?: unknown; host?: unknown; port?: unknown } = {}): Promise<{ ok: true; models: string[] } | { ok: false; error: string }> {
+  if (v.ssh || v.center === false) return { ok: false, error: CENTER_ERROR };
+  const host = v.host === undefined ? AI_CONFIG.host : v.host;
+  if (!validHost(host)) return { ok: false, error: HOST_ERROR };
+  const p = v.port === undefined ? AI_CONFIG.port : v.port;
+  if (!validPort(p)) return { ok: false, error: PORT_ERROR };
+  try { return { ok: true, models: (await listModels({ host, center: true, port: p }, Math.min(AI_CONFIG.timeoutMs, 15000))).filter(allowedModel) }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+}
+
+/** （系統頁已無「測試連線」按鈕，保留給測試用）用已儲存的設定查模型清單，再送一句固定文字（不含任何履歷資料）確認會回 JSON。 */
+export async function testAi(): Promise<{ ok: boolean; message: string }> {
+  const { model, timeoutMs } = AI_CONFIG;
+  try {
+    const models = (await listModels(AI_CONFIG, Math.min(timeoutMs, 15000))).filter(allowedModel);
+    const has = models.some((m) => m === model || m === `${model}:latest`);
+    if (!has) return { ok: false, message: `連得到 AI，但${model ? `沒有模型「${model}」` : '還沒選模型'}，請按「載入模型」選一個並儲存。可用的模型：${models.join('、') || '（沒有，請先在執行個體上 ollama pull）'}` };
+    const t0 = Date.now();
+    const raw = await ollamaProvider(AI_CONFIG).complete({ task: 'search-query', instruction: '這是連線測試。只回傳 JSON。', input: '{"text":"連線測試"}', output: '{"ok":true}', model, timeoutMs });
+    JSON.parse(String(raw));
+    return { ok: true, message: `連線成功：模型「${model}」在 ${((Date.now() - t0) / 1000).toFixed(1)} 秒內回應` };
+  } catch (e) {
+    return { ok: false, message: e instanceof AiError ? e.message : 'AI 有回應，但格式不是 JSON，請換一個模型' };
+  }
 }
 
 // ── 遮蔽：敏感欄位、Email、電話 ──
@@ -141,7 +192,6 @@ const norm = (s: string) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, '').toLowe
 const inSource = (quote: string, source: string) => !!quote && norm(source).includes(norm(quote));
 
 export interface TaskSpec { instruction: string; output: string; check: (out: Record<string, unknown>, ctx: Record<string, unknown>) => unknown }
-const ym = (s: string) => (/^\d{4}[-/.]\d{1,2}$/.test(s) ? s.replace(/[/.]/, '-').replace(/-(\d)$/, '-0$1') : '');
 const TYPES = ['正職', '兼職', '實習', '接案', '自由工作'];
 
 export const TASK_SPECS: Record<AiTaskId, TaskSpec> = {
@@ -153,16 +203,6 @@ export const TASK_SPECS: Record<AiTaskId, TaskSpec> = {
       const chs = c.channels as string[];
       return { name: str(o.name, 40), jobCode: jobs.includes(str(o.jobCode)) ? str(o.jobCode) : '', channel: chs.includes(str(o.channel)) ? str(o.channel) : '', skills: str(o.skills, 500), note: str(o.note, 300) };
     },
-  },
-  'experience-split': {
-    instruction: '把這段經歷敘述整理成逐段工作經歷。年月寫成 YYYY-MM；在職中的結束寫「仍在職」；工作性質只能是 正職／兼職／實習／接案／自由工作，沒寫就留空。不可推算原文沒有的年月。',
-    output: '{"experiences":[{"company":"","title":"","start":"YYYY-MM","end":"YYYY-MM 或 仍在職","type":"","duties":""}]}',
-    check: (o) => ({
-      experiences: arr(o.experiences, 20).map((x) => x as Record<string, unknown>).map((x) => {
-        const end = str(x.end, 20);
-        return { company: str(x.company, 80), title: str(x.title, 80), start: ym(str(x.start, 20)), end: end === '仍在職' ? '仍在職' : ym(end), type: TYPES.includes(str(x.type)) ? str(x.type) : '', duties: str(x.duties, 1000) };
-      }).filter((x) => x.company || x.title),
-    }),
   },
   ocr: {
     instruction: '讀出附件（掃描 PDF 或圖片）裡的文字，照原本的順序逐行輸出，不要改寫或摘要。',
@@ -219,6 +259,22 @@ export const TASK_SPECS: Record<AiTaskId, TaskSpec> = {
       const newPromise = (after.match(new RegExp(promise, 'g')) ?? []).some((w) => !before.includes(w));
       if (newNum || newPromise) throw new AiError('unsafe', 'AI 潤飾後加入了原文沒有的數字或承諾字眼，已不採用');
       if ((before.match(/（請填寫）/g) ?? []).length !== (after.match(/（請填寫）/g) ?? []).length) throw new AiError('unsafe', 'AI 潤飾後少了「（請填寫）」的待填處，已不採用');
+      return { subject, body };
+    },
+  },
+  'template-draft': {
+    instruction: '替招募專員寫一封信的範本（只寫主旨與內文）。只能用 {姓名}、{職缺} 兩個代入欄位。語氣自然有禮、簡短。不可寫任何數字、日期、金額，不可替公司做承諾（例如錄取、保證、資料會保留、日後會再聯絡、另行通知）。面試時間、地點、聯絡人等一律寫「（請填寫）」讓專員自己填。若提供了目前的範本與專員的要求，依要求改寫。',
+    output: '{"subject":"","body":""}',
+    check: (o, c) => {
+      const subject = str(o.subject, 200), body = str(o.body, 8000);
+      if (!subject || !body) throw new AiError('bad_output', 'AI 沒有回傳完整的主旨與內文，已不採用');
+      const all = subject + '\n' + body;
+      const bad = [...new Set([...all.matchAll(/\{([^{}\n]{1,10})\}/g)].map((m) => m[1]).filter((k) => !['姓名', '職缺'].includes(k)))];
+      if (bad.length) throw new AiError('unsafe', 'AI 用了系統不認得的欄位：' + bad.map((b) => '{' + b + '}').join('、') + '，已不採用');
+      if (!/\{姓名\}/.test(body)) throw new AiError('unsafe', 'AI 寫的內文沒有 {姓名}，已不採用');
+      if (/\d/.test(all)) throw new AiError('unsafe', 'AI 寫了數字或日期，已不採用（時間地點請用「（請填寫）」）');
+      if (/保證|承諾|一定會|必定|錄取|正式聘用|聘用您|錄用|保留|日後|未來|另行通知|後續通知|再與您聯絡|有機會/.test(all)) throw new AiError('unsafe', 'AI 寫了承諾或對外保證的字眼，已不採用');
+      if (c.kind === 'interview' && !/（請填寫）/.test(body)) throw new AiError('unsafe', 'AI 寫的面試信沒有留「（請填寫）」的時間地點，已不採用');
       return { subject, body };
     },
   },

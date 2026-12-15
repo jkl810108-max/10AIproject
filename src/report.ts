@@ -337,12 +337,23 @@ function ringSvg(slices: Slice[], size: number, inner: number, center?: [string,
   return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" font-family="Microsoft JhengHei,sans-serif">${parts.join('')}${mid}</svg>`;
 }
 const legendHtml = (items: Array<{ name: string; color: string }>, side = '') => `<div class="legend">${items.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}${side ? `<span class="cnote">${esc(side)}</span>` : ''}</div>`;
-/** 小型環形圖卡片（各管道、各職缺各一張）：標題、環形圖（中央＝總數）、三種判定的數字、補充說明。 */
-function ringCard(title: string, slices: Slice[], center: [string, string], lines: string[]): string {
-  return `<div class="rcard"><div class="rt" title="${esc(title)}">${esc(title)}</div>${ringSvg(slices, 128, 0.62, center)}${lines.filter(Boolean).map((l) => `<div class="rl">${esc(l)}</div>`).join('')}</div>`;
+/** 橫向堆疊柱狀圖（各管道、各職缺）：一列一項，柱長＝總數（同一張圖共用比例），分三段＝判定；右側寫總數，下方寫數字與補充。內嵌 SVG、不連外、列印也看得到。 */
+function hbarChart(rows: Array<{ title: string; slices: Slice[]; total: string; lines: string[] }>): string {
+  const sum = (x: Slice[]) => x.reduce((n, y) => n + y.v, 0);
+  const max = Math.max(1, ...rows.map((r) => sum(r.slices)));
+  return `<div class="hbars">${rows.map((r) => {
+    let x = 0;
+    const segs = r.slices.filter((y) => y.v).map((y) => {
+      const w = (y.v / max) * 100;
+      const rect = `<rect x="${x.toFixed(2)}%" y="0" width="${w.toFixed(2)}%" height="16" fill="${y.color}" stroke="#fff" stroke-width="2"><title>${esc(y.name)}：${y.v} ${esc(y.unit)}（${Math.round((y.v / sum(r.slices)) * 100)}%）</title></rect>`;
+      x += w;
+      return rect;
+    }).join('');
+    return `<div class="hrow"><div class="hn">${esc(r.title)}</div><div><svg class="hbar" width="100%" height="16" role="img">${segs}</svg><div class="rl">${r.lines.filter(Boolean).map(esc).join('　')}</div></div><div class="hv">${esc(r.total)}</div></div>`;
+  }).join('')}</div>`;
 }
 
-/** 主管版 HTML：樣式內嵌、不連外；只有彙總數字，沒有任何應徵者姓名或聯絡資料。一～三節以圖表呈現，數字明細表收在圖下。 */
+/** 主管版 HTML：樣式內嵌、不連外；只有彙總數字，沒有任何應徵者姓名或聯絡資料。一為圓餅圖、二與三為橫向柱狀圖，數字明細表收在圖下。 */
 export function renderManagerHtml(r: Report): string {
   const th = (...h: string[]) => `<tr>${h.map((x) => `<th>${esc(x)}</th>`).join('')}</tr>`;
   const td = (...c: Array<string | number>) => `<tr>${c.map((x) => `<td>${esc(String(x))}</td>`).join('')}</tr>`;
@@ -361,18 +372,18 @@ export function renderManagerHtml(r: Report): string {
   const tile = (label: string, v: number, unit: string) => `<div class="tile"><b>${v}</b> ${esc(unit)}<span>${esc(label)}</span></div>`;
   const ovChart = `<div class="ov">${ringSvg(ovSlices, 190, 0)}<div><div class="tile big"><b>${o.mails}</b> 封<span>收到信件</span></div><ul class="plist">${ovSlices.map((x) => `<li><i style="background:${x.color}"></i>${esc(x.name)}：<b>${x.v}</b> 封${pctOf(x.v)}</li>`).join('')}</ul></div>`
     + `<div class="tiles">${tile('履歷投遞', o.resumes, '封')}${tile('應徵者（不重複）', o.people, '人')}${tile('同事轉寄還原', o.forwarded, '封')}${tile('逾期未處理（本週收件）', o.overdueWeek, '筆')}${tile('逾期積件（上週以前）', o.overdueBacklog, '筆')}</div></div>`;
-  // 二、各管道：每個管道一張環形圖（履歷封數依判定分三塊）
+  // 二、各管道：橫向柱狀圖（一個管道一列，履歷封數依判定分三段）
   const chMetric = (c: ChannelStat) => (r.metric === 'pass_count' ? `符合 ${c.pass} 封` : `${r.metricLabel.replace(/（.*$/, '')} ${pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate)}`);
-  const chChart = (g: ChannelGroup) => legendHtml(STATUS, '中央＝履歷封數；★＝同組品質最好') + `<div class="rings">${g.channels.map((c) => ringCard(
-    (g.best?.name === c.name ? '★ ' : '') + c.name, st3(c.pass, c.pending, c.fail, '封'), [String(c.resumes), '封'],
-    [`符合 ${c.pass}・待確認 ${c.pending}・未達 ${c.fail}`, chMetric(c) + (c.small ? '（樣本少）' : '')])).join('')}</div>`;
-  // 三、各職缺：每個職缺一張環形圖（應徵人數依判定分三塊）
-  const jobChart = legendHtml([{ name: `${r.labels.available}（可約）`, color: CHART.pass }, STATUS[1], STATUS[2]], '中央＝應徵人數') + `<div class="rings">${r.jobs.map((j) => ringCard(
-    (r.scarcest?.code === j.code && o.mails ? '⚠ ' : '') + j.title, st3(j.pass, j.pending, j.fail, '人'), [String(j.people), '人'],
-    [`符合 ${j.pass}・待確認 ${j.pending}・未達 ${j.fail}`, `推薦 ${j.recommendedIn}・面試 ${j.interview}・備取 ${j.backup}・逾期 ${j.overdue}`])).join('')}</div>`;
+  const chChart = (g: ChannelGroup) => legendHtml(STATUS, '柱長＝履歷封數；★＝同組品質最好') + hbarChart(g.channels.map((c) => ({
+    title: (g.best?.name === c.name ? '★ ' : '') + c.name, slices: st3(c.pass, c.pending, c.fail, '封'), total: `${c.resumes} 封`,
+    lines: [`符合 ${c.pass}・待確認 ${c.pending}・未達 ${c.fail}`, chMetric(c) + (c.small ? '（樣本少）' : '')] })));
+  // 三、各職缺：橫向柱狀圖（一個職缺一列，應徵人數依判定分三段）
+  const jobChart = legendHtml([{ name: `${r.labels.available}（可約）`, color: CHART.pass }, STATUS[1], STATUS[2]], '柱長＝應徵人數') + hbarChart(r.jobs.map((j) => ({
+    title: (r.scarcest?.code === j.code && o.mails ? '⚠ ' : '') + j.title, slices: st3(j.pass, j.pending, j.fail, '人'), total: `${j.people} 人`,
+    lines: [`符合 ${j.pass}・待確認 ${j.pending}・未達 ${j.fail}`, `推薦 ${j.recommendedIn}・面試 ${j.interview}・備取 ${j.backup}・逾期 ${j.overdue}`] })));
   return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>招募週報 ${r.weekStart}～${r.weekEnd}</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;max-width:920px;margin:24px auto;padding:0 16px;color:#222}h1{font-size:22px}h2{font-size:17px;margin-top:26px;border-bottom:2px solid #2f5d8a;padding-bottom:4px}
-table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}.ov{display:flex;flex-wrap:wrap;gap:18px 26px;align-items:center;margin:10px 0}.plist{list-style:none;padding:0;margin:8px 0 0;font-size:14px}.plist li{margin:4px 0}.plist i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;flex:1;min-width:300px}.tile{border:1px solid #CBDED2;border-radius:8px;padding:8px 12px;font-size:13px;color:#4C6658}.tile b{font-size:22px;color:#213D33}.tile span{display:block}.tile.big{border:0;padding:0}.tile.big b{font-size:30px}.rings{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:8px 0}.rcard{border:1px solid #CBDED2;border-radius:8px;padding:8px;text-align:center;break-inside:avoid}.rt{font-weight:bold;font-size:14px;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rl{font-size:12px;color:#4C6658;margin-top:2px}svg.ring{display:block;margin:0 auto}.legend{display:flex;gap:16px;font-size:13px;margin:8px 0 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}details{margin:4px 0 10px}summary{cursor:pointer;color:#236C4D;font-size:13px}.cnote{color:#4C6658;font-size:13px}@media print{details{display:block}details>*{display:block}}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
+table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}.ov{display:flex;flex-wrap:wrap;gap:18px 26px;align-items:center;margin:10px 0}.plist{list-style:none;padding:0;margin:8px 0 0;font-size:14px}.plist li{margin:4px 0}.plist i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;flex:1;min-width:300px}.tile{border:1px solid #CBDED2;border-radius:8px;padding:8px 12px;font-size:13px;color:#4C6658}.tile b{font-size:22px;color:#213D33}.tile span{display:block}.tile.big{border:0;padding:0}.tile.big b{font-size:30px}.hbars{margin:8px 0}.hrow{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:start;padding:5px 0;border-bottom:1px solid #eef3ef;break-inside:avoid}.hn{font-weight:bold;font-size:14px}.hv{text-align:right;font-size:14px}.hbar{display:block;margin-top:3px}.rl{font-size:12px;color:#4C6658;margin-top:2px}svg.ring{display:block;margin:0 auto}.legend{display:flex;gap:16px;font-size:13px;margin:8px 0 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}details{margin:4px 0 10px}summary{cursor:pointer;color:#236C4D;font-size:13px}.cnote{color:#4C6658;font-size:13px}@media print{details{display:block}details>*{display:block}}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
 <h1>招募週報</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}（統計截止日 ${r.asOf} ${r.labels.week}）　製表日：${r.generatedAt}</p>
 <div class="note">本週報只含彙總數字，不含任何應徵者姓名、聯絡資料，也不含任何受保護的個人屬性（系統依規定不保存）。標示「暫定」的定義尚待招募專員與用人主管確認。</div>
 ${r.overview.mails ? '' : '<p class="note"><b>本期沒有收到信件</b>：不列最缺人的職缺與刊登建議。</p>'}

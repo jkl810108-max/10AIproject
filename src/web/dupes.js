@@ -158,7 +158,7 @@
           if (re) { rowErr(cell, re, parts.end); return; }
           if (needReason(w)) return;
           send(ch, w.value, where);
-        }, x.added ? () => { if (confirm('刪除這段人工新增的經歷？（年資與判定會重新計算）')) send([...Object.keys(PART), 'duties'].map((k) => ({ field: base + ':' + k, value: '' })), w.value, where); }
+        }, x.added ? async () => { if (await ask('刪除這段人工新增的經歷？（年資與判定會重新計算）')) send([...Object.keys(PART), 'duties'].map((k) => ({ field: base + ':' + k, value: '' })), w.value, where); }
           : fixed.length ? () => send(fixed.map((k) => ({ field: base + ':' + k, value: '' })), w.value, where) : null, '', x.added ? '刪除這段' : ''));
     });
     // F1（2026-12-08）新增一段經歷：系統沒解析出逐段經歷（例如經歷是敘述文字、年資顯示「待確認」）時由人資補上；儲存後年資、判定與排序重新計算
@@ -168,20 +168,6 @@
         duties: el('textarea', { value: t.experiences.length ? '' : (t.freeText || ''), rows: 3, placeholder: '工作內容（判定看這裡有沒有提到條件的關鍵字，例如 Java）', style: 'width:100%;box-sizing:border-box' }) };
       const w = why();
       const cell = el('td', {}, el('div', { className: 'bar', style: 'flex-wrap:wrap;gap:4px' }, parts.company, parts.title, parts.start, el('span', { textContent: '～' }), parts.end, parts.type), parts.duties);
-      // AI 輔助（2026-12-14）：把經歷敘述整理成逐段，點「填入這一段」帶到上面的欄位；仍要填理由、按「新增」才存
-      const aiOut = el('div');
-      cell.append(window.aiBtn('experience-split', 'AI 整理成逐段', async (bt) => {
-        const x = await window.aiCall('experience-split', { text: parts.duties.value || t.freeText || '' }, bt);
-        if (!x.ok) return;
-        const list = x.result.experiences || [];
-        aiOut.replaceChildren(el('div', { className: 'aibox' }, window.aiNote('AI 整理出 ' + list.length + ' 段經歷（請逐段核對原文；一次新增一段）'),
-          ...list.map((e) => el('div', { className: 'bar', style: 'margin:3px 0' }, el('span', { textContent: [e.company, e.title].filter(Boolean).join('／') + '（' + (e.start || '起始不明') + '～' + (e.end || '結束不明') + (e.type ? '，' + e.type : '') + '）' }),
-            el('button', { type: 'button', textContent: '填入這一段', onclick: () => {
-              parts.company.value = e.company || ''; parts.title.value = e.title || ''; parts.start.value = e.start || ''; parts.end.value = e.end || '';
-              parts.type.value = e.type === '接案' || e.type === '自由工作' ? '接案/自由工作' : (e.type || '正職'); parts.duties.value = e.duties || '';
-              parts.start.dispatchEvent(new Event('input'));
-            } })))));
-      }), aiOut);
       watchRange(parts, cell);
       return el('tr', {}, el('th', { textContent: '＋ 新增一段經歷', style: TH }),
         cell,
@@ -205,7 +191,7 @@
       back = el('div', { className: 'bar', style: 'flex-wrap:wrap' }, el('b', { textContent: '這封不是履歷？' }), w, el('button', { textContent: '退回無法判別', onclick: async () => {
         if (!w.value.trim()) { rowErr(back, '請填理由（為什麼這封不是履歷）', w); return; }
         rowErr(back, '');
-        if (!confirm('把「' + t.name + '」這封信退回「無法判別」？\n退回後不再列為履歷（覆核紀錄會保留），可在郵件匣按「改回履歷」。')) return;
+        if (!await ask('把「' + t.name + '」這封信退回「無法判別」？\n退回後不再列為履歷（覆核紀錄會保留），可在郵件匣按「改回履歷」。')) return;
         const j = await post('/api/resume-return', { sha256: t.sha, reason: w.value }, { cell: back, focus: w });
         if (j.ok) { await load(); search(); }
       } }));

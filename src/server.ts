@@ -35,7 +35,7 @@ import type { MailAction } from './mails.ts';
 import { getPolicyForEdit, restorePolicy, savePolicy } from './policy-edit.ts';
 import { POLICY } from './policy.ts';
 import { retentionDue } from './retention.ts';
-import { aiStatus, saveAiConfig } from './ai.ts';
+import { pairAi, aiStatus, loadModels, saveAiConfig, testAi } from './ai.ts';
 import { aiRun } from './ai-tasks.ts';
 import { isResumeFile, wrapResumeFile } from './lib/resume-file.ts';
 import { CHANNELS, listManualResumes, returnResume, saveManualResume, undoManualResume, undoReturnResume } from './manual-resume.ts';
@@ -167,11 +167,23 @@ export function createReviewServer(opts: string | Ctx): Server {
       }
       // AI 輔助（2026-12-14）：系統頁的開關與設定；各功能 POST /api/ai/<功能>，只回建議，不寫入任何資料
       if (req.method === 'GET' && url.pathname === '/api/ai') return send(res, 200, aiStatus());
+      if (req.method === 'POST' && url.pathname === '/api/ai-pair') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        return send(res, 200, await pairAi(JSON.parse(await readBody(req))));
+      }
       if (req.method === 'POST' && url.pathname === '/api/ai-config') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const r = saveAiConfig(JSON.parse(await readBody(req)));
         if (r.ok) { const a = aiStatus(); logSystem(db, 'AI 設定', a.enabled ? '使用 AI 輔助' : '不使用 AI 輔助'); }
         return send(res, r.ok ? 200 : 400, r.ok ? { ok: true, status: aiStatus() } : r);
+      }
+      if (req.method === 'POST' && url.pathname === '/api/ai-models') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        return send(res, 200, await loadModels(JSON.parse(await readBody(req) || '{}') as { center?: unknown; ssh?: unknown; host?: unknown; port?: unknown }));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/ai-test') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        return send(res, 200, await testAi());
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/ai/')) {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
@@ -220,7 +232,9 @@ export function createReviewServer(opts: string | Ctx): Server {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
         const root = inboxDirOf(ctx.dbPath);
         if (!existsSync(root) || !readdirSync(root).length) return send(res, 400, { ok: false, error: '資料不是從網頁匯入的，系統裡沒有信件副本，無法立即建立應徵紀錄。' });
-        const body = JSON.parse(await readBody(req)) as { items?: Array<{ key?: unknown; jobCode?: unknown }>; reason?: unknown };
+        const body = JSON.parse(await readBody(req)) as { items?: Array<{ key?: unknown; jobCode?: unknown }>; reason?: unknown; decision?: unknown };
+        const decision = body.decision === undefined ? '面試' : String(body.decision);
+        if (!['面試', '備取', '不適合'].includes(decision)) return send(res, 400, { ok: false, error: '決定只能是：面試、備取、不適合' });
         const r = createTransfers(db, body.items ?? [], body.reason);
         if (!r.ok) return send(res, 400, r);
         importInbox(ctx.dbPath);
@@ -230,9 +244,9 @@ export function createReviewServer(opts: string | Ctx): Server {
           const k = db.prepare('SELECT candidate_key k FROM submissions WHERE file = ?').get(c.file) as { k: string } | undefined;
           if (k) keys.push(k.k); else missing.push(c.name);
         }
-        const sv = saveReviews(db, [...new Set(keys)].map((key) => ({ key, decision: '面試', reason: '跨職缺推薦轉入面試：' + String(body.reason ?? '').trim() })));
-        if (!sv.ok) return send(res, 200, { ok: false, rebuilt: true, error: '已建立應徵紀錄，但標「面試」失敗：' + sv.error + '。請到「履歷覆核」手動標。' });
-        return send(res, 200, { ok: true, rebuilt: true, count: keys.length, message: `已為 ${keys.length} 位建立應徵紀錄並標為「面試」` + (missing.length ? `；${missing.join('、')} 的應徵紀錄沒有產生（原履歷可能已不在），請到「履歷覆核」確認` : '') });
+        const sv = saveReviews(db, [...new Set(keys)].map((key) => ({ key, decision, reason: '跨職缺推薦轉入' + decision + '：' + String(body.reason ?? '').trim() })));
+        if (!sv.ok) return send(res, 200, { ok: false, rebuilt: true, error: '已建立應徵紀錄，但標「' + decision + '」失敗：' + sv.error + '。請到「履歷覆核」手動標。' });
+        return send(res, 200, { ok: true, rebuilt: true, count: keys.length, message: `已為 ${keys.length} 位建立應徵紀錄並標為「${decision}」` + (missing.length ? `；${missing.join('、')} 的應徵紀錄沒有產生（原履歷可能已不在），請到「履歷覆核」確認` : '') });
       }
       if (req.method === 'POST' && url.pathname === '/api/mail-to-resume') {
         if (!guard()) return send(res, 403, { error: '請求來源不允許' });
@@ -441,7 +455,6 @@ body{margin:0;background:#f1f5f9;color:#1e293b}
 .tab[data-p="p13"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z'/></svg>")}
 .tab[data-p="p20"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg>")}
 .homebtn{display:flex;gap:10px;align-items:center;background:transparent;border:0;border-radius:8px;padding:2px;color:inherit;text-align:left;cursor:pointer}.homebtn:hover{background:#21503f}
-details.mfold{border:1px solid var(--line);border-radius:10px;padding:6px 14px;margin:0 0 10px;background:#fbfdf9}details.mfold>summary{font-size:16px}details.mfold>.ops{border:0;margin:0;padding:0}
 .bar[hidden]{display:none}
 .pcard{border:1px solid var(--line);border-radius:12px;background:#fff;padding:4px 18px 12px;margin:0 0 14px}.pcard h2{font-size:16px;color:var(--accent);margin:12px 0 4px}
 .prow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.prow select{max-width:100%}.ptag:not(:empty){display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;background:#fff1d6;color:#8a5a00;font-size:12px;line-height:20px}
@@ -449,8 +462,14 @@ details.mfold{border:1px solid var(--line);border-radius:10px;padding:6px 14px;m
 /* 第二層分頁：底線樣式，和主按鈕（方框）區分 */
 .jhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 6px}.jhead h2,.jhead h3{margin:0;min-width:58%}.jhead .bar{margin:0}
 .bar.subtabs{gap:2px;margin:0 0 10px;border-bottom:1px solid var(--line)}.bar.subtabs button,.bar.subtabs button:hover{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;box-shadow:none;margin:0 0 -1px;padding:5px 14px;font-size:14px;color:#4C6658}.bar.subtabs button:hover{color:var(--accent)}.bar.subtabs button.primary,.bar.subtabs button.primary:hover{background:none;border-bottom-color:var(--accent);color:var(--accent);font-weight:bold}
+/* 第二層子分頁：膠囊樣式，與第一層的底線分頁區別（2026-12-15 操作紀錄） */
+.subpills{gap:6px;margin:0 0 10px;padding:0;border:0;background:none}
+.subpills button,.bar.subpills button:hover{background:#fff;border:1px solid var(--line);border-radius:999px;box-shadow:none;margin:0;padding:3px 14px;font-size:13px;color:#4C6658}
+.subpills button:hover{border-color:var(--accent);color:var(--accent)}
+.subpills button.primary,.bar.subpills button.primary:hover{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:normal}
+.aimark{margin-left:-6px;color:#9fe0b8}.subtabs .aimark{margin-left:4px;color:var(--accent)}details.rsq>summary{cursor:pointer;font-weight:bold;color:var(--accent);list-style-position:inside}details.rsq[open]>summary{margin-bottom:10px}
 .howto{list-style:none;margin:0;padding:0;max-width:520px;counter-reset:how}.howto li{counter-increment:how;margin:0 0 8px}.howto button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font-size:16px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);cursor:pointer}.howto button::before{content:counter(how);flex:none;width:26px;height:26px;line-height:26px;text-align:center;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:700}.howto button::after{content:'ⓘ';margin-left:auto;color:var(--accent)}.howto button:hover{background:var(--soft)}
-.tab[data-p="p9"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>")}.tab[data-p="p17"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>")}.qa{margin:8px 0 10px;line-height:1.6}.qa b{color:var(--accent)}.tab:hover{background:#273244}.rvcell select,.rvcell input:not([type=checkbox]){width:100%;box-sizing:border-box;margin-bottom:3px}.rvbtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.boottip{position:fixed;right:16px;bottom:16px;z-index:60;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.3);display:flex;gap:10px;align-items:center;font-size:14px}.boottip[hidden]{display:none}.boottip button{padding:3px 10px}.subsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}.acts{white-space:nowrap}.acts button{padding:4px 9px;margin-right:4px}.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.nowrap{white-space:nowrap}#rtable th,#rtable td{padding-left:5px;padding-right:5px}#rtable th{font-size:12.5px}.rvline{display:flex;gap:4px;align-items:center;margin-bottom:3px}.rvline>*{margin:0!important}.rvline select{flex:0 0 38%}.rvline input:not([type=checkbox]){flex:1;min-width:0}.rvline label{white-space:nowrap;font-size:13px}.rvline button{white-space:nowrap;padding:4px 8px}.rvmsg{margin-top:3px;font-size:13px}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;padding:10px 18px;border-radius:10px;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(15,23,42,.3)}.toast.ok{background:#15803d}.toast.err{background:#b91c1c}.toast[hidden]{display:none}.advsec{border-top:2px solid #e2e8f0;margin-top:20px;padding-top:4px}
+.tab[data-p="p9"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5'/><path d='M3 12c0 1.7 4 3 9 3s9-1.3 9-3'/></svg>")}.tab[data-p="p17"]::before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01'/></svg>")}.qa{margin:8px 0 10px;line-height:1.6}.qa b{color:var(--accent)}.tab:hover{background:#273244}.boottip{position:fixed;right:16px;bottom:16px;z-index:60;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.3);display:flex;gap:10px;align-items:center;font-size:14px}.boottip[hidden]{display:none}.boottip button{padding:3px 10px}.acts{white-space:nowrap}.acts button{padding:4px 9px;margin-right:4px}.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.nowrap{white-space:nowrap}#rtable th,#rtable td{padding-left:5px;padding-right:5px}#rtable th{font-size:12.5px}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;padding:10px 18px;border-radius:10px;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(15,23,42,.3)}.toast.ok{background:#15803d}.toast.err{background:#b91c1c}.toast[hidden]{display:none}
 .tab.on{background:#2b3b5c;color:#fff;box-shadow:inset 3px 0 0 #5b8cff}
 .main{margin-left:236px;padding:18px 28px 28px}
 .crumb{color:#64748b;font-size:14px;margin:4px 0 14px}.crumb span{margin:0 10px}.crumb b{color:#1e293b}
@@ -513,7 +532,7 @@ select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:ho
 .pinbtn{display:none}
 @media (max-width:1279px){.brand{flex:none}.pinbtn{display:inline-flex;align-items:center;gap:4px;margin-left:10px;background:transparent;color:#e3f3ea;border:1px solid #3d6e5a;border-radius:8px;padding:4px 10px;font-size:13px;white-space:nowrap;cursor:pointer}.pinbtn:hover{background:#21503f}.pinbtn[aria-pressed="true"]{background:#2f6d53;color:#fff;border-color:#a6e3c2}
 body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}html:has(body.pinned){scroll-padding-top:130px}}
-.aibtn{display:none;border:1px dashed var(--accent);color:var(--accent);background:#f3faf5;white-space:nowrap}body.ai-on .aibtn{display:inline-block}body.ai-off-resume-fields .aibtn-resume-fields,body.ai-off-experience-split .aibtn-experience-split,body.ai-off-ocr .aibtn-ocr,body.ai-off-mail-class .aibtn-mail-class,body.ai-off-evidence .aibtn-evidence,body.ai-off-employment-type .aibtn-employment-type,body.ai-off-summary .aibtn-summary,body.ai-off-mail-polish .aibtn-mail-polish,body.ai-off-search-query .aibtn-search-query,body.ai-off-talent-similar .aibtn-talent-similar,body.ai-off-rules-draft .aibtn-rules-draft,body.ai-off-synonyms .aibtn-synonyms{display:none!important}.ainote{color:#5b4a9e;font-size:12px;margin:4px 0}.aibox{border:1px dashed #b9a7e6;border-radius:8px;padding:6px 10px;margin:6px 0;background:#faf8ff}details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);padding:4px 0}details.sfold[open]>summary{margin-bottom:6px;border-bottom:1px solid var(--line,#CBDED2)}</style></head><body>
+.aibtn{display:none;border:1px dashed var(--accent);color:var(--accent);background:#f3faf5;white-space:nowrap}body.ai-on .aibtn{display:inline-block}body.ai-off-resume-fields .aibtn-resume-fields,body.ai-off-ocr .aibtn-ocr,body.ai-off-mail-class .aibtn-mail-class,body.ai-off-evidence .aibtn-evidence,body.ai-off-employment-type .aibtn-employment-type,body.ai-off-summary .aibtn-summary,body.ai-off-mail-polish .aibtn-mail-polish,body.ai-off-template-draft .aibtn-template-draft,body.ai-off-search-query .aibtn-search-query,body.ai-off-talent-similar .aibtn-talent-similar,body.ai-off-rules-draft .aibtn-rules-draft,body.ai-off-synonyms .aibtn-synonyms{display:none!important}.ainote{color:#5b4a9e;font-size:12px;margin:4px 0}.aibox{border:1px dashed #b9a7e6;border-radius:8px;padding:6px 10px;margin:6px 0;background:#faf8ff}details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);padding:4px 0}details.sfold[open]>summary{margin-bottom:6px;border-bottom:1px solid var(--line,#CBDED2)}</style></head><body>
 <aside class="side"><div class="brand"><button type="button" class="homebtn" data-go="p19" title="回首頁"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span></button><button type="button" class="pinbtn" id="pinbtn" aria-pressed="false" title="選單在上方時，讓選單固定在畫面頂端，往下捲也看得到">📌 釘選選單</button></div>
 <!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝上方切換匯入資料／無法判別／人工履歷／履歷修正／垃圾桶；處理與修正紀錄在「系統」組的操作紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><div class="grp">設定</div><button class="tab" data-p="p8">評分設定</button><button class="tab" data-p="p13">規則設定</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p20">操作紀錄</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><button class="tab" data-p="p17">Q&amp;A</button></nav></aside>
 <main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
@@ -537,7 +556,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div class="rkpis" id="rkpis" aria-label="統計"></div>
 <div class="wb"><div class="wbmain">
 <!-- 2026-12-11 依使用者要求：原本的搜尋框與下方「進階搜尋」合併成一個多行關鍵字框，結果就在這張表（多一欄「命中」，點開看原文）。id 仍叫 p7，舊的 showPage('p7') 會捲到這裡 -->
-<div id="p7" class="rsq">
+<details id="p7" class="rsq" open><summary>搜尋與篩選</summary>
 <div class="rsqgrid">
 <label>職缺<select id="rjob"><option value="">全部</option></select></label>
 <label>管道<select id="rch"><option value="">全部</option></select></label>
@@ -554,7 +573,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <details id="rscope"><summary>搜尋範圍（預設不含自我推薦、連結）</summary><div id="rscopes"></div></details>
 <label title="有條件沒命中的人也列出來，在「命中」欄看每個人命中哪些"><input type="checkbox" id="rall"> 也列出沒有全部命中的人</label><span class="msg" id="rsmsg"></span></div>
 <div class="rsqtop"><textarea id="rq" rows="2" aria-label="關鍵字" placeholder="搜尋姓名、技能、經歷內容…　每行一個條件；同義詞用「|」或「或」隔開，例如 SQL | MySQL"></textarea>
-<div class="rsqbtns"><button id="rgo" class="primary" type="button" title="用目前的條件搜尋（Ctrl+Enter 也可以）">搜尋</button><button id="rreset" type="button" title="清掉關鍵字與所有篩選條件">清除</button></div></div></div>
+<div class="rsqbtns"><button id="rgo" class="primary" type="button" title="用目前的條件搜尋（Ctrl+Enter 也可以）">搜尋</button><button id="rreset" type="button" title="清掉關鍵字與所有篩選條件">清除</button></div></div></details>
 <div class="rsqlist"><span class="msg" id="rcount"></span><button id="rcols" type="button" title="選擇要顯示的欄位、調整順序">欄位檢視</button></div>
 <div class="wrap fit8" id="rwrap"><table id="rtable" class="fx"><colgroup><col style="width:8%"><col style="width:5.5%"><col style="width:16%"><col style="width:8.5%"><col style="width:6%"><col style="width:6.5%"><col style="width:5.5%"><col style="width:5%"><col style="width:5%"><col style="width:7%"><col style="width:7%"><col style="width:5%"><col style="width:6.5%"><col style="width:5.5%"></colgroup><thead><tr><th>職缺</th><th>姓名</th><th>聯絡資料</th><th>投遞</th><th>學歷</th><th>正職年資</th><th>技能</th><th>證照</th><th>語言</th><th>期望薪資</th><th>可到職日</th><th>作品集</th><th>工作經歷</th><th>提醒</th></tr></thead><tbody id="rrows"></tbody></table></div>
 </div><aside class="wbside" id="rdetail" aria-live="polite" aria-label="所選候選人"></aside></div>
@@ -562,7 +581,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div id="p3" class="page" hidden>
 <h1>郵件匣</h1>
 <!-- 2026-12-07 依使用者要求：郵件匣＝匯入資料＋無法判別郵件＋履歷修正（容器 p3，履歷修正仍是 #p6） -->
-<div class="bar" id="mailsw"><button type="button" data-mail="imp">匯入資料</button><button type="button" data-mail="unk">無法判別</button><button type="button" data-mail="conv">人工履歷</button><button type="button" data-mail="fix">履歷修正</button><button type="button" data-mail="trash">垃圾桶</button></div>
+<div class="bar subtabs" id="mailsw"><button type="button" data-mail="imp">匯入資料</button><button type="button" data-mail="unk" data-ai="mail-class,resume-fields,ocr">無法判別</button><button type="button" data-mail="conv">人工履歷</button><button type="button" data-mail="fix">履歷修正</button><button type="button" data-mail="trash">垃圾桶</button></div>
 <div class="mailpane" data-mail="imp">
 <div id="status" class="msg"></div>
 <input type="file" id="pick" multiple accept=".eml,.pdf,.docx" hidden>

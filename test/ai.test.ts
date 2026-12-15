@@ -28,7 +28,7 @@ const post = async (path: string, body: unknown, headers: Record<string, string>
   const r = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
   return { status: r.status, j: (await r.json()) as Record<string, any> };
 };
-const ON = { enabled: true, endpoint: '', model: '', timeoutMs: 5000, features: {} };
+const ON = { enabled: true, port: 11435, model: '', timeoutMs: 5000, features: {} };
 /** 假的 AI 接口：記下收到的請求，依任務回傳指定內容。 */
 const seen: AiRequest[] = [];
 const fake = (reply: (r: AiRequest) => unknown) => setAiProvider({ connected: () => true, complete: async (r) => { seen.push(r); return reply(r); } });
@@ -59,16 +59,17 @@ describe('AI 輔助：預設關閉、系統頁設定', () => {
   it('POST 要有 X-Requested-By；沒有的功能回 404', async () => {
     assert.equal((await post('/api/ai/search-query', {}, { 'Content-Type': 'application/json' })).status, 403);
     assert.equal((await post('/api/ai-config', ON, { 'Content-Type': 'application/json' })).status, 403);
+    assert.equal((await post('/api/ai-models', {}, { 'Content-Type': 'application/json' })).status, 403);
     assert.equal((await post('/api/ai/hack', {})).status, 404);
   });
-  it('儲存設定：位址要是網址；存到暫存的 ai.json；開啟後尚未串接 → 「AI 尚未串接」', async () => {
-    assert.equal((await post('/api/ai-config', { ...ON, endpoint: 'ftp://x' })).status, 400);
+  it('儲存設定：連接埠要在範圍內；存到暫存的 ai.json；沒填模型＝尚未串接 → 「AI 尚未串接」', async () => {
+    assert.equal((await post('/api/ai-config', { ...ON, port: 80 })).status, 400);
     assert.equal((await post('/api/ai-config', { ...ON, timeoutMs: 5 })).status, 400);
-    const r = await post('/api/ai-config', { ...ON, endpoint: 'https://ai.example.com/v1', model: 'm1' });
+    const r = await post('/api/ai-config', { ...ON, port: 11500, model: '' });
     assert.equal(r.j.ok, true);
     assert.equal(r.j.status.enabled, true);
     assert.ok(existsSync(aiFile));
-    assert.equal(JSON.parse(readFileSync(aiFile, 'utf8')).endpoint, 'https://ai.example.com/v1');
+    assert.equal(JSON.parse(readFileSync(aiFile, 'utf8')).port, 11500);
     const x = await post('/api/ai/search-query', { text: 'Java' });
     assert.deepEqual([x.j.ok, x.j.code, x.j.error], [false, 'not_connected', 'AI 尚未串接']);
   });
@@ -76,7 +77,8 @@ describe('AI 輔助：預設關閉、系統頁設定', () => {
     await post('/api/ai-config', { ...ON, features: { 'search-query': false } });
     fake(() => ({ conditions: ['Java'] }));
     assert.equal((await post('/api/ai/search-query', { text: 'Java' })).j.code, 'feature_off');
-    assert.equal((await post('/api/ai/experience-split', { text: '2020 年在甲公司當工程師' })).j.ok, true);
+    fake(() => ({ subject: '您好', body: '{姓名} 您好' }));
+    assert.equal((await post('/api/ai/mail-polish', { subject: '您好', body: '{姓名} 您好' })).j.ok, true);
     await post('/api/ai-config', ON);
   });
 });
@@ -113,10 +115,17 @@ describe('AI 輔助：送出前遮蔽、輸出檢查', () => {
     assert.equal(ok.j.ok, true);
     assert.match(ok.j.result.body, /誠摯邀請/);
   });
-  it('經歷整理：年月統一成 YYYY-MM、工作性質只接受認得的值', async () => {
-    fake(() => ({ experiences: [{ company: '甲公司', title: '工程師', start: '2020/3', end: '仍在職', type: '正職', duties: '開發' }, { company: '乙', title: '', start: '很久以前', end: '2019.12', type: '外星職' }] }));
-    const r = await post('/api/ai/experience-split', { text: '甲公司工程師 2020/3 至今；乙公司' });
-    assert.deepEqual(r.j.result.experiences.map((e: any) => [e.start, e.end, e.type]), [['2020-03', '仍在職', '正職'], ['', '2019-12', '']]);
+  it('信件範本草稿：只能用 {姓名}{職缺}、不可有數字與承諾字眼、面試信要留（請填寫）', async () => {
+    const ask = { kind: 'interview', note: '語氣親切', subject: '面試邀約｜{職缺}', body: '{姓名} 您好' };
+    fake(() => ({ subject: '面試邀約｜{職缺}', body: '{姓名} 您好：\n誠摯邀請您面試。\n時間：（請填寫）' }));
+    const ok = await post('/api/ai/template-draft', ask);
+    assert.equal(ok.j.ok, true);
+    assert.match(ok.j.result.body, /誠摯邀請/);
+    for (const [body, why] of [['{姓名} 您好，{公司} 邀請您。（請填寫）', '不認得的欄位'], ['{姓名} 您好，10 月 8 日面試。（請填寫）', '數字'], ['{姓名} 您好，保證錄取。（請填寫）', '承諾'], ['{姓名} 您好，誠摯邀請您面試。', '面試信沒有待填處'], ['您好，誠摯邀請您面試。（請填寫）', '沒有 {姓名}']] as const) {
+      fake(() => ({ subject: '面試邀約｜{職缺}', body }));
+      assert.equal((await post('/api/ai/template-draft', ask)).j.code, 'unsafe', why);
+    }
+    assert.equal((await post('/api/ai/template-draft', { ...ask, kind: 'other' })).j.ok, false);
   });
   it('職缺說明產生條件草稿：只留有名稱與關鍵字的條件', async () => {
     fake(() => ({ must: [{ label: '會 SQL', groups: [['SQL', 'MySQL']] }, { label: '', groups: [['x']] }], bonus: [{ label: '雲端', groups: [] }] }));
@@ -199,8 +208,8 @@ describe('AI 輔助：畫面掛點（AI 關閉時都隱藏，不影響原本功�
   });
   it('12 項功能在各頁都有按鈕', async () => {
     const where: Record<string, string> = {
-      'resume-fields': 'mails', ocr: 'common', 'mail-class': 'mails', 'experience-split': 'dupes', evidence: 'judge', summary: 'judge',
-      'mail-polish': 'judge', 'talent-similar': 'judge', 'search-query': 'resumes', 'employment-type': 'resumes', 'rules-draft': 'rules', synonyms: 'rules',
+      'resume-fields': 'mails', ocr: 'common', 'mail-class': 'mails', evidence: 'judge', summary: 'judge',
+      'mail-polish': 'judge', 'talent-similar': 'judge', 'search-query': 'resumes', 'employment-type': 'resumes', 'rules-draft': 'rules', synonyms: 'rules', 'template-draft': 'policy',
     };
     assert.deepEqual(Object.keys(where).sort(), AI_TASKS.map((t) => t.id).sort());
     for (const [task, file] of Object.entries(where)) {

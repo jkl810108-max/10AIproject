@@ -1,7 +1,7 @@
 // 「操作紀錄」分頁（p20，2026-12-14 依使用者要求）：上方按類別切換，第二排按種類切換（一次一張表，不混在一起），可取消、可還原的項目沿用原本畫面的功能與按鈕（2026-12-14 由各頁併入）。
 (function () {
   const page = $('#p20');
-  const bar = el('div', { className: 'bar', style: 'margin:8px 0 28px' });
+  const bar = el('div', { className: 'bar subtabs', style: 'margin:8px 0 14px' });
   const body = el('div');
   page.append(el('h1', { textContent: '操作紀錄' }), bar, body);
   let cur = 'review';
@@ -42,7 +42,7 @@
         sections.forEach((x, k) => { x.hidden = k !== i; picks[k].classList.toggle('primary', k === i); picks[k].setAttribute('aria-pressed', String(k === i)); });
       };
       pick(sub[c.id] || 0);
-      return el('div', {}, el('div', { className: 'bar subtabs' }, ...picks), ...sections);
+      return el('div', {}, el('div', { className: 'bar subpills' }, ...picks), ...sections);
     });
     const buttons = cats.map((c) => el('button', { type: 'button', textContent: c.name + '（' + c.tables.reduce((n, t) => n + t.rows.length, 0) + '）', onclick: () => show(c.id) }));
     const show = (id) => {

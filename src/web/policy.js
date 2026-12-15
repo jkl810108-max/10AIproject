@@ -27,7 +27,7 @@
   const catOf = (g) => { const i = CATS.findIndex(([, gs]) => gs.includes(g)); return i < 0 ? CATS.length - 1 : i; };
   let cur = 0;
   let tpl = 0; // 信件範本目前看的子分頁，重畫時保留
-  const catBar = el('div', { className: 'bar', style: 'margin:6px 0 10px' });
+  const catBar = el('div', { className: 'bar subtabs', style: 'margin:6px 0 10px' });
   const sums = []; // [類型按鈕, 類型名稱, 該類型的選項]
 
   page.append(el('h1', { textContent: '規則設定' }),
@@ -91,16 +91,29 @@
         return box;
       });
       const back = el('button', { textContent: '改回原本的範本', onclick: () => parts.forEach((o, i) => { V[o.key] = meta.defaults[o.key]; inputs[i].value = str(V[o.key]); mark(); }) });
+      // AI 輔助（2026-12-15）：依專員的要求產生這封信的範本草稿；只列出來，按「套用」才放進上面的欄位，仍要按「儲存」才生效
+      const kind = { rejectSubject: 'reject', interviewSubject: 'interview', backupSubject: 'backup' }[subKey];
+      const aiOut = el('div');
+      const aiB = window.aiBtn('template-draft', 'AI 依需求產生草稿', async (bt) => {
+        const note = await askText('想要什麼語氣或重點？（可留白；AI 會參考上面目前的範本改寫）');
+        if (note === null) return;
+        const x = await window.aiCall('template-draft', { kind, note, subject: V[subKey], body: V[bodyKey] }, bt);
+        if (!x.ok) return;
+        aiOut.replaceChildren(el('div', { className: 'aibox' }, window.aiNote('AI 產生的草稿（只是建議；套用後仍要按「儲存」才會生效，請自己確認沒有替公司做承諾）'),
+          el('div', { style: 'margin-top:4px' }, el('b', { textContent: '主旨：' }), x.result.subject),
+          el('pre', { style: 'white-space:pre-wrap;font:inherit;margin:4px 0', textContent: x.result.body }),
+          el('button', { type: 'button', textContent: '套用到上面的範本', onclick: () => { V[subKey] = x.result.subject; V[bodyKey] = x.result.body; inputs[0].value = x.result.subject; inputs[1].value = x.result.body; mark(); aiOut.replaceChildren(); } })));
+      });
       const changed = parts.some((o) => !same(meta.values[o.key], meta.defaults[o.key]));
       return [title, el('div', {},
         changed ? el('div', { className: 'dim', style: 'font-size:12px', textContent: '目前已不是原本的範本' }) : '',
         ...parts.flatMap((o, i) => { const m = el('span', { className: 'ptag' }); marks.push([o, m]); return [el('div', { style: 'margin-top:6px' }, i ? '內文 ' : '主旨 ', m), inputs[i]]; }),
-        el('div', { className: 'bar', style: 'margin-top:4px' }, back))];
+        el('div', { className: 'bar', style: 'margin-top:4px' }, back, aiB), aiOut)];
     };
     const rowsOf = (opts) => opts.filter((o) => !LETTERS.some(([, b]) => b === o.key)).map((o) => { const l = LETTERS.find(([a]) => a === o.key); return l ? letterRow(l) : optRow(o); });
     // 信件範本用底線子分頁切換（2026-12-14 依使用者要求）
     const tplCard = (items) => {
-      const btns = items.map(([name], i) => el('button', { type: 'button', textContent: name, onclick: () => pick(i) }));
+      const btns = items.map(([name], i) => el('button', { type: 'button', textContent: name, 'data-ai': /^(婉拒信|面試信|備取信)範本$/.test(name) ? 'template-draft' : undefined, onclick: () => pick(i) }));
       const pick = (i) => { tpl = i; items.forEach(([, v], k) => { v.hidden = k !== i; btns[k].classList.toggle('primary', k === i); btns[k].setAttribute('aria-pressed', String(k === i)); }); };
       pick(tpl < items.length ? tpl : 0);
       return el('section', { className: 'pcard' }, el('div', { className: 'bar subtabs' }, ...btns), ...items.map(([, v]) => v));
@@ -113,7 +126,7 @@
       el('button', { textContent: '到評分設定', style: 'margin-top:8px', onclick: () => window.showPage('p8') })));
     const views = panes.map((cards) => el('div', {}, ...cards));
     const show = (i) => { cur = i; views.forEach((v, k) => { v.hidden = k !== i; }); sums.forEach(([b], k) => { b.classList.toggle('primary', k === i); b.setAttribute('aria-pressed', String(k === i)); }); };
-    CATS.forEach(([name], i) => sums.push([el('button', { type: 'button', onclick: () => show(i) }), name, meta.options.filter((o) => catOf(o.group) === i)]));
+    CATS.forEach(([name], i) => sums.push([el('button', { type: 'button', 'data-ai': name === '信件範本' ? 'template-draft' : undefined, onclick: () => show(i) }), name, meta.options.filter((o) => catOf(o.group) === i)]));
     catBar.replaceChildren(...sums.map(([b]) => b));
     body.replaceChildren(...views);
     mark();

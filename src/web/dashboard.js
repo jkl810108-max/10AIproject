@@ -16,9 +16,6 @@
   document.head.append(el('style', { textContent: [
     '#p10 .dhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}',
     '#p10 .dsub{color:#64748b;font-size:13px;margin:2px 0 14px}',
-    '#p10 .seg{display:inline-flex;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden}',
-    '#p10 .seg button{border:0;border-radius:0;background:#fff;padding:5px 16px;margin:0}',
-    '#p10 .seg button.on{background:#1e293b;color:#fff}',
     '#p10 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}',
     '#p10 .kpi{border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;cursor:pointer;background:#fff}',
     '#p10 .kpi:hover{border-color:#94a3b8}',
@@ -64,7 +61,7 @@
   ].join('\n') }));
 
   let scope = 'all';
-  const segAll = el('button', { type: 'button', textContent: '全部', className: 'on' });
+  const segAll = el('button', { type: 'button', textContent: '全部', className: 'primary' });
   const segWeek = el('button', { type: 'button', textContent: '本週' });
   const segRange = el('button', { type: 'button', textContent: '自訂期間' });
   segAll.onclick = () => { scope = 'all'; load(); };
@@ -84,7 +81,7 @@
   const clear = el('button', { type: 'button', textContent: '清除篩選', onclick: () => { fJob.value = fCounty.value = fChannel.value = fProg.value = ''; load(); } });
   for (const x of [fFrom, fTo, fJob, fCounty, fChannel, fProg]) x.onchange = () => load();
   const fbar = el('div', { className: 'fbar' }, dates, el('label', {}, '職缺', fJob), el('label', {}, '居住縣市', fCounty), el('label', {}, '管道（履歷來源）', fChannel), el('label', {}, '進度（人資覆核）', fProg), clear);
-  page.append(el('div', { className: 'dhead' }, el('div', {}, el('h1', { textContent: '儀表板', style: { margin: '0' } }), sub), el('div', { className: 'seg' }, segAll, segWeek, segRange)), fbar, body);
+  page.append(el('div', { className: 'dhead' }, el('div', {}, el('h1', { textContent: '儀表板', style: { margin: '0' } }), sub)), el('div', { className: 'bar subtabs' }, segAll, segWeek, segRange), fbar, body);
   const fill = (sel, list, label) => { const v = sel.value; sel.replaceChildren(opt('', label), ...list.map(([val, t]) => opt(val, t))); sel.value = list.some(([val]) => val === v) ? v : ''; };
   let asOfSeen = '';
 
@@ -130,7 +127,7 @@
         el('div', { className: 'num', textContent: String(c.resumes) }),
         el('div', { className: 'dec' }, '符合率 ', el('b', { textContent: pct(c.passRate) }))))));
     if (!groups.length) groups.push(el('p', { className: 'dim', textContent: '這段期間沒有履歷。' }));
-    return card('管道成效比較', ...groups);
+    return card('管道成效比較', '', ...groups);
   }
 
   function cohort(d) {
@@ -138,7 +135,7 @@
     const base = c.applications;
     const rate = (n) => (base ? Math.round((n / base) * 100) + '%' : '—');
     const step = (k, v, r, t) => el('div', { className: 'step', title: t || '' }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: String(v) }), el('div', { className: 'r', textContent: r }));
-    return card('區間成效（這段期間收到的履歷）',       el('div', { className: 'steps' },
+    return card('區間成效（這段期間收到的履歷）', '', el('div', { className: 'steps' },
         step('收到履歷（封）', c.resumes, '每封都計，不去重'),
         step('應徵（人＋職缺）', base, '同一人投兩個職缺算 2 筆', '同職缺重複投遞合併為 1 筆'),
         step('合格（符合必要條件）', c.pass, '占應徵 ' + rate(c.pass), '系統判定必要條件全部符合；跨職缺推薦另列，不計入'),
@@ -153,7 +150,7 @@
   }
 
   async function load() {
-    segAll.classList.toggle('on', scope === 'all'); segWeek.classList.toggle('on', scope === 'week'); segRange.classList.toggle('on', scope === 'range');
+    segAll.classList.toggle('primary', scope === 'all'); segWeek.classList.toggle('primary', scope === 'week'); segRange.classList.toggle('primary', scope === 'range');
     dates.style.display = scope === 'range' ? 'flex' : 'none';
     const q = new URLSearchParams({ scope });
     if (scope === 'range') { if (fFrom.value) q.set('from', fFrom.value); if (fTo.value) q.set('to', fTo.value); }

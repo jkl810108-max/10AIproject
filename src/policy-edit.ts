@@ -147,7 +147,3 @@ export function restorePolicy(db: DatabaseSync, backup: unknown, reason: unknown
   return writeValues(db, values, why, historyDir, dbPath, name);
 }
 
-/** 備份清單（還原用）。 */
-export function policyBackups(historyDir: string): string[] {
-  return existsSync(historyDir) ? readdirSync(historyDir).filter((n) => /^policy-v\d+-\d{14}$/.test(n)).sort().reverse() : [];
-}

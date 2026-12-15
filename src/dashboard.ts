@@ -81,11 +81,10 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all', opt: 
   };
 }
 
-/** 履歷覆核頁要處理的人數（左側徽章）：待覆核、且系統判定不是未達（未達不列在履歷覆核，2026-12-11 依使用者要求）。 */
+/** 履歷覆核頁要處理的人數（左側徽章）：所有待覆核的人，含系統判定未達者（2026-12-15 依使用者要求；未達列在履歷覆核的另一張表）。 */
 export function reviewQueueOf(db: DatabaseSync): number {
   const r = db.prepare(`SELECT COUNT(*) n FROM candidates c
-    LEFT JOIN evaluations e ON e.candidate_key = c.candidate_key AND e.kind = 'applied'
     LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key
-    WHERE (m.decision IS NULL OR m.decision = '') AND (e.status IS NULL OR e.status <> 'fail')`).get() as { n: number };
+    WHERE (m.decision IS NULL OR m.decision = '')`).get() as { n: number };
   return r.n;
 }

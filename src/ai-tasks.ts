@@ -48,11 +48,6 @@ export async function aiRun(db: DatabaseSync, inboxRoot: string, task: string, b
       const files: AiFile[] = [{ name: a.name, mime: a.mime, data: a.data.toString('base64') }];
       return runAiTask(t, { name: a.name }, {}, files);
     }
-    case 'experience-split': {
-      const text = s(body.text, 8000).trim();
-      if (!text) return bad('沒有可整理的經歷文字');
-      return runAiTask(t, { text });
-    }
     case 'search-query': {
       const text = s(body.text, 1000).trim();
       if (!text) return bad('請先在搜尋框寫下要找什麼樣的人');
@@ -67,6 +62,13 @@ export async function aiRun(db: DatabaseSync, inboxRoot: string, task: string, b
       const subject = s(body.subject, 200), text = s(body.body, 8000);
       if (!text.trim()) return bad('沒有信件內容');
       return runAiTask(t, { subject, body: text }, { subject, body: text });
+    }
+    case 'template-draft': {
+      const kind = s(body.kind, 20);
+      const label = ({ reject: '婉拒信', interview: '面試邀約信', backup: '備取通知信' } as Record<string, string>)[kind];
+      if (!label) return bad('不認得的信件種類');
+      const note = s(body.note, 500).trim();
+      return runAiTask(t, { 信件種類: label, 專員的要求: note || '（沒有特別要求）', 目前的範本: { subject: s(body.subject, 200), body: s(body.body, 8000) } }, { kind });
     }
     case 'evidence': {
       const key = s(body.key, 200), mustId = s(body.mustId, 100);
@@ -150,4 +152,3 @@ export async function aiRun(db: DatabaseSync, inboxRoot: string, task: string, b
   return { ok: false, code: 'unknown_task', error: '沒有這項 AI 功能' };
 }
 
-export const AI_TASK_IDS = AI_TASKS.map((x) => x.id);

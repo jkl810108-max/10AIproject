@@ -57,7 +57,7 @@ const MAILTAB={p6:'fix',p11:'conv',p12:'trash',p3u:'unk'};let mailShown='imp';
 window.showMail=(name)=>{mailShown=name;for(const b of document.querySelectorAll('#mailsw button')){const on=b.dataset.mail===name;b.classList.toggle('primary',on);b.setAttribute('aria-pressed',String(on));if(on&&!$('#p3').hidden)$('#crumb').textContent='郵件匣 / '+b.textContent}for(const x of document.querySelectorAll('.mailpane'))x.hidden=x.dataset.mail!==name};
 document.querySelectorAll('#mailsw button').forEach(b=>b.onclick=()=>window.showMail(b.dataset.mail));
 const RVTAB={p14:'面試',p15:'備取',p16:'不適合'}; // 履歷覆核的子分頁
-function showPage(id){if(id==='p6'){const f=document.getElementById('tab-fold-dup');if(f)f.click()}const mt=MAILTAB[id];const sec=id==='p7'?id:null;if(ALIAS[id])id=ALIAS[id];document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===(RVTAB[id]?'p4':id)));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.firstChild.textContent;else if(id==='p19')$('#crumb').textContent='首頁';if(RVTAB[id])$('#crumb').textContent='履歷覆核 / '+RVTAB[id];history.replaceState(null,'','#'+id);if(id==='p3')window.showMail(mt||mailShown);const H2=window.pageHooks||{};const ps=[id,...(SUBS[id]||[])].map(x=>H2[x]?Promise.resolve(H2[x]()).catch(()=>{}):null);if(sec)Promise.all(ps).then(()=>document.getElementById(sec).scrollIntoView({block:'start'}))}
+function showPage(id){if(id==='p6'){const f=document.getElementById('tab-fold-dup');if(f)f.click()}const mt=MAILTAB[id];const sec=id==='p7'?id:null;if(ALIAS[id])id=ALIAS[id];document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===(RVTAB[id]?'p4':id)));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.firstChild.textContent;else if(id==='p19')$('#crumb').textContent='首頁';if(RVTAB[id])$('#crumb').textContent='履歷覆核 / '+RVTAB[id];history.replaceState(null,'','#'+id);if(id==='p3')window.showMail(mt||mailShown);const H2=window.pageHooks||{};const ps=[id,...(SUBS[id]||[])].map(x=>H2[x]?Promise.resolve(H2[x]()).catch(()=>{}):null);if(sec)Promise.all(ps).then(()=>{const s=document.getElementById(sec);if(s.tagName==='DETAILS')s.open=true;s.scrollIntoView({block:'start'})})}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
 // 首頁（p19，2026-12-14 依使用者要求）：由左上角標誌進入；教學步驟點一下只跳出說明，不換頁
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>showPage(b.dataset.go));
@@ -67,7 +67,14 @@ async function notifyOnce(){if(sessionStorage.getItem('notified'))return;try{con
 // AI 輔助（2026-12-14）：系統頁開啟後才顯示 AI 按鈕（body.ai-on）；各功能可個別關閉（body.ai-off-功能）。
 // aiBtn() 建立按鈕（預設隱藏，不影響原本的畫面）；aiCall() 呼叫 POST /api/ai/功能，失敗（含「AI 尚未串接」）用 toast 告知。AI 只給建議，要人確認才使用。
 window.AI={enabled:false,connected:false,features:{},tasks:[]};
-window.loadAiStatus=async()=>{try{const j=await (await fetch('/api/ai')).json();window.AI=j;document.body.classList.toggle('ai-on',!!j.enabled);for(const t of j.tasks||[])document.body.classList.toggle('ai-off-'+t.id,!j.features[t.id])}catch(e){}};
+window.loadAiStatus=async()=>{try{const j=await (await fetch('/api/ai')).json();window.AI=j;document.body.classList.toggle('ai-on',!!j.enabled);for(const t of j.tasks||[])document.body.classList.toggle('ai-off-'+t.id,!j.features[t.id]);markAiTabs(j);markAiSubs()}catch(e){}};
+// 左側選單：頁面裡（含子分頁）有開啟中的 AI 功能，名稱後面加 ✦
+const AITABS={p3:['resume-fields','ocr','mail-class'],p4:['evidence','summary','mail-polish','talent-similar'],p1:['employment-type','search-query','ocr'],p8:['rules-draft','synonyms'],p13:['template-draft']};
+// 底線子分頁：按鈕有 data-ai="功能,功能"（由 judge.js／rules.js／server.ts 設定），該頁籤裡有開啟中的 AI 功能就加 ✦；
+// 子分頁會重畫、文字會被改掉，所以用 MutationObserver 補上（已有 ✦ 就不動，不會無限觸發）
+function markAiSubs(){const j=window.AI||{};for(const b of document.querySelectorAll('.subtabs button')){const ai=b['data-ai']||b.dataset.ai;if(!ai)continue;const on=!!j.enabled&&ai.split(',').some(t=>j.features&&j.features[t]!==false);const m=b.querySelector('.aimark');if(on&&!m)b.append(el('span',{className:'aimark',textContent:'✦',title:'這個分頁有 AI 功能'}));else if(!on&&m)m.remove()}}
+let aiSubQ=0;new MutationObserver(()=>{if(aiSubQ)return;aiSubQ=requestAnimationFrame(()=>{aiSubQ=0;markAiSubs()})}).observe(document.body||document.documentElement,{childList:true,subtree:true,characterData:true});
+function markAiTabs(j){for(const b of document.querySelectorAll('.tab')){const on=!!j.enabled&&(AITABS[b.dataset.p]||[]).some(t=>j.features[t]!==false);const m=b.querySelector('.aimark');if(on&&!m)b.insertBefore(el('span',{className:'aimark',textContent:'✦',title:'這一頁有 AI 功能'}),b.firstChild.nextSibling);else if(!on&&m)m.remove()}}
 window.aiBtn=(task,label,run)=>{const b=el('button',{type:'button',className:'aibtn aibtn-'+task,textContent:'✦ '+label,title:'AI 建議（僅供參考，要您確認後才會使用）'});b.onclick=async(e)=>{e.preventDefault();e.stopPropagation();await run(b)};return b};
 window.aiCall=async(task,body,btn)=>{const t=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='AI 處理中…'}try{const r=await fetch('/api/ai/'+task,{method:'POST',headers:{'X-Requested-By':'recruit-ui','Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json();if(!j.ok)window.toast(j.error||'AI 呼叫失敗');return j}catch(e){window.toast('AI 呼叫失敗');return {ok:false,error:'AI 呼叫失敗'}}finally{if(btn){btn.disabled=false;btn.textContent=t}}};
 window.aiNote=(t)=>el('div',{className:'ainote',textContent:'✦ '+(t||'AI 建議（僅供參考，請確認後再使用）')});
@@ -77,3 +84,25 @@ function startApp(){notifyOnce();window.loadAiStatus();showPage(/^#p([1-9]|1[0-9
 
 // 釘選上方選單（2026-12-10）：選單在上方時可固定在頂端；記在這個瀏覽器（localStorage），下次打開沿用
 (function(){const b=document.getElementById('pinbtn');if(!b)return;const set=(on)=>{document.body.classList.toggle('pinned',on);b.setAttribute('aria-pressed',String(on));b.textContent=on?'📌 取消釘選':'📌 釘選選單';try{localStorage.setItem('pinTop',on?'1':'0')}catch(e){}};let on=false;try{on=localStorage.getItem('pinTop')==='1'}catch(e){}set(on);b.onclick=(e)=>{e.stopPropagation();set(!document.body.classList.contains('pinned'))}})();
+
+// 頁內對話框：取代瀏覽器內建的 confirm()／prompt()／alert()（桌面版內建瀏覽器面板會直接略過這些視窗，按鈕就像按不動；2026-12-15）
+// ask(訊息)＝確定／取消，回傳 true／false；askText(訊息, 預設值)＝回傳輸入的文字，取消回傳 null；alert 改成頁面上方的提示
+(function(){
+  let css=false;
+  function dialog(msg,withInput,def){
+    if(!css){css=true;document.head.append(el('style',{textContent:'dialog.ask{border:1px solid var(--line,#cbded2);border-radius:10px;padding:16px 18px;max-width:520px;width:calc(100% - 40px);background:var(--paper,#fbfdf9)}dialog.ask::backdrop{background:rgba(23,60,47,.35)}dialog.ask .amsg{white-space:pre-wrap;line-height:1.6;margin:0 0 12px}dialog.ask textarea{width:100%;box-sizing:border-box;font:inherit;min-height:70px}dialog.ask .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}'}))}
+    return new Promise((res)=>{
+      const dlg=el('dialog',{className:'ask'});
+      const ta=withInput?el('textarea',{value:def||''}):null;
+      let done=false;
+      const end=(v)=>{if(done)return;done=true;dlg.close();dlg.remove();res(v)};
+      const ok=el('button',{type:'button',className:'primary',textContent:'確定',onclick:()=>end(withInput?ta.value:true)});
+      dlg.append(el('div',{className:'amsg',textContent:String(msg)}),...(ta?[ta]:[]),el('div',{className:'row'},el('button',{type:'button',textContent:'取消',onclick:()=>end(withInput?null:false)}),ok));
+      dlg.addEventListener('cancel',(e)=>{e.preventDefault();end(withInput?null:false)});
+      document.body.append(dlg);dlg.showModal();(ta||ok).focus();
+    });
+  }
+  window.ask=(msg)=>dialog(msg,false);
+  window.askText=(msg,def)=>dialog(msg,true,def);
+  window.alert=(m)=>window.toast(String(m),false);
+})();

@@ -184,8 +184,6 @@ interface Side {
 }
 export interface SideInfo { name: string; phone: string; email: string; jobCode: string; channel: string; receivedAt: string; residence: string; education: string; latestExp: string }
 export interface Suggestion { shaA: string; shaB: string; level: 'high' | 'medium' | 'name_only'; basis: string[]; conflicts: string[]; sameJob: boolean; a: SideInfo; b: SideInfo }
-export const LEVEL_LABEL = { high: '高度疑似', medium: '疑似', name_only: '僅姓名相同（可能是不同人）' } as const;
-
 const nz = (s: string): string => (s ?? '').normalize('NFKC').trim().toLowerCase();
 export const normName = (s: string): string => nz(s).replace(/[（(].*?[）)]/g, '').replace(/\s+/g, '');
 
