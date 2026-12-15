@@ -21,6 +21,7 @@ import { dateToIsoTaipei } from './lib/text.ts';
 import { rescore } from './judge.ts';
 import { allRecords } from './records.ts';
 import { SENDERS, SENDER_LABELS, saveSenders } from './senders.ts';
+import { checkInput, connectMailbox, credsOk, loadMailbox, mailboxStatus, resetMailboxState, saveMailbox, startMailboxTimer, syncMailbox } from './mailbox.ts';
 import { loadRules } from './rules.ts';
 import { defaultCtx, getStatus, listBackups, runClear, runImport, runImportInbox, runRestore } from './actions.ts';
 import { importInbox, inboxDirOf } from './pipeline.ts';
@@ -140,6 +141,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         const { confirm } = JSON.parse(await readBody(req)) as { confirm?: string };
         if (confirm !== 'del') return send(res, 400, { ok: false, message: '未確認：請輸入「del」才會執行。', files: [] });
         const r = runClear(ctx, true); // 全部刪除（含人工覆核紀錄與信件副本）
+        if (r.ok) resetMailboxState(ctx.dbPath); // 信件副本都刪了，信箱拉取進度也一併重設（設定與密碼保留）
         return send(res, r.ok ? 200 : 400, r);
       }
 
@@ -201,6 +203,37 @@ export function createReviewServer(opts: string | Ctx): Server {
         const rebuilt = existsSync(root) && readdirSync(root).length > 0;
         if (rebuilt) importInbox(ctx.dbPath);
         return send(res, 200, { ok: true, rebuilt, senders: r.senders, message: rebuilt ? '寄件網域已儲存，並依新設定重新整理已匯入的信（您的覆核與修正不受影響）。' : '寄件網域已儲存，下次匯入時套用。' });
+      }
+      // 信箱串聯（2026-12-15 依使用者要求；src/mailbox.ts）：只讀指定資料夾的信、存成 .eml 後走原本的匯入。密碼不會回傳給網頁。
+      if (req.method === 'GET' && url.pathname === '/api/mailbox') return send(res, 200, mailboxStatus(ctx.dbPath));
+      if (req.method === 'POST' && url.pathname === '/api/mailbox-config') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const r = saveMailbox(JSON.parse(await readBody(req)));
+        if (!r.ok) return send(res, 400, { ok: false, message: r.error });
+        const c = r.config;
+        logSystem(db, '信箱設定', c.enabled ? `啟用：${c.host}:${c.port}（${c.security}）、資料夾 ${c.folder}、自動間隔 ${c.autoEveryMin} 分鐘` : '未啟用');
+        return send(res, 200, { ok: true, message: c.enabled ? '信箱設定已儲存。' : '信箱串聯已關閉（設定仍保留）。', ...mailboxStatus(ctx.dbPath) });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/mailbox-test') {
+        // 用畫面上目前填的值試連（還沒儲存也可以）；只登入並列出資料夾，不抓信
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const c = checkInput({ ...(JSON.parse(await readBody(req)) as Record<string, unknown>), enabled: false }, loadMailbox());
+        if (!c.ok) return send(res, 400, { ok: false, message: c.error });
+        if (!c.value.host || !credsOk(c.value)) return send(res, 400, { ok: false, message: '請先填好主機、帳號與密碼（只有連到這台電腦的測試信箱可以留白）' });
+        const t = await connectMailbox(c.value).test();
+        return send(res, t.ok ? 200 : 400, t.ok ? { ok: true, message: `連線成功，找到 ${t.folders.length} 個資料夾。`, folders: t.folders } : { ok: false, message: t.error });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/mailbox-sync') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const r = await syncMailbox(ctx.dbPath, inboxDir(ctx), () => runImportInbox(ctx));
+        logSystem(db, '信箱匯入', r.message);
+        return send(res, r.ok ? 200 : 400, { ...r, ...mailboxStatus(ctx.dbPath) });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/mailbox-reset') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        resetMailboxState(ctx.dbPath);
+        logSystem(db, '信箱設定', '重設拉取進度（下次從最近幾天重新抓，已匯入的信不會重複）');
+        return send(res, 200, { ok: true, message: '已重設進度。', ...mailboxStatus(ctx.dbPath) });
       }
       // 從備份還原（需輸入 restore 確認；還原前自動再備份一次）
       if (req.method === 'POST' && url.pathname === '/api/restore') {
@@ -402,7 +435,9 @@ export function createReviewServer(opts: string | Ctx): Server {
       return send(res, 500, { error: '系統發生錯誤，請重新整理頁面再試；若一直發生，請把啟動視窗裡的訊息提供給維護人員' });
     }
   });
-  server.on('close', () => db.close());
+  // 自動拉取信箱（設定了間隔才會動；沒有設定檔＝什麼都不做）
+  const stopMailbox = startMailboxTimer(ctx.dbPath, inboxDir(ctx), () => runImportInbox(ctx), (r) => { try { logSystem(db, '信箱匯入', r.message); } catch { /* 資料庫已關閉 */ } });
+  server.on('close', () => { stopMailbox(); db.close(); });
   // 匯入、重算等同步工作會卡住事件迴圈；伺服器端的閒置連線逾時若比瀏覽器／fetch 短，
   // 對方剛好重用那條連線時會收到 ECONNRESET（測試偶發）。伺服器端放長，讓用戶端先收掉閒置連線。
   server.keepAliveTimeout = 65_000;
@@ -588,6 +623,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div class="bar"><label>匯入來源 <select id="mode"><option value="dir">整個資料夾</option><option value="files">單封或多個檔案（.eml、PDF、Word，可多選）</option></select></label>
 <button class="primary" id="doImport">匯入資料</button></div>
 <div id="log" class="log"></div>
+<details id="mbox" class="sfold"></details>
 </div>
 <div class="mailpane" data-mail="unk" hidden>
 <span class="msg mmsg" id="mmsg"></span>
@@ -634,6 +670,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <script src="/web/dashboard.js"></script>
 <script src="/web/resumes.js"></script>
 <script src="/web/mails.js"></script>
+<script src="/web/mailbox.js"></script>
 <script src="/web/qa.js"></script>
 <script src="/web/records.js"></script>
 <script>startApp()</script></body></html>`;

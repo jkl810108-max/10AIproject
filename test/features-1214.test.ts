@@ -79,7 +79,7 @@ describe('系統操作紀錄', () => {
       logSystem(db, '基準日', '2026-10-05 → 2026-10-06');
       logSystem(db, '刪除全部資料', '刪除前備份：backup-x.db');
       const sys = allRecords(db, dir, dir).find((c) => c.id === 'system');
-      assert.deepEqual(sys?.tables.map((t) => [t.title, t.rows.length]), [['匯入資料', 0], ['基準日', 1], ['寄件網域', 0], ['AI 設定', 0], ['備份與刪除', 1]]);
+      assert.deepEqual(sys?.tables.map((t) => [t.title, t.rows.length]), [['匯入資料', 0], ['基準日', 1], ['寄件網域', 0], ['AI 設定', 0], ['信箱', 0], ['備份與刪除', 1]]);
     } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 });
