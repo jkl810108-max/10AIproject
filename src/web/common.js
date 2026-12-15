@@ -89,8 +89,11 @@ function startApp(){notifyOnce();window.loadAiStatus();showPage(/^#p([1-9]|1[0-9
 // ask(訊息)＝確定／取消，回傳 true／false；askText(訊息, 預設值)＝回傳輸入的文字，取消回傳 null；alert 改成頁面上方的提示
 (function(){
   let css=false;
+  function initCss(){
+    if(css)return;css=true;document.head.append(el('style',{textContent:'dialog.ask{border:1px solid var(--line,#cbded2);border-radius:10px;padding:16px 18px;max-width:520px;width:calc(100% - 40px);background:var(--paper,#fbfdf9)}dialog.ask::backdrop{background:rgba(23,60,47,.35)}dialog.ask .amsg{white-space:pre-wrap;line-height:1.6;margin:0 0 12px}dialog.ask textarea{width:100%;box-sizing:border-box;font:inherit;min-height:70px}dialog.ask .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}'}))
+  }
   function dialog(msg,withInput,def){
-    if(!css){css=true;document.head.append(el('style',{textContent:'dialog.ask{border:1px solid var(--line,#cbded2);border-radius:10px;padding:16px 18px;max-width:520px;width:calc(100% - 40px);background:var(--paper,#fbfdf9)}dialog.ask::backdrop{background:rgba(23,60,47,.35)}dialog.ask .amsg{white-space:pre-wrap;line-height:1.6;margin:0 0 12px}dialog.ask textarea{width:100%;box-sizing:border-box;font:inherit;min-height:70px}dialog.ask .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}'}))}
+    initCss();
     return new Promise((res)=>{
       const dlg=el('dialog',{className:'ask'});
       const ta=withInput?el('textarea',{value:def||''}):null;
@@ -102,6 +105,8 @@ function startApp(){notifyOnce();window.loadAiStatus();showPage(/^#p([1-9]|1[0-9
       document.body.append(dlg);dlg.showModal();(ta||ok).focus();
     });
   }
+  // 只顯示訊息、只有「關閉」的視窗（AI 判斷結果等）
+  window.tell=(msg,title)=>{initCss();const dlg=el('dialog',{className:'ask'});const end=()=>{dlg.close();dlg.remove()};dlg.append(...(title?[el('b',{textContent:title})]:[]),el('div',{className:'amsg',style:'white-space:pre-wrap;margin:8px 0',textContent:String(msg)}),el('div',{className:'row'},el('button',{type:'button',className:'primary',textContent:'關閉',onclick:end})));dlg.addEventListener('cancel',(e)=>{e.preventDefault();end()});document.body.append(dlg);dlg.showModal()};
   window.ask=(msg)=>dialog(msg,false);
   window.askText=(msg,def)=>dialog(msg,true,def);
   window.alert=(m)=>window.toast(String(m),false);

@@ -50,11 +50,11 @@ after(async () => {
 });
 
 describe('無法判斷郵件頁', () => {
-  it('左側選單：信件（郵件匣）／履歷（履歷覆核、週報）／設定（評分設定、規則設定、系統、儀表板、履歷資料庫）', async () => {
+  it('左側選單：信件（郵件匣）／履歷（履歷覆核、週報、儀表板、履歷資料庫）／設定（評分設定、規則設定、系統、操作紀錄）', async () => {
     const html = await (await fetch(base)).text();
     const nav = html.slice(html.indexOf('<nav class="tabs">'), html.indexOf('</nav>'));
     const items = [...nav.matchAll(/<div class="grp">([^<]+)<\/div>|data-p="(p\d+)">([^<]+)/g)].map((m) => m[1] ? '#' + m[1] : m[2] + ' ' + m[3]);
-    assert.deepEqual(items, ['#信件', 'p3 郵件匣', '#履歷', 'p4 履歷覆核', 'p5 週報', '#設定', 'p8 評分設定', 'p13 規則設定', 'p9 系統', 'p20 操作紀錄', 'p10 儀表板', 'p1 履歷資料庫', 'p17 Q&amp;A']);
+    assert.deepEqual(items, ['#信件', 'p3 郵件匣', '#履歷', 'p4 履歷覆核', 'p5 週報', 'p10 儀表板', 'p1 履歷資料庫', '#設定', 'p8 評分設定', 'p13 規則設定', 'p9 系統', 'p20 操作紀錄', 'p17 Q&amp;A']);
     // 郵件匣＝匯入資料 → 無法判斷郵件 → 履歷修正（#p6）
     assert.match(html, /<h1>郵件匣<\/h1>[\s\S]*id="mailsw"[\s\S]*匯入資料[\s\S]*無法判別[\s\S]*人工履歷[\s\S]*履歷修正[\s\S]*垃圾桶<\/button>/);
     assert.match(html, /id="doImport"[\s\S]*id="mrows"[\s\S]*id="crows"[\s\S]*id="p6"[\s\S]*id="trows"/);
