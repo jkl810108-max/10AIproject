@@ -209,9 +209,42 @@
   };
   loadSenders();
 
+  // 登入帳號（2026-12-16 依使用者要求）：修改帳號名稱與密碼，要先輸入目前的密碼；改完其他開著的視窗要重新登入
+  const pin = (ph, type, ac) => el('input', { type: type || 'password', placeholder: ph, autocomplete: ac || 'new-password', style: 'width:220px' });
+  const acOld = pin('目前的密碼', 'password', 'current-password'), acUser = pin('帳號', 'text', 'username'), acNew = pin('新密碼（至少 8 個字）');
+  const acMsg = el('span', { className: 'msg' });
+  const acSave = el('button', { type: 'button', className: 'primary', textContent: '儲存', onclick: async () => {
+    acSave.disabled = true; acMsg.className = 'msg'; acMsg.textContent = '';
+    let j;
+    try { j = await (await fetch('/api/password-change', { method: 'POST', headers: H, body: JSON.stringify({ oldPassword: acOld.value, user: acUser.value, password: acNew.value }) })).json(); } catch (e) { j = { ok: false, error: '儲存失敗：' + e }; }
+    acSave.disabled = false;
+    acMsg.className = 'msg ' + (j.ok ? 'ok' : 'err'); acMsg.textContent = j.ok ? j.message : j.error;
+    if (j.ok) { acOld.value = acNew.value = ''; if (window.initAuthBar) window.initAuthBar(); }
+  } });
+  // 登入開關（2026-12-16）：關閉＝打開系統不用輸入帳密，帳號密碼保留；之後勾回來就恢復
+  const acOn = el('input', { type: 'checkbox' });
+  const acOnMsg = el('span', { className: 'msg' });
+  acOn.onchange = async () => {
+    acOn.disabled = true; acOnMsg.className = 'msg'; acOnMsg.textContent = '';
+    let j;
+    try { j = await (await fetch('/api/auth-toggle', { method: 'POST', headers: H, body: JSON.stringify({ on: acOn.checked }) })).json(); } catch (e) { j = { ok: false, error: '儲存失敗：' + e }; }
+    acOn.disabled = false;
+    if (!j.ok) acOn.checked = !acOn.checked;
+    acOnMsg.className = 'msg ' + (j.ok ? 'ok' : 'err');
+    acOnMsg.textContent = j.ok ? (acOn.checked ? '已打開登入：之後打開系統要輸入帳號密碼' : '已關閉登入：打開系統不用輸入帳號密碼（帳號密碼保留）') : j.error;
+    if (window.initAuthBar) window.initAuthBar();
+  };
+  const acCard = el('div', { className: 'syscard', id: 'authcard', hidden: true }, el('h2', { textContent: '登入帳號' }),
+    el('div', { className: 'bar' }, el('label', {}, acOn, ' 打開系統時要先登入'), acOnMsg),
+    el('div', { className: 'bar' }, el('label', {}, '目前的密碼 ', acOld)),
+    el('div', { className: 'bar' }, el('label', {}, '帳號 ', acUser), el('label', {}, '新密碼 ', acNew)),
+    el('div', { className: 'bar' }, acSave, acMsg));
+  fetch('/api/auth-state').then((r) => r.json()).then((j) => { if (j.account) { acCard.hidden = false; acUser.value = j.account; acOn.checked = !j.off; } }).catch(() => {});
+
   // 放在「刪除全部資料」之前
   const danger = page.querySelector('.dz');
   const before = danger ? danger.closest('.syscard') : null;
+  page.insertBefore(acCard, before);
   page.insertBefore(sndCard, before);
   page.insertBefore(aiCard, before);
   page.insertBefore(retCard, before);

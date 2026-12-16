@@ -127,8 +127,18 @@ box.replaceChildren(card('候選人數',k.people,'不重複的人；應徵 '+sid
 const STL={pass:'符合',pending:'條件待確認',fail:'未達'};
 const stp=(s)=>el('span',{className:'stp st-'+(STL[s]?s:'none'),textContent:STL[s]||'未評分'});
 const htmlLine=(h)=>{const x=el('div',{className:'ev'});x.innerHTML=h;return x}; // 證據在伺服器端已跳脫，只含 <mark>（與 judge.js 相同）
+// 候選人詳細面板改成跳出視窗（2026-12-16 依使用者要求）：點一列（或 Enter）才開；Esc、✕、點視窗外關閉；自動選第一列時只更新內容、不開視窗
+let rdlg=null,rdFrom=null;
+function detailDlg(){if(rdlg)return rdlg;const box=$('#rdetail');rdlg=el('dialog',{className:'rddlg',ariaLabel:'所選候選人'});
+const x=el('button',{type:'button',className:'rdx',textContent:'✕',title:'關閉（Esc）',onclick:()=>rdlg.close()});
+rdlg.append(x,box);document.body.append(rdlg);
+rdlg.addEventListener('click',(e)=>{if(e.target===rdlg)rdlg.close()}); // 點視窗外（背景）關閉
+rdlg.addEventListener('close',()=>{if(rdFrom&&rdFrom.isConnected)rdFrom.focus()});
+return rdlg}
+window.closeResumeDetail=()=>{if(rdlg&&rdlg.open)rdlg.close()};
+detailDlg(); // 一載入就把面板放進視窗（清單下方不再顯示）
 function pick(d,tr,user){selKey=d.key;$('#rrows').querySelectorAll('tr.sel').forEach(x=>{x.classList.remove('sel');x.ariaSelected='false'});if(tr){tr.classList.add('sel');tr.ariaSelected='true'}showDetail(d);
-if(user){const box=$('#rdetail');const r=box.getBoundingClientRect();if(r.top>innerHeight-60||r.bottom<0)box.scrollIntoView({block:'start',behavior:'smooth'})}}
+if(user){const g=detailDlg();rdFrom=tr;if(!g.open)g.showModal();g.scrollTop=0}}
 // AI 輔助（2026-12-14）：有「工作性質未註明」的經歷時，可請 AI 提示可能的工作性質（只提示；要修改請到「履歷修正」）
 function aiExp(d,node){if(!d.experiences.some(x=>/未註明/.test(x.type||'')))return node;const out=el('div');return el('div',{},node,window.aiBtn('employment-type','AI 提示工作性質',async(bt)=>{const x=await window.aiCall('employment-type',{key:d.key},bt);if(!x.ok)return;const it=x.result.items||[];out.replaceChildren(el('div',{className:'aibox'},window.aiNote('AI 提示（只是參考；年資仍照規則算，要改工作性質請到「郵件匣 → 履歷修正」修正並填理由）'),...(it.length?it.map(y=>el('div',{},el('b',{textContent:(y.company||'')+'／'+(y.title||'')}),el('span',{className:'dim',textContent:'（'+y.period+'）'}),'：可能是 '+y.type+(y.reason?'（'+y.reason+'）':''))):[el('div',{className:'dim',textContent:'AI 沒有提出建議'})])))}),out)}
 // 各階段備註（2026-12-14 依使用者要求）：覆核／面試／備取／不適合在這裡也能看與改，用履歷覆核同一個備註視窗（window.openNote），只存備註、不動決定
@@ -137,7 +147,7 @@ return el('div',{style:'display:flex;gap:8px;align-items:flex-start;margin-top:4
 // 原信與欄位修正（2026-12-14 依使用者要求）：每次投遞各一個「看原信」（敏感欄位遮蔽）；「修正欄位／經歷」跳到郵件匣的履歷修正
 function mailActs(d){const ms=(d.submissionDetails||[]).filter(s=>s.sha256);
 return el('div',{className:'rdacts',style:'flex-wrap:wrap'},...ms.map(s=>window.mailViewer(s.sha256,ms.length>1?'看原信 '+String(s.receivedAt).slice(5,10)+' '+s.channel:'看原信')),
-el('button',{type:'button',textContent:'修正欄位／經歷',title:'到「郵件匣 → 履歷修正」修正這個人的資料（要填原因，可還原）',onclick:()=>window.openFix&&window.openFix(d.name||d.phone||d.email)}))}
+el('button',{type:'button',textContent:'修正欄位／經歷',title:'到「郵件匣 → 履歷修正」修正這個人的資料（要填原因，可還原）',onclick:()=>{window.closeResumeDetail();window.openFix&&window.openFix(d.name||d.phone||d.email)}}))}
 function showDetail(d){const box=$('#rdetail');if(!box)return;
 if(!d){box.replaceChildren(el('div',{className:'rdcard'},el('h3',{textContent:'所選候選人'}),el('p',{className:'dim',textContent:'清單沒有符合條件的人。調整搜尋或篩選後，點清單中的一列，這裡會顯示履歷摘要、必要條件證據與覆核狀態。'})));return}
 const kv=(k,v)=>v?[el('dt',{textContent:k}),el('dd',{},v)]:[];
@@ -154,12 +164,11 @@ const must=r&&r.must&&r.must.length?el('div',{},...r.must.map(m=>el('div',{class
 const rv=c?el('div',{className:'mustl'},el('b',{textContent:'覆核：'}),c.decision?el('span',{className:'stp st-pass',textContent:c.decision}):el('span',{className:'stp st-none',textContent:'待覆核'}),c.repliedAt?el('span',{className:'dim',textContent:'　已回覆 '+String(c.repliedAt).slice(0,10)}):'',c.overdue?el('span',{className:'od',textContent:'　逾期（已 '+c.daysElapsed+' '+(c.dayUnit||'天')+'）'}):'',
 stageNoteRows(c),c.note?el('div',{className:'dim',textContent:'系統註記：'+c.note}):'',c.previousReviews&&c.previousReviews.length?el('div',{className:'dim',textContent:'改派前的覆核紀錄 '+c.previousReviews.length+' 筆（在履歷覆核查看）'}):''):'';
 return el('div',{className:'rdjob'},head,el('div',{className:'rdsec',style:'margin-top:6px;padding-top:4px'},el('h4',{textContent:'必要條件證據'}),must),rv,
-el('div',{className:'rdacts'},el('button',{type:'button',className:'primary',textContent:'到履歷覆核處理',title:'切到「履歷覆核」並篩出這個人（只看這個職缺），在那裡標決定與理由',onclick:()=>window.openReviewFor&&window.openReviewFor(j.code,d.name)})))});
+el('div',{className:'rdacts'},el('button',{type:'button',className:'primary',textContent:'到履歷覆核處理',title:'切到「履歷覆核」並篩出這個人（只看這個職缺），在那裡標決定與理由',onclick:()=>{window.closeResumeDetail();window.openReviewFor&&window.openReviewFor(j.code,d.name)}})))});
 const hr=hitOf(d);const hits=hr?el('div',{className:'rdsec'},el('h4',{textContent:'關鍵字命中（'+hr.matchedCount+' / '+kw.n+'）'}),...hr.conditions.map(hitCell)):'';
 const xfer=el('div',{className:'rdacts'},el('button',{type:'button',textContent:'轉介…',title:'人才庫轉介：詢問意願草稿、建立其他職缺的應徵紀錄',onclick:()=>window.openTransfer&&window.openTransfer({key:d.jobs[0]?d.jobs[0].candidateKey:d.key,name:d.name,job:'',applied:d.jobs.map(j=>j.code)})}));
 box.replaceChildren(el('div',{className:'rdcard'},el('h3',{textContent:d.name||'（未填姓名）'}),el('div',{className:'dim',textContent:d.jobs.map(j=>j.title).join('、')}),warn,hits,
-el('div',{className:'rdsec'},el('h4',{textContent:'履歷摘要'}),sum,mailActs(d)),el('div',{className:'rdsec'},el('h4',{textContent:'各職缺判定與覆核'}),...jobs),xfer,
-innerWidth<1600?el('div',{className:'rdacts'},el('button',{type:'button',textContent:'↑ 回到清單',onclick:()=>$('#rwrap').scrollIntoView({block:'center',behavior:'smooth'})})):''))}
+el('div',{className:'rdsec'},el('h4',{textContent:'履歷摘要'}),sum,mailActs(d)),el('div',{className:'rdsec'},el('h4',{textContent:'各職缺判定與覆核'}),...jobs),xfer))}
 // 履歷資料庫一次顯示約 5 筆（2026-12-11 由 8 改 5），其餘用表格內的捲軸；#rwrap 有 fit8，由 common.js 的 fitWrap() 依實際前 FIT_ROWS 列的高度計算
 function fitRows(){window.fitWrap($('#rwrap'))}
 window.pageHooks=window.pageHooks||{};window.pageHooks.p1=async()=>{fitRows();await loadSide();showDetail(rdata.find(x=>x.key===selKey)||null)}; // 切回本頁時更新統計與覆核狀態（履歷覆核存檔後才會看到新狀態）

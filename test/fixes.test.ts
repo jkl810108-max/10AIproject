@@ -161,13 +161,21 @@ describe('婉拒草稿：複製全部預設只複製尚未回覆的人', () => {
     const { readFileSync } = await import('node:fs');
     const js = readFileSync(new URL('../src/web/judge.js', import.meta.url), 'utf8');
     assert.match(js, /\[draftBtn\(c, v\), repliedBox\(c\)\]/);
+    assert.doesNotMatch(js, /function sendBtn/); // 每列寄信移除，只留草稿視窗裡的寄信（2026-12-16）
+    // 寄信＝mailto 開本機郵件程式，系統不寄信（2026-12-16）
+    assert.match(js, /'mailto:' \+ encodeURIComponent\(x\.to\)/);
+    // 內文不放進 mailto（Windows 郵件會變亂碼），改複製到剪貼簿（2026-12-16）
+    assert.doesNotMatch(js, /&body=/);
+    assert.match(js, /navigator\.clipboard\.writeText/);
+    // 按寄信後自動勾已回覆（2026-12-16）
+    assert.match(js, /async function mailAndMark\(c, x\)[\s\S]*?JSON\.stringify\(\{ key: c\.key, replied: true \}\)/);
     assert.match(js, /JSON\.stringify\(\{ key: c\.key, replied: cb\.checked \}\)/);
   });
-  it('「不適合」表上方的按鈕寫明「尚未回覆」，並可勾「含已回覆」；預設略過已回覆者', async () => {
+  it('「複製全部…草稿」與人數已依使用者要求移除（2026-12-16）', async () => {
     const js = await (await fetch(`${base}/web/judge.js`)).text();
-    assert.match(js, /textContent: '複製全部' \+ MAIL\[v\] \+ '草稿（尚未回覆）'/);
-    assert.match(js, /el\('label', \{\}, incl, ' 含已回覆'\)/);
-    assert.match(js, /incl\.checked \|\| !c\.repliedAt/);
+    assert.doesNotMatch(js, /textContent: '複製全部'/);
+    assert.doesNotMatch(js, /含已回覆/);
+    assert.doesNotMatch(js, /顯示 \$\{list\.length\}/);
   });
 });
 

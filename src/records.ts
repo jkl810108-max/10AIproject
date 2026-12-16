@@ -123,7 +123,7 @@ export function allRecords(db: DatabaseSync, rulesDir: string, policyDir: string
     ] },
     { id: 'rules', name: '評分設定', tables: [settings('評分設定修改紀錄', rulesDir)] },
     { id: 'policy', name: '規則設定', tables: [settings('規則設定修改紀錄', policyDir)] },
-    { id: 'system', name: '系統', tables: ([['匯入資料', ['匯入資料']], ['基準日', ['基準日']], ['寄件網域', ['寄件網域']], ['AI 設定', ['AI 設定']], ['信箱', ['信箱設定', '信箱匯入']], ['備份與刪除', ['從備份還原', '刪除全部資料']]] as Array<[string, string[]]>)
+    { id: 'system', name: '系統', tables: ([['匯入資料', ['匯入資料']], ['基準日', ['基準日']], ['寄件網域', ['寄件網域']], ['AI 設定', ['AI 設定']], ['信箱', ['信箱設定', '信箱匯入']], ['登入', ['登入設定']], ['備份與刪除', ['從備份還原', '刪除全部資料']]] as Array<[string, string[]]>)
       .map(([t, a]) => table(t, ['時間', '動作', '內容'], [18, 18, 64], systemRows(db, a))) },
   ];
 }

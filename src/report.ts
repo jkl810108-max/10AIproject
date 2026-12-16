@@ -353,11 +353,12 @@ function hbarChart(rows: Array<{ title: string; slices: Slice[]; total: string; 
   }).join('')}</div>`;
 }
 
-/** 主管版 HTML：樣式內嵌、不連外；只有彙總數字，沒有任何應徵者姓名或聯絡資料。一為圓餅圖、二與三為橫向柱狀圖，數字明細表收在圖下。 */
-export function renderManagerHtml(r: Report): string {
-  const th = (...h: string[]) => `<tr>${h.map((x) => `<th>${esc(x)}</th>`).join('')}</tr>`;
-  const td = (...c: Array<string | number>) => `<tr>${c.map((x) => `<td>${esc(String(x))}</td>`).join('')}</tr>`;
-  const detail = (t: string) => `<details><summary>數字明細</summary>${t}</details>`;
+/** 圖表用的樣式（主管版 HTML 與週報頁共用；選擇器都在 .rpchart 底下，放進系統網頁也不會影響其他畫面）。 */
+export const CHART_CSS = '.rpchart .ov{display:flex;flex-wrap:wrap;gap:18px 26px;align-items:center;margin:10px 0}.rpchart .plist{list-style:none;padding:0;margin:8px 0 0;font-size:14px}.rpchart .plist li{margin:4px 0}.rpchart .plist i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}.rpchart .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;flex:1;min-width:300px}.rpchart .tile{border:1px solid #CBDED2;border-radius:8px;padding:8px 12px;font-size:13px;color:#4C6658}.rpchart .tile b{font-size:22px;color:#213D33}.rpchart .tile span{display:block}.rpchart .tile.big{border:0;padding:0}.rpchart .tile.big b{font-size:30px}.rpchart .hbars{margin:8px 0}.rpchart .hrow{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:start;padding:5px 0;border-bottom:1px solid #eef3ef;break-inside:avoid}.rpchart .hn{font-weight:bold;font-size:14px}.rpchart .hv{text-align:right;font-size:14px}.rpchart .hbar{display:block;margin-top:3px}.rpchart .rl{font-size:12px;color:#4C6658;margin-top:2px}.rpchart svg.ring{display:block;margin:0 auto}.rpchart .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;margin:8px 0 0}.rpchart .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}.rpchart .cnote{color:#4C6658;font-size:13px}';
+
+/** 週報的圖（2026-12-16 起主管版 HTML 與週報頁共用）：一＝收信組成圓餅圖＋數字卡、二＝每組管道一張橫向柱狀圖、三＝各職缺橫向柱狀圖。
+ *  只有彙總數字，沒有姓名與聯絡資料；回傳的 HTML 已跳脫，各包在 div.rpchart 裡。 */
+export function reportCharts(r: Report): { overview: string; channels: string[]; jobs: string } {
   const STATUS = [{ name: '符合', color: CHART.pass }, { name: '條件待確認', color: CHART.pending }, { name: '未達', color: CHART.fail }];
   const st3 = (p: number, q: number, f: number, unit: string): Slice[] => [{ ...STATUS[0], v: p, unit }, { ...STATUS[1], v: q, unit }, { ...STATUS[2], v: f, unit }];
   const o = r.overview;
@@ -381,18 +382,28 @@ export function renderManagerHtml(r: Report): string {
   const jobChart = legendHtml([{ name: `${r.labels.available}（可約）`, color: CHART.pass }, STATUS[1], STATUS[2]], '柱長＝應徵人數') + hbarChart(r.jobs.map((j) => ({
     title: (r.scarcest?.code === j.code && o.mails ? '⚠ ' : '') + j.title, slices: st3(j.pass, j.pending, j.fail, '人'), total: `${j.people} 人`,
     lines: [`符合 ${j.pass}・待確認 ${j.pending}・未達 ${j.fail}`, `推薦 ${j.recommendedIn}・面試 ${j.interview}・備取 ${j.backup}・逾期 ${j.overdue}`] })));
+  const wrap = (h: string) => `<div class="rpchart">${h}</div>`;
+  return { overview: wrap(ovChart), channels: r.channelGroups.map((g) => wrap(chChart(g))), jobs: wrap(jobChart) };
+}
+
+/** 主管版 HTML：樣式內嵌、不連外；只有彙總數字，沒有任何應徵者姓名或聯絡資料。一為圓餅圖、二與三為橫向柱狀圖，數字明細表收在圖下。 */
+export function renderManagerHtml(r: Report): string {
+  const th = (...h: string[]) => `<tr>${h.map((x) => `<th>${esc(x)}</th>`).join('')}</tr>`;
+  const td = (...c: Array<string | number>) => `<tr>${c.map((x) => `<td>${esc(String(x))}</td>`).join('')}</tr>`;
+  const detail = (t: string) => `<details><summary>數字明細</summary>${t}</details>`;
+  const ch = reportCharts(r);
   return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>招募週報 ${r.weekStart}～${r.weekEnd}</title>
 <style>body{font-family:"Microsoft JhengHei",sans-serif;max-width:920px;margin:24px auto;padding:0 16px;color:#222}h1{font-size:22px}h2{font-size:17px;margin-top:26px;border-bottom:2px solid #2f5d8a;padding-bottom:4px}
-table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}.ov{display:flex;flex-wrap:wrap;gap:18px 26px;align-items:center;margin:10px 0}.plist{list-style:none;padding:0;margin:8px 0 0;font-size:14px}.plist li{margin:4px 0}.plist i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;flex:1;min-width:300px}.tile{border:1px solid #CBDED2;border-radius:8px;padding:8px 12px;font-size:13px;color:#4C6658}.tile b{font-size:22px;color:#213D33}.tile span{display:block}.tile.big{border:0;padding:0}.tile.big b{font-size:30px}.hbars{margin:8px 0}.hrow{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:start;padding:5px 0;border-bottom:1px solid #eef3ef;break-inside:avoid}.hn{font-weight:bold;font-size:14px}.hv{text-align:right;font-size:14px}.hbar{display:block;margin-top:3px}.rl{font-size:12px;color:#4C6658;margin-top:2px}svg.ring{display:block;margin:0 auto}.legend{display:flex;gap:16px;font-size:13px;margin:8px 0 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}details{margin:4px 0 10px}summary{cursor:pointer;color:#236C4D;font-size:13px}.cnote{color:#4C6658;font-size:13px}@media print{details{display:block}details>*{display:block}}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
+table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}th{background:#2f5d8a;color:#fff}${CHART_CSS}details{margin:4px 0 10px}summary{cursor:pointer;color:#236C4D;font-size:13px}@media print{details{display:block}details>*{display:block}}.note{background:#fff7e0;border:1px solid #f0d58c;padding:8px 12px;border-radius:6px;font-size:13px}</style></head><body>
 <h1>招募週報</h1><p>統計期間：${r.weekStart} ～ ${r.weekEnd}（統計截止日 ${r.asOf} ${r.labels.week}）　製表日：${r.generatedAt}</p>
 <div class="note">本週報只含彙總數字，不含任何應徵者姓名、聯絡資料，也不含任何受保護的個人屬性（系統依規定不保存）。標示「暫定」的定義尚待招募專員與用人主管確認。</div>
 ${r.overview.mails ? '' : '<p class="note"><b>本期沒有收到信件</b>：不列最缺人的職缺與刊登建議。</p>'}
 <h2>重點摘要</h2><ol>${r.email.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>
-<h2>一、收信量與人數</h2>${ovChart}${detail(`<table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
+<h2>一、收信量與人數</h2>${ch.overview}${detail(`<table>${th('項目', '數量', '說明')}${td('收到信件', r.overview.mails, '上週招募信箱全部信件')}${td('履歷投遞（封）', r.overview.resumes, '每次投遞都計，管道效果以此為準')}
 ${td('應徵者（人）', r.overview.people, `同一人重複投遞算 1 人；少計 ${r.overview.mergedExtra} 封重複`)}${td('非履歷信件', r.overview.nonResume, '到期提醒、詢問信等，不列入統計')}${td('同事轉寄還原', r.overview.forwarded, '投遞時間已還原為原投遞時間')}${td('逾期未處理（本週收件）', r.overview.overdueWeek, `本週收件、超過 ${r.overdueDays} ${r.labels.dayUnit}未處理`)}${td('逾期積件（上週以前收件）', r.overview.overdueBacklog, `截至 ${r.asOf} 仍未處理`)}</table>`)}
-<h2>二、各管道（收信封數照實計算；${esc(r.labels.group)}）</h2>${r.channelGroups.map((g) => `<p><b>${esc(g.type)}職缺（${esc(g.jobs.join('、'))}）</b>：${esc(g.note)}</p>${chChart(g)}${detail(`<table>${th('管道', '履歷封數', '符合', '條件待確認', '未達', r.metricLabel, '備註')}
+<h2>二、各管道（收信封數照實計算；${esc(r.labels.group)}）</h2>${r.channelGroups.map((g, gi) => `<p><b>${esc(g.type)}職缺（${esc(g.jobs.join('、'))}）</b>：${esc(g.note)}</p>${ch.channels[gi]}${detail(`<table>${th('管道', '履歷封數', '符合', '條件待確認', '未達', r.metricLabel, '備註')}
 ${g.channels.map((c) => td(c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? `${c.pass} 封` : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate), (g.best?.name === c.name ? (r.labels.group === '依職缺類型分開比較' ? '★ 同類型中品質最好　' : '★ 同組中品質最好　') : '') + (c.small ? `樣本少（<${r.minSample} 封）` : ''))).join('')}</table>`)}`).join('')}
-<h2>三、各職缺</h2>${jobChart}${detail(`<table>${th('職缺', '應徵人數', `${r.labels.available}（可約）`, '條件待確認', '未達', '推薦自其他職缺（另列）', '面試', '備取', '逾期未處理')}
+<h2>三、各職缺</h2>${ch.jobs}${detail(`<table>${th('職缺', '應徵人數', `${r.labels.available}（可約）`, '條件待確認', '未達', '推薦自其他職缺（另列）', '面試', '備取', '逾期未處理')}
 ${r.jobs.map((j) => td(j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.overdue)).join('')}</table>`)}
 <h2>四、時效</h2><p>截至 ${r.asOf}，收到超過 ${r.overdueDays} ${r.labels.dayUnit}尚未處理：<b>${r.overdue.length}</b> 筆（本週收件 ${r.overview.overdueWeek} 筆、上週以前收件的積件 ${r.overview.overdueBacklog} 筆）。</p>
 <h2>五、待決事項</h2><ul>${r.notices.filter((n) => n.type === 'job_expiry_reminder').map((n) => `<li>${esc(n.summary)}</li>`).join('') || '<li>無</li>'}</ul>

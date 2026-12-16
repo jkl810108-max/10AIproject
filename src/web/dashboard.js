@@ -11,7 +11,7 @@
   // 前往履歷覆核並套用「覆核」篩選（todo＝待覆核、od＝逾期全部、odw＝逾期本週收件、odb＝逾期積件）
   const goReview = (rv) => { if (window.openReview) window.openReview(rv); else go('p4'); };
   const pct = (x) => (x === null || x === undefined ? '—' : Math.round(x * 100) + '%');
-  const C = { pass: '#2e9d5b', pending: '#e6a23c', fail: '#d9534f', unscored: '#cbd5e1', bar: '#2f4fb0' };
+  const C = { pass: '#2e9d5b', pending: '#e6a23c', fail: '#d9534f', unscored: '#cbd5e1', bar: '#2f4fb0', interview: '#3A78B5', backup: '#D9822B', unsuitable: '#A0559E' };
 
   document.head.append(el('style', { textContent: [
     '#p10 .dhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}',
@@ -31,6 +31,7 @@
     '#p10 .lg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 3px 0 10px;vertical-align:middle}',
     '#p10 .frow{display:grid;grid-template-columns:170px 1fr 44px 210px;gap:10px;align-items:center;padding:5px 0;font-size:13px}',
     '#p10 .frow.h{color:#94a3b8;font-size:12px;padding:0}',
+    '#p10 .frings{display:flex;flex-wrap:wrap;gap:18px 40px;margin-top:6px}#p10 .fring{display:grid;grid-template-columns:auto auto;align-items:center;gap:8px 18px}#p10 .fring h3{grid-column:1/-1;margin:0;font-size:14px}#p10 .flist{list-style:none;padding:0;margin:0;font-size:13px}#p10 .flist li{margin:5px 0}#p10 .flist i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}#p10 svg.dring{display:block}',
     '#p10 .crow{display:grid;grid-template-columns:170px 1fr 44px 110px;gap:10px;align-items:center;padding:5px 0;font-size:13px}',
     '#p10 .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '#p10 .track{height:10px;border-radius:5px;background:#f1f5f9;overflow:hidden;display:flex}',
@@ -88,20 +89,50 @@
   const kpi = (k, v, d, to, red) => el('div', { className: 'kpi', title: '點一下前往', onclick: () => (typeof to === 'function' ? to() : go(to)) }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v' + (red ? ' red' : ''), textContent: String(v) }), el('div', { className: 'd', textContent: d }));
   const card = (title, hint, ...k) => el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: title }), hint), ...k);
 
+  // 各職缺招募漏斗（2026-12-16 依使用者要求）：下拉選單選一個職缺，兩張環形圖＝必要條件判定（系統）與覆核決定（人資）；
+  // 數字沿用 /api/dashboard 的 jobs（buildReport），不另算
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const sv = (t, a, ...k) => { const e = document.createElementNS(SVGNS, t); for (const [x, v] of Object.entries(a)) e.setAttribute(x, String(v)); e.append(...k); return e; };
+  function ring(slices, size, center) {
+    const total = slices.reduce((n, x) => n + x.v, 0), c = size / 2, R = c - 2, r0 = R * 0.62;
+    const pt = (rad, a) => (c + rad * Math.cos(a)).toFixed(2) + ' ' + (c + rad * Math.sin(a)).toFixed(2);
+    const tip = (x) => sv('title', {}, x.name + '：' + x.v + ' 人（' + (total ? Math.round((x.v / total) * 100) : 0) + '%）');
+    const svg = sv('svg', { width: size, height: size, viewBox: '0 0 ' + size + ' ' + size, role: 'img', class: 'dring' });
+    if (!total) svg.append(sv('circle', { cx: c, cy: c, r: (R + r0) / 2, fill: 'none', stroke: '#e3ebe5', 'stroke-width': R - r0 }));
+    let a = -Math.PI / 2;
+    for (const x of slices) {
+      if (!x.v) continue;
+      if (x.v === total) { svg.append(sv('circle', { cx: c, cy: c, r: (R + r0) / 2, fill: 'none', stroke: x.color, 'stroke-width': R - r0 }, tip(x))); break; }
+      const b = a + (x.v / total) * Math.PI * 2, big = b - a > Math.PI ? 1 : 0;
+      svg.append(sv('path', { d: 'M' + pt(R, a) + ' A' + R + ' ' + R + ' 0 ' + big + ' 1 ' + pt(R, b) + ' L' + pt(r0, b) + ' A' + r0 + ' ' + r0 + ' 0 ' + big + ' 0 ' + pt(r0, a) + ' Z', fill: x.color, stroke: '#fff', 'stroke-width': 2, 'stroke-linejoin': 'round' }, tip(x)));
+      a = b;
+    }
+    svg.append(sv('text', { x: c, y: c + 4, 'text-anchor': 'middle', 'font-size': size / 6, 'font-weight': 'bold', fill: '#213D33' }, String(center[0])),
+      sv('text', { x: c, y: c + size / 8 + 4, 'text-anchor': 'middle', 'font-size': size / 13, fill: '#4C6658' }, center[1]));
+    return svg;
+  }
+  const ringBox = (title, slices, center) => {
+    const total = slices.reduce((n, x) => n + x.v, 0);
+    return el('div', { className: 'fring' }, el('h3', { textContent: title }), ring(slices, 170, center),
+      el('ul', { className: 'flist' }, ...slices.map((x) => el('li', {}, el('i', { style: { background: x.color } }), x.name + '：', el('b', { textContent: String(x.v) }), ' 人' + (total ? '（' + Math.round((x.v / total) * 100) + '%）' : '')))));
+  };
+  let funJob = '';
   function funnel(d) {
-    const max = Math.max(1, ...d.jobs.map((j) => j.people));
-    const legend = el('span', { className: 'lg' }, ...[['符合', C.pass], ['條件待確認', C.pending], ['未達', C.fail], ['未評分', C.unscored]].flatMap(([t, c]) => [el('i', { style: { background: c } }), t]));
-    const rows = d.jobs.map((j) => {
-      const seg = (n, c, t) => (n ? el('span', { style: { width: (n / max) * 100 + '%', background: c }, title: t + ' ' + n + ' 人' }) : '');
-      return el('div', { className: 'frow' },
-        el('div', { className: 'nm', title: j.title, textContent: j.title + (j.closed ? '（不再招募）' : '') }),
-        el('div', { className: 'track', title: '符合 ' + j.pass + '、條件待確認 ' + j.pending + '、未達 ' + j.fail + (j.unscored ? '、未評分 ' + j.unscored : '') }, seg(j.pass, C.pass, '符合'), seg(j.pending, C.pending, '條件待確認'), seg(j.fail, C.fail, '未達'), seg(j.unscored, C.unscored, '未評分')),
-        el('div', { className: 'num', textContent: String(j.people) }),
-        el('div', { className: 'dec' }, '面試 ', el('b', { textContent: String(j.interview) }), '　備取 ', el('b', { textContent: String(j.backup) }), '　不適合 ', el('b', { textContent: String(j.unsuitable) })));
-    });
-    const head = el('div', { className: 'frow h' }, el('div', { textContent: '職缺' }), el('div', { textContent: '必要條件判定（系統，人數去重）' }), el('div', { className: 'num', textContent: '人數' }), el('div', { className: 'dec', textContent: '覆核決定（人資）' }));
-    const c = card('各職缺招募漏斗', legend, head, ...rows);
-    return c;
+    const sel = el('select', { title: '選擇職缺' }, ...d.jobs.map((j) => opt(j.code, j.title + (j.closed ? '（不再招募）' : ''))));
+    if (!d.jobs.some((j) => j.code === funJob)) funJob = fJob.value && d.jobs.some((j) => j.code === fJob.value) ? fJob.value : (d.jobs[0] || {}).code || '';
+    sel.value = funJob;
+    const body = el('div', { className: 'frings' });
+    const draw = () => {
+      const j = d.jobs.find((x) => x.code === funJob);
+      if (!j) { body.replaceChildren(el('p', { className: 'dim', textContent: '沒有職缺。' })); return; }
+      const decided = j.interview + j.backup + j.unsuitable;
+      body.replaceChildren(
+        ringBox('必要條件判定（系統）', [{ name: '符合', color: C.pass, v: j.pass }, { name: '條件待確認', color: C.pending, v: j.pending }, { name: '未達', color: C.fail, v: j.fail }, ...(j.unscored ? [{ name: '未評分', color: C.unscored, v: j.unscored }] : [])], [j.people, '應徵人數']),
+        ringBox('覆核決定（人資）', [{ name: '面試', color: C.interview, v: j.interview }, { name: '備取', color: C.backup, v: j.backup }, { name: '不適合', color: C.unsuitable, v: j.unsuitable }, { name: '待覆核', color: C.unscored, v: Math.max(0, j.people - decided) }], [decided, '已標決定']));
+    };
+    sel.onchange = () => { funJob = sel.value; draw(); };
+    draw();
+    return card('各職缺招募漏斗', el('label', {}, '職缺 ', sel), body);
   }
 
   function todo(d) {
@@ -130,24 +161,7 @@
     return card('管道成效比較', '', ...groups);
   }
 
-  function cohort(d) {
-    const c = d.cohort;
-    const base = c.applications;
-    const rate = (n) => (base ? Math.round((n / base) * 100) + '%' : '—');
-    const step = (k, v, r, t) => el('div', { className: 'step', title: t || '' }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: String(v) }), el('div', { className: 'r', textContent: r }));
-    return card('區間成效（這段期間收到的履歷）', '', el('div', { className: 'steps' },
-        step('收到履歷（封）', c.resumes, '每封都計，不去重'),
-        step('應徵（人＋職缺）', base, '同一人投兩個職缺算 2 筆', '同職缺重複投遞合併為 1 筆'),
-        step('合格（符合必要條件）', c.pass, '占應徵 ' + rate(c.pass), '系統判定必要條件全部符合；跨職缺推薦另列，不計入'),
-        step('條件待確認', c.pending, '占應徵 ' + rate(c.pending)),
-        step('未達', c.fail, '占應徵 ' + rate(c.fail)),
-        step('面試', c.interview, '占應徵 ' + rate(c.interview), '人資覆核決定'),
-        step('備取', c.backup, '占應徵 ' + rate(c.backup)),
-        step('不適合', c.unsuitable, '占應徵 ' + rate(c.unsuitable)),
-        step('待覆核', c.undecided, '人資還沒標決定'),
-        step('已回覆', c.replied, '已勾「已回覆」')),
-      el('div', { className: 'hint', style: { marginTop: '6px' }, textContent: (c.unscored ? '另有 ' + c.unscored + ' 筆未評分。' : '') }));
-  }
+  // 「區間成效（這段期間收到的履歷）」卡片已依使用者要求移除（2026-12-16，維持移除；API 的 cohort 保留）
 
   async function load() {
     segAll.classList.toggle('primary', scope === 'all'); segWeek.classList.toggle('primary', scope === 'week'); segRange.classList.toggle('primary', scope === 'range');
@@ -173,9 +187,7 @@
         kpi('符合人數', k.pass, '各職缺合計；同一人投兩職缺各計 1', 'p4'),
         kpi('待覆核（人資）', k.undecided, '人資還沒標決定', () => goReview('todo')),
         kpi('逾期未回覆', k.overdue, '本週收件 ' + k.overdueWeek + '、積件 ' + k.overdueBacklog + '（超過 ' + d.overdueDays + ' 天仍未處理）', () => goReview('od'), k.overdue > 0)),
-      cohort(d), funnel(d), todo(d), channels(d),
-      el('div', { className: 'dcard' }, el('div', { className: 'chead' }, el('h2', { textContent: '週報' }),
-        el('button', { type: 'button', textContent: '前往週報 →', onclick: () => go('p5') }))));
+      todo(d), funnel(d), channels(d)); // 2026-12-16：區間成效移除、待辦移到招募漏斗前 // 「週報／前往週報 →」卡片已依使用者要求移除（2026-12-16，維持移除）
     setBadges(d.todo);
   }
 
@@ -183,7 +195,7 @@
   function setBadges(t) {
     if (!t) return;
     const put = (id, n) => { const b = document.getElementById(id); if (!b) return; b.hidden = !n; b.textContent = n > 999 ? '999+' : String(n); };
-    put('nb2', t.reviewQueue ?? t.undecided); put('nb3', t.unknownMails);
+    put('nb2', t.reviewQueue ?? t.undecided); put('nb3', t.unknownMails); put('nbfix', t.dupPending);
   }
   let badgeSeq = 0;
   window.refreshBadges = async () => {

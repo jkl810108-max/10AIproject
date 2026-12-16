@@ -5,6 +5,9 @@
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
   const pct = (x) => (x === null || x === undefined ? '—' : Math.round(x * 100) + '%');
   // widths：各欄寬度（%），固定欄寬讓標題列不會隨內容改變
+  // 圖（2026-12-16 依使用者要求）：與「下載HTML」主管版同一份，由後端 reportCharts() 產生（已跳脫、只有彙總數字），放在表格上方
+  const chart = (html) => { const d = el('div'); d.innerHTML = html || ''; return d.firstElementChild || d; };
+  const chartCss = (css) => { if (css && !document.getElementById('rpchartcss')) document.head.append(el('style', { id: 'rpchartcss', textContent: css })); };
   const table = (heads, widths, rows) => window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { textContent: h })))),
     el('tbody', {}, ...(rows.length ? rows : [[el('td', { colSpan: heads.length, textContent: '沒有資料' })]]).map((r) => el('tr', {}, ...r.map((c) => (c instanceof Node ? c : el('td', { textContent: String(c) })))))))));
 
@@ -33,6 +36,8 @@
     if (r.error) { body.append(el('p', { className: 'err', textContent: r.error })); return; }
     if (!asOf.value) asOf.value = r.asOf; // 預設＝設定的基準日
     if (!inited) { metric.value = r.metric; sample.value = r.minSample; od.value = r.overdueDays; inited = true; dl.href = '/report-manager.html?' + qs(); }
+    chartCss(r.chartCss);
+    const C = r.charts || { overview: '', channels: [], jobs: '' };
     const L = r.labels || { week: '前 7 天', group: '依職缺類型分開比較', available: '符合', dayUnit: '天' };
     body.append(el('p', { className: 'msg', textContent: `統計期間 ${r.weekStart} ～ ${r.weekEnd}（統計截止日 ${r.asOf} 的${L.week}；依原始投遞時間，轉寄信不用轉寄時間）　製表日 ${r.generatedAt}` }));
 
@@ -43,21 +48,21 @@
     body.append(el('div', { className: 'filters', style: 'margin-top:10px' }, el('b', { textContent: '目前採用的暫定定義（可在上方調整）：' }), el('ul', {}, ...r.provisional.map((t) => el('li', { textContent: t })))));
 
     const o = r.overview;
-    body.append(el('h2', { textContent: '一、收信量與人數' }), table(['項目', '數量', '說明'], [25, 12, 63], [
+    body.append(el('h2', { textContent: '一、收信量與人數' }), chart(C.overview), table(['項目', '數量', '說明'], [25, 12, 63], [
       ['收到信件', o.mails, '上週招募信箱全部信件'], ['履歷投遞（封）', o.resumes, '每次投遞都計，管道效果以此為準'],
       ['應徵者（人）', o.people, `同一人算 1 人；少計 ${o.mergedExtra} 封重複投遞`], ['非履歷信件', o.nonResume, '不計入候選人，列在下方'], ['同事轉寄還原', o.forwarded, '投遞時間已還原為原投遞時間'],
       ['逾期未處理（本週收件）', o.overdueWeek, '本週收件、超過 ' + r.overdueDays + ' ' + L.dayUnit + '未處理'], ['逾期積件（上週以前收件）', o.overdueBacklog, '截至統計截止日仍未處理（上週以前收件）']]));
 
     // 管道品質預設依職缺類型（全職／兼職）分開比較：條件不同的職缺不放在一起排名（分組方式可在「規則設定」改）
     body.append(el('h2', { textContent: '二、各管道（收信封數照實計算，不去重；' + L.group + '）' }));
-    for (const g of r.channelGroups || []) {
-      body.append(el('h3', { textContent: g.type === '未對應職缺' ? g.type : g.type + '職缺（' + g.jobs.join('、') + '）' }), el('p', { className: 'msg', textContent: g.note }),
+    for (const [gi, g] of (r.channelGroups || []).entries()) {
+      body.append(el('h3', { textContent: g.type === '未對應職缺' ? g.type : g.type + '職缺（' + g.jobs.join('、') + '）' }), el('p', { className: 'msg', textContent: g.note }), chart(C.channels[gi]),
         table(['管道', '履歷封數', '符合', '條件待確認', '未達', r.metricLabel, '主要職缺', '備註'], [12, 9, 7, 10, 7, 23, 18, 14],
           g.channels.map((c) => [c.name, c.resumes, c.pass, c.pending, c.fail, r.metric === 'pass_count' ? c.pass + ' 封' : pct(r.metric === 'pass_pending_rate' ? c.passPendingRate : c.passRate),
             c.jobs.slice(0, 2).map(([j, n]) => j + '×' + n).join('、'), (g.best && g.best.name === c.name ? (L.group === '依職缺類型分開比較' ? '★ 同類型中品質最好　' : '★ 同組中品質最好　') : '') + (c.small ? '樣本少（<' + r.minSample + ' 封）' : '')])));
     }
 
-    body.append(el('h2', { textContent: '三、各職缺（人數去重；跨職缺推薦另列，不計入該職缺符合人數）' }), table(['職缺', '應徵', L.available + '（可約）', '條件待確認', '未達', '推薦自其他職缺', '面試', '備取', '不適合', '逾期未處理'], [23.5, 6, 11, 9.5, 6, 13, 7.5, 6, 7.5, 10],
+    body.append(el('h2', { textContent: '三、各職缺（人數去重；跨職缺推薦另列，不計入該職缺符合人數）' }), chart(C.jobs), table(['職缺', '應徵', L.available + '（可約）', '條件待確認', '未達', '推薦自其他職缺', '面試', '備取', '不適合', '逾期未處理'], [23.5, 6, 11, 9.5, 6, 13, 7.5, 6, 7.5, 10],
       r.jobs.map((j) => [(r.scarcest && r.scarcest.code === j.code ? '⚠ 最缺人　' : '') + j.title, j.people, j.pass, j.pending, j.fail, j.recommendedIn, j.interview, j.backup, j.unsuitable, j.overdue])));
 
     body.append(el('h2', { textContent: `四、時效：截至 ${r.asOf} 收到超過 ${r.overdueDays} ${L.dayUnit}尚未處理（${r.overdue.length} 筆：本週收件 ${o.overdueWeek}、上週以前的積件 ${o.overdueBacklog}；含姓名，只給您看）` }),

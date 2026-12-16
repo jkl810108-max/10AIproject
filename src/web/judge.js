@@ -483,8 +483,8 @@
   function buildDecisionPage(pid) {
     const v = DEC[pid], label = DEC_LABEL[v];
     const P = { job: el('select', { onchange: (e) => { pickJob(e.target.value); render(); } }), q: el('input', { placeholder: '姓名、技能或經歷內容', style: 'width:200px', oninput: () => render() }),
-      count: el('span', { className: 'msg' }), msg: el('span', { className: 'msg' }), body: el('div'), mgr: false };
-    const bar = el('div', { className: 'bar' }, el('label', {}, '職缺 ', P.job), el('label', {}, '搜尋 ', P.q), P.count, P.msg);
+      msg: el('span', { className: 'msg' }), body: el('div'), mgr: false };
+    const bar = el('div', { className: 'bar' }, el('label', {}, '職缺 ', P.job), el('label', {}, '搜尋 ', P.q), P.msg); // 「顯示 N / 共 N 位」已依使用者要求不顯示（2026-12-16）
     const page = $('#' + pid);
 
     page.append(el('h1', { textContent: '履歷覆核' }), subTabs(pid), bar);
@@ -523,7 +523,7 @@
     if (!data) return;
     // 職缺選單與待覆核相同（2026-12-14 依使用者要求）：還沒挑職缺就只顯示提示
     if (P.job.value === NOPICK) {
-      BATCH[cur].clear(); P.count.textContent = '';
+      BATCH[cur].clear();
       if (P.cmpbar) { P.cmpbar.style.display = 'none'; P.cmpout.style.display = 'none'; P.mgrBtn.classList.toggle('primary', P.mgr); }
       root.append(el('p', { className: 'msg', style: 'font-size:16px', textContent: PICK_HINT }));
       return;
@@ -538,7 +538,6 @@
     const inView = (c) => c.decision === v || (P.mgr && (window.POL || {}).managerBackup && c.decision === '備取');
     const allOf = [...cand.values()].filter(inView);
     const list = allOf.filter((c) => (!P.job.value || c.jobCode === P.job.value) && keep(c));
-    P.count.textContent = `顯示 ${list.length} / 共 ${allOf.length} 位`;
     const score = (c) => (jrow.get(c.key) || {}).bonusCount ?? -1;
     const order = (a, b) => (v === '面試' ? score(b) - score(a) : 0) || (a.firstReceivedAt || '').localeCompare(b.firstReceivedAt || '');
     const stTxt = (c) => { const r = jrow.get(c.key); return r ? LABEL[r.status] : '未判定'; };
@@ -561,25 +560,22 @@
           .map((x) => el('td', { textContent: String(x ?? ''), style: 'white-space:pre-line' }))));
       }
       if (!list.length) tb.append(el('tr', {}, el('td', { colSpan: heads.length, textContent: '沒有符合搜尋條件的人' })));
+      // 下載檔案（2026-12-16 依使用者要求）：表上顯示的人與欄位存成 CSV（UTF-8 含 BOM，Excel 直接開），內容與畫面相同、不含電話 Email
+      const dl = el('button', { type: 'button', className: 'primary', textContent: '下載檔案', title: '把表上的人存成檔案（Excel 可開），可直接寄給用人主管', disabled: !list.length, onclick: () => {
+        const q = (x) => '"' + String(x ?? '').replace(/"/g, '""') + '"';
+        const lines = [heads.map(q).join(',')].concat([...tb.rows].map((tr) => [...tr.cells].map((td) => q(td.textContent)).join(',')));
+        const day = new Date(); const ymd = day.getFullYear() + '-' + String(day.getMonth() + 1).padStart(2, '0') + '-' + String(day.getDate()).padStart(2, '0');
+        const job = P.job.value ? window.jobName(P.job.value) + '_' : '';
+        const a = el('a', { href: URL.createObjectURL(new Blob([String.fromCharCode(0xFEFF) + lines.join(String.fromCharCode(13, 10))], { type: 'text/csv;charset=utf-8' })), download: '給主管的名單_' + job + ymd + '.csv' });
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        if (window.toast) window.toast('已下載給主管的名單（' + list.length + ' 位）', true);
+      } });
+      root.append(el('div', { className: 'bar' }, dl));
       root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((t) => el('th', { textContent: t })))), tb))));
       return;
     }
 
-    if (MAIL[v]) {
-      // 複製全部草稿（面試信／備取信／婉拒信）：只複製目前表上（跟搜尋連動）的人；預設略過已勾「已回覆」者
-      const incl = el('input', { type: 'checkbox' });
-      const msg = el('span', { className: 'msg' });
-      const copyAll = el('button', { textContent: '複製全部' + MAIL[v] + '草稿（尚未回覆）', title: '只複製表上顯示的人；預設略過已勾「已回覆」者，避免重複寄信', onclick: async () => {
-        const keys = new Set(list.filter((c) => incl.checked || !c.repliedAt).map((c) => c.key));
-        if (!keys.size) { msg.className = 'msg err'; msg.textContent = list.length ? '表上的人都已勾「已回覆」，沒有要複製的草稿（要重寄請勾「含已回覆」）' : '沒有草稿'; return; }
-        const j = await (await fetch('/api/decision-drafts?decision=' + encodeURIComponent(v))).json();
-        const ds = (Array.isArray(j) ? j : []).filter((x) => keys.has(x.key));
-        const ok = window.copyText ? await window.copyText(ds.map(draftText).join('\n\n==========\n\n')) : false;
-        msg.className = 'msg ' + (ok ? 'ok' : 'err');
-        msg.textContent = ok ? '已複製 ' + ds.length + ' 封草稿' + (list.length - ds.length ? '（略過已回覆 ' + (list.length - ds.length) + ' 封）' : '') + '（系統不會寄信，請自行寄出）' : '無法自動複製，請逐列按「' + MAIL[v] + '草稿」後複製';
-      } });
-      root.append(el('div', { className: 'bar' }, copyAll, el('label', {}, incl, ' 含已回覆'), msg));
-    }
+    // 「複製全部…草稿（尚未回覆）」已依使用者要求移除（2026-12-16，維持移除）；草稿逐列按「…草稿」或「寄信」
 
     // 依職缺分表（職缺順序同評分設定；未對應職缺放最後）
     const groups = [...data.jobs.map((j) => [j.code, j.title]), ['', '未對應職缺']];
@@ -609,13 +605,47 @@
       });
       // 三頁欄位相同（2026-12-11 依使用者要求：先改面試頁，備取、不適合比照）：拿掉「判定·管道·首投」「學歷／正職年資」，
       // 多「符合的其他職缺」與該頁的信件草稿欄（面試信／備取信／婉拒信）
-      const heads = ['#', '姓名／聯絡', '加分', '符合的其他職缺', '提醒', '各階段備註', MAIL[v] + '草稿'];
+      const heads = ['#', '姓名／聯絡', '加分', '符合的其他職缺', '提醒', '各階段備註', '信件'];
       const widths = [5, 17, 14, 16, 12, 22, 14];
       root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, el('th', {}, allBox(rows.map((c) => c.key)), '#'), ...heads.slice(1).map((t) => el('th', { textContent: t })))), tb))));
     }
     if (!list.length) root.append(el('p', { className: 'msg', textContent: '沒有符合搜尋條件的人' }));
   }
   const draftText = (x) => '收件人：' + x.to + '\n主旨：' + x.subject + '\n\n' + x.body;
+  // 寄信（2026-12-16 依使用者要求）：用 mailto 開啟這台電腦的郵件程式，帶入收件人、主旨與內文（去掉草稿標示行）；
+  // 系統不寄信，由專員在郵件程式確認後自己按傳送
+  const NL = String.fromCharCode(10);
+  const stripHead = (body) => body.startsWith('【草稿') ? body.slice(body.indexOf(NL) + 1).replace(/^\s+/, '') : body;
+  // 內文不放進 mailto（2026-12-16）：Windows「郵件」等程式會把網址裡的中文內文解成亂碼（主旨正常），
+  // 所以只帶收件人與主旨，內文先複製到剪貼簿，由專員在內文按 Ctrl+V 貼上
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* 改用舊方法 */ }
+    const ta = el('textarea', { value: t, style: 'position:fixed;left:-9999px' }); document.body.append(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; } ta.remove(); return ok;
+  }
+  async function openMail(x) {
+    if (!x.to) { say('這位應徵者沒有 Email，無法開啟郵件程式', false); return false; }
+    const copied = await copyText(stripHead(x.body).replace(/\r?\n/g, String.fromCharCode(13, 10)));
+    const href = 'mailto:' + encodeURIComponent(x.to) + '?subject=' + encodeURIComponent(x.subject);
+    const a = el('a', { href }); document.body.append(a); a.click(); a.remove();
+    window.toast(copied ? '信件內文已複製：請在郵件程式的內文按 Ctrl+V 貼上' : '無法自動複製內文，請點開信件草稿按「複製草稿」後貼上', copied);
+    return true;
+  }
+  // 按「寄信」開啟郵件程式後自動勾「已回覆」（2026-12-16 依使用者要求）：只送 replied，不動決定與備註；已勾過就不再送
+  async function mailAndMark(c, x) {
+    if (!(await openMail(x))) return;
+    // 成功時不顯示訊息（2026-12-16 依使用者要求）；只在失敗時提示
+    if (c.repliedAt) return;
+    let j;
+    try { j = await (await fetch('/api/review', { method: 'POST', headers: H, body: JSON.stringify({ key: c.key, replied: true }) })).json(); } catch (e) { j = { ok: false, error: '儲存失敗：' + e }; }
+    if (!j.ok) { const m = '已開啟郵件程式，但「已回覆」沒存成功：' + j.error; say(m, false); if (window.toast) window.toast(m, false); return; }
+    c.repliedAt = new Date().toISOString();
+    const keep = snapScroll();
+    if (window.refreshBadges) window.refreshBadges();
+    await load();
+    restoreScroll(keep);
+  }
+  // 每列的「寄信」按鈕已依使用者要求移除（2026-12-16）：寄信只在點開信件草稿後的視窗裡
   // 信件草稿按鈕下方的「已回覆」（2026-12-14 依使用者要求）：勾了就停止逾期提醒，取消勾選則恢復；只改已回覆，不動決定與備註
   function repliedBox(c) {
     const cb = el('input', { type: 'checkbox', checked: !!c.repliedAt, style: 'margin:0 4px 0 0;vertical-align:-2px' });
@@ -635,12 +665,12 @@
   }
   function draftBtn(c, decision = '不適合') {
     const name = MAIL[decision];
-    const b = el('button', { textContent: name + '草稿', title: '點一下在彈出視窗看草稿，再點一下關閉' });
+    const b = el('button', { textContent: name, title: '點一下在彈出視窗看' + name + '草稿，再點一下關閉' });
     return window.popOn(b, async () => {
       const j = await (await fetch('/api/decision-draft?decision=' + encodeURIComponent(decision) + '&key=' + encodeURIComponent(c.key))).json();
       if (!j.ok) return [el('div', { className: 'err', textContent: j.error })];
       const txt = draftText(j);
-      const cp = el('button', { textContent: '複製這封', onclick: async () => { const ok = window.copyText ? await window.copyText(txt) : false; say(ok ? '已複製：' + c.name + '（請到信箱貼上並自行寄出）' : '無法自動複製，請手動選取文字複製', ok); } });
+      const cp = el('button', { textContent: '複製草稿', onclick: async () => { const ok = window.copyText ? await window.copyText(txt) : false; say(ok ? '已複製：' + c.name + '（請到信箱貼上並自行寄出）' : '無法自動複製，請手動選取文字複製', ok); } });
       // AI 輔助（2026-12-14）：只潤飾措辭；加入原文沒有的數字或承諾字眼會被擋下。仍只能複製，系統不寄信
       const head = j.body.startsWith('【草稿') ? j.body.slice(0, j.body.indexOf(String.fromCharCode(10)) + 1) : '';
       const aiOut = el('div');
@@ -649,10 +679,11 @@
         if (!x.ok) return;
         const t2 = draftText({ to: j.to, subject: x.result.subject, body: head + String.fromCharCode(10) + x.result.body });
         aiOut.replaceChildren(el('div', { className: 'aibox' }, window.aiNote('AI 潤飾後的版本（請逐字確認；系統不會寄信）'),
+          el('button', { textContent: '用 AI 版本寄信', onclick: () => mailAndMark(c, { to: j.to, subject: x.result.subject, body: x.result.body }) }), ' ',
           el('button', { textContent: '複製 AI 版本', onclick: async () => { const ok = window.copyText ? await window.copyText(t2) : false; say(ok ? '已複製 AI 版本：' + c.name : '無法自動複製，請手動選取文字複製', ok); } }),
           el('div', { className: 'draft', textContent: t2 })));
       });
-      return [el('b', { textContent: name + '草稿｜' + c.name + '（系統不會寄信，請確認後自行寄出）' }), el('div', { className: 'bar' }, cp, pol), el('div', { className: 'draft', textContent: txt }), aiOut];
+      return [el('b', { textContent: name + '草稿｜' + c.name + '（系統不會寄信，請確認後自行寄出）' }), el('div', { className: 'bar' }, cp, el('button', { textContent: '寄信', disabled: !j.to, title: '開啟這台電腦的郵件程式並勾「已回覆」，請確認後自己按傳送', onclick: () => mailAndMark(c, j) }), pol), el('div', { className: 'draft', textContent: txt }), aiOut];
     }, true);
   }
 

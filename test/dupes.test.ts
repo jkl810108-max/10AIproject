@@ -79,10 +79,8 @@ describe('疑似重複建議', () => {
     assert.ok(z.conflicts.includes('電話不同') && z.conflicts.includes('Email 不同'));
     assert.equal(s.find((x) => x.a.name === '趙六')?.sameJob, true);
   });
-  it('李四（只有姓名相同）→ 只列為「僅姓名相同」，不建議合併', () => {
-    const l = withDb(suggestions).find((x) => x.a.name === '李四')!;
-    assert.equal(l.level, 'name_only');
-    assert.ok(l.conflicts.includes('學歷不同'));
+  it('李四（只有姓名相同）→ 不列入疑似重複（「僅姓名相同」已依使用者要求移除，2026-12-16）', () => {
+    assert.equal(withDb(suggestions).find((x) => x.a.name === '李四'), undefined);
   });
   it('系統不會自己合併：建議還在、候選人數不變', () => {
     assert.equal(candidates('張三').length, 2);

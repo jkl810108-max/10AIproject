@@ -9,6 +9,7 @@ data/
 # 寄件網域（含公司自己的網域），不上傳
 config/senders.json
 config/mailbox.json
+config/auth.json
 
 # AI 輔助設定（含自己的 SSH 連線），不上傳；沒有這個檔＝預設不使用
 config/ai.json

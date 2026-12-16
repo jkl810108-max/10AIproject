@@ -76,7 +76,7 @@
     el('div', { style: 'padding:6px 0' },
       el('div', { className: 'bar' }, lab('主機', f.host), lab('連接埠', f.port), lab('加密', f.security)),
       el('div', { className: 'bar' }, lab('帳號', f.user), lab('密碼', f.password)),
-      el('div', { className: 'bar' }, lab('資料夾', f.folder), lab('第一次抓最近', f.sinceDays, ' 天'), lab('每次最多', f.maxPerRun, ' 封'), lab('自動間隔', f.autoEveryMin, ' 分鐘（0＝不自動）')),
+      el('div', { className: 'bar' }, lab('資料夾', f.folder), lab('第一次抓最近', f.sinceDays, ' 天'), lab('每次最多', f.maxPerRun, ' 封'), lab('自動間隔', f.autoEveryMin, ' 分鐘（0＝只在開啟系統時匯入）')),
       el('div', { className: 'bar' }, lab('接受自簽憑證', f.allowSelfSigned), lab('啟用信箱匯入', f.enabled)),
       el('div', { className: 'bar' }, test, save, sync, reset),
       last, msg));

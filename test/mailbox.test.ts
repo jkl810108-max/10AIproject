@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { defaultCtx, type Ctx } from '../src/actions.ts';
 import {
-  checkInput, connectMailbox, decodeFolder, DEFAULT_MAILBOX, imapDate, loadMailbox, loadState, saveMailbox, setMailboxPath, syncMailbox, type MailboxConfig,
+  checkInput, connectMailbox, decodeFolder, DEFAULT_MAILBOX, imapDate, loadMailbox, loadState, saveMailbox, setMailboxBootDelay, setMailboxPath, startMailboxTimer, syncMailbox, type MailboxConfig,
 } from '../src/mailbox.ts';
 import { ROOT, inboxDirOf } from '../src/pipeline.ts';
 import { createReviewServer } from '../src/server.ts';
@@ -96,6 +96,7 @@ const post = async (path: string, body: unknown) => {
 
 before(async () => {
   setMailboxPath(cfgFile);
+  setMailboxBootDelay(null); // 測試伺服器不做開機匯入，避免和各測試自己的拉取同時進行
   imap = createServer(serve);
   await new Promise<void>((r) => imap.listen(0, '127.0.0.1', () => r()));
   imapPort = (imap.address() as AddressInfo).port;
@@ -107,6 +108,7 @@ after(async () => {
   await new Promise<void>((r) => server.close(() => r()));
   await new Promise<void>((r) => imap.close(() => r()));
   setMailboxPath(null);
+  setMailboxBootDelay(3000);
   rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -239,6 +241,35 @@ describe('信箱串聯：本機測試信箱免帳密', () => {
     const t = await connectMailbox(cfg({ user: '', password: '' })).test();
     assert.equal(t.ok, false);
     if (!t.ok) assert.match(t.error, /需要帳號與密碼/);
+  });
+});
+
+describe('信箱串聯：開啟系統時自動匯入（2026-12-16）', () => {
+  before(reset);
+  it('自動間隔預設 30 分鐘；舊設定沒寫間隔也當 30', () => {
+    assert.equal(DEFAULT_MAILBOX.autoEveryMin, 30);
+  });
+  it('已設定好：系統一開就先匯入一次', async () => {
+    const db2 = join(tmp, 'boot.db'), in2 = inboxDirOf(db2);
+    assert.equal(saveMailbox({ ...cfg(), autoEveryMin: 30 }).ok, true);
+    let n = 0;
+    const r = await new Promise<{ ok: boolean; fetched: number }>((done) => { const stop = startMailboxTimer(db2, in2, () => { n++; return { ok: true, message: 'ok' }; }, (x) => { stop(); done(x); }, 10); });
+    assert.equal(r.ok, true);
+    assert.equal(r.fetched, 3);
+    assert.equal(n, 1);
+    assert.equal(loadState(db2).lastUid, 3);
+  });
+  it('沒有啟用：開啟系統時不連信箱', async () => {
+    const db3 = join(tmp, 'boot3.db');
+    assert.equal(saveMailbox({ ...cfg(), enabled: false }).ok, true);
+    box.commands = [];
+    let called = false;
+    const stop = startMailboxTimer(db3, inboxDirOf(db3), () => ({ ok: true, message: 'ok' }), () => { called = true; }, 10);
+    await new Promise((r) => setTimeout(r, 300));
+    stop();
+    assert.equal(called, false);
+    assert.equal(box.commands.length, 0);
+    rmSync(cfgFile, { force: true });
   });
 });
 

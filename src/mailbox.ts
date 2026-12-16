@@ -34,7 +34,7 @@ export interface MailboxConfig {
 }
 export const DEFAULT_MAILBOX: MailboxConfig = {
   enabled: false, host: '', port: 993, security: 'ssl', user: '', password: '', folder: 'INBOX',
-  sinceDays: 30, maxPerRun: 200, autoEveryMin: 0, allowSelfSigned: false,
+  sinceDays: 30, maxPerRun: 200, autoEveryMin: 30, allowSelfSigned: false,
 };
 /** 給網頁的設定（沒有密碼）。 */
 export type MailboxPublic = Omit<MailboxConfig, 'password'> & { hasPassword: boolean };
@@ -64,7 +64,7 @@ function normalize(raw: Partial<MailboxConfig>): MailboxConfig {
     folder: typeof raw.folder === 'string' && raw.folder.trim() && !/[\r\n\0]/.test(raw.folder) ? raw.folder.slice(0, 200) : 'INBOX',
     sinceDays: int(raw.sinceDays, 1, 3650, DEFAULT_MAILBOX.sinceDays),
     maxPerRun: int(raw.maxPerRun, 1, 2000, DEFAULT_MAILBOX.maxPerRun),
-    autoEveryMin: int(raw.autoEveryMin, 0, 1440, 0),
+    autoEveryMin: int(raw.autoEveryMin, 0, 1440, DEFAULT_MAILBOX.autoEveryMin),
     allowSelfSigned: raw.allowSelfSigned === true,
   };
 }
@@ -438,17 +438,33 @@ export async function syncMailbox(
   } finally { running = false; }
 }
 
-/** 啟動自動拉取：每分鐘檢查一次，到了間隔（設定可隨時改）就拉取。回傳停止函式。 */
-export function startMailboxTimer(dbPath: string, inboxRoot: string, runImport: () => { ok: boolean; message: string }, onResult?: (r: SyncResult) => void): () => void {
+/** 已設定好、可以自動拉取（啟用、有主機、帳密合規定）。 */
+export const readyToSync = (c: MailboxConfig): boolean => c.enabled && !!c.host && credsOk(c);
+
+/**
+ * 啟動自動拉取（2026-12-16 依使用者要求）：系統開啟時，「從信箱匯入」已設定好就先拉一次（startupDelayMs 後，讓網頁先開得起來）；
+ * 之後每分鐘檢查一次，距上次拉取滿「自動間隔」（預設 30 分鐘，設定可隨時改，0＝不定時）就再拉。回傳停止函式。
+ */
+let bootDelay: number | null = 3000;
+/** 測試用：改開機匯入的等待毫秒；null＝不做開機匯入（避免和測試自己的拉取同時進行）。 */
+export function setMailboxBootDelay(ms: number | null): void { bootDelay = ms; }
+export function startMailboxTimer(dbPath: string, inboxRoot: string, runImport: () => { ok: boolean; message: string }, onResult?: (r: SyncResult) => void, startupDelayMs: number | null = bootDelay): () => void {
+  const first = setTimeout(() => {
+    if (startupDelayMs === null) return;
+    const cfg = loadMailbox();
+    if (!readyToSync(cfg) || running) return;
+    void syncMailbox(dbPath, inboxRoot, runImport, { cfg }).then((r) => onResult?.(r));
+  }, startupDelayMs ?? 0);
+  first.unref();
   const t = setInterval(() => {
     const cfg = loadMailbox();
-    if (!cfg.enabled || cfg.autoEveryMin <= 0 || running) return;
+    if (!readyToSync(cfg) || cfg.autoEveryMin <= 0 || running) return;
     const last = loadState(dbPath).lastRun?.at;
     if (last && Date.now() - Date.parse(last) < cfg.autoEveryMin * 60000) return;
     void syncMailbox(dbPath, inboxRoot, runImport, { cfg }).then((r) => onResult?.(r));
   }, 60000);
   t.unref();
-  return () => clearInterval(t);
+  return () => { clearTimeout(first); clearInterval(t); };
 }
 
 /** 給網頁的整體狀態（沒有密碼）。 */

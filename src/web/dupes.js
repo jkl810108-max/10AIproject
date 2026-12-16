@@ -4,9 +4,9 @@
   const $ = (s) => document.querySelector(s);
   const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) e[a] = v; e.append(...k); return e; };
   const H = { 'X-Requested-By': 'recruit-ui', 'Content-Type': 'application/json' };
-  const LV = { high: '高度疑似', medium: '疑似', name_only: '僅姓名相同（可能是不同人）' };
+  const LV = { high: '高度疑似', medium: '疑似' };
   const TH = 'background:#eef3f9;color:#222;text-align:left';
-  const COLOR = { high: '#b00020', medium: '#a15c00', name_only: '#555' };
+  const COLOR = { high: '#b00020', medium: '#a15c00' };
 
   const page = $('#p6');
   const msg = el('div', { id: 'p6msg', className: 'msg' });
@@ -17,7 +17,9 @@
     const sum = el('button', { type: 'button', id: 'tab-' + id, textContent: title }), box = el('div', { id }, body);
     return { sum, body, box };
   };
-  const fDup = tab('fold-dup', '疑似重複', dupBox), fFix = tab('fold-fix', '修正履歷欄位', fixBox);
+  const fDup = tab('fold-dup', '疑似重複', dupBox), dupBadge = el('span', { className: 'nbadge hot', hidden: true });
+  fDup.sum.append(dupBadge);
+  const fFix = tab('fold-fix', '修正履歷欄位', fixBox);
   const tabs = [fDup, fFix];
   const pick = (t) => { for (const x of tabs) { x.box.hidden = x !== t; x.sum.classList.toggle('primary', x === t); x.sum.setAttribute('aria-pressed', String(x === t)); } };
   for (const t of tabs) t.sum.onclick = () => pick(t);
@@ -82,10 +84,11 @@
   async function load() {
     const j = await (await fetch('/api/dups')).json();
     dupBox.replaceChildren();
-    const main = j.suggestions.filter((x) => x.level !== 'name_only'), weak = j.suggestions.filter((x) => x.level === 'name_only');
-    fDup.sum.textContent = `疑似重複：${main.length} 組`;
-    main.forEach((x) => dupBox.append(card(x)));
-    dupBox.append(el('details', {}, el('summary', { textContent: `僅姓名相同、其他都不同：${weak.length} 組（多半是不同人，需要時才看）` }), ...weak.map(card)));
+    // 子分頁旁的紅色數字＝待確認的疑似重複組數（2026-12-16 依使用者要求；「僅姓名相同」已不再列）
+    dupBadge.hidden = !j.suggestions.length; dupBadge.textContent = String(j.suggestions.length);
+    if (!j.suggestions.length) dupBox.append(el('p', { className: 'muted', textContent: '目前沒有疑似重複的履歷' }));
+    j.suggestions.forEach((x) => dupBox.append(card(x)));
+    if (window.refreshBadges) window.refreshBadges();
 
     renderFix();
   }

@@ -13,7 +13,7 @@ import { SCOPE_OPTIONS, comparePeople, conditionsFromRules, quickSearch, searchP
 import type { SearchParams } from './search.ts';
 import { DEFAULT_SEARCH_SCOPES } from './lib/match.ts';
 import { JOBS } from './lib/jobs.ts';
-import { METRIC_LABEL, buildReport, renderMailDraft, renderManagerHtml } from './report.ts';
+import { CHART_CSS, METRIC_LABEL, buildReport, renderMailDraft, renderManagerHtml, reportCharts } from './report.ts';
 import { buildDashboard } from './dashboard.ts';
 import type { ChannelMetric } from './settings.ts';
 import { REPORT_CONFIG, isDate, saveAsOf } from './settings.ts';
@@ -42,6 +42,8 @@ import { isResumeFile, wrapResumeFile } from './lib/resume-file.ts';
 import { CHANNELS, listManualResumes, returnResume, saveManualResume, undoManualResume, undoReturnResume } from './manual-resume.ts';
 import type { ManualResume } from './manual-resume.ts';
 import type { ReviewInput } from './review.ts';
+import { changePassword, clearCookie, endSession, loadAuth, loginOff, newSession, setLoginOn, sessionCookie, setupAuth, tokenOf, touchSession, verifyLogin } from './auth.ts';
+import { LOGIN_PAGE } from './login-page.ts';
 
 
 /** 本系統的識別字（/api/ping）；cli.ts 與使用說明.html 用來分辨連接埠上是不是本系統。 */
@@ -102,6 +104,66 @@ export function createReviewServer(opts: string | Ctx): Server {
       if (req.method === 'GET' && url.pathname === '/api/ping') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' });
         return res.end(JSON.stringify({ app: APP_ID }));
+      }
+
+      // ── 登入（2026-12-16 依使用者要求；src/auth.ts） ──
+      // 沒登入：網頁一律轉到 /login，API 回 401（前端收到就轉去登入）。auth.json 寫 disabled＝不需登入（只給自動測試用）。
+      const auth = loadAuth();
+      const token = tokenOf(req.headers.cookie);
+      const loggedIn = loginOff(auth) || (!!auth && touchSession(token));
+      const login = (): void => { res.setHeader('Set-Cookie', sessionCookie(newSession())); };
+      if (req.method === 'GET' && url.pathname === '/login') {
+        if (loggedIn) { res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); return res.end(); }
+        res.setHeader('X-Frame-Options', 'DENY');
+        return send(res, 200, LOGIN_PAGE, 'text/html; charset=utf-8');
+      }
+      if (req.method === 'GET' && url.pathname === '/api/auth-state') return send(res, 200, { setup: !auth, loggedIn, off: loginOff(auth), account: auth && !auth.disabled ? auth.user : '', user: loggedIn && auth && !loginOff(auth) ? auth.user : '' });
+      if (req.method === 'POST' && url.pathname === '/api/auth-setup') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const b = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        const r = setupAuth(b.user, b.password, b.password2);
+        if (!r.ok) return send(res, 400, r);
+        logSystem(db, '登入設定', '建立帳號 ' + String(b.user).trim());
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/login') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const b = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        const r = verifyLogin(b.user, b.password);
+        if (!r.ok) { if (/秒後再試/.test(r.error)) logSystem(db, '登入設定', '連續輸錯密碼，暫停登入'); return send(res, 401, r); }
+        endSession(token);
+        login();
+        return send(res, 200, { ok: true });
+      }
+      if (!loggedIn) {
+        if (req.method === 'GET' && !url.pathname.startsWith('/api/')) { res.writeHead(302, { Location: '/login', 'Cache-Control': 'no-store' }); return res.end(); }
+        return send(res, 401, { ok: false, error: auth ? '請先登入（閒置太久或系統重新開啟後要重新登入）' : '請先建立帳號', login: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/logout') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        endSession(token);
+        res.setHeader('Set-Cookie', clearCookie);
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth-toggle') {
+        // 打開或關閉登入（系統頁「登入帳號」）；打開時給目前這個視窗一個工作階段，不會馬上被踢到登入畫面
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const b = JSON.parse(await readBody(req)) as { on?: unknown };
+        const on = b.on === true;
+        const r = setLoginOn(on);
+        if (!r.ok) return send(res, 400, r);
+        logSystem(db, '登入設定', on ? '打開登入' : '關閉登入（帳號保留）');
+        if (on) login();
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/password-change') {
+        if (!guard()) return send(res, 403, { error: '請求來源不允許' });
+        const b = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        const r = changePassword(b.oldPassword, b.user, b.password, b.password2);
+        if (!r.ok) return send(res, 400, r);
+        logSystem(db, '登入設定', '修改帳號密碼（帳號：' + String(b.user).trim() + '）');
+        login(); // 改完其他工作階段全部登出，這個視窗重新給一個
+        return send(res, 200, { ok: true, message: '已更新帳號密碼；其他開著的視窗要重新登入。' });
       }
       if (req.method === 'GET' && url.pathname === '/api/status') return send(res, 200, getStatus(ctx));
       if (req.method === 'POST' && url.pathname === '/api/mail-upload') {
@@ -372,7 +434,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         const asOf = url.searchParams.get('asOf') || undefined;
         if (asOf !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(asOf) && !Number.isNaN(Date.parse(`${asOf}T00:00:00Z`)) && new Date(`${asOf}T00:00:00Z`).toISOString().slice(0, 10) === asOf)) return send(res, 400, { error: '統計截止日格式不正確（YYYY-MM-DD）' });
         const rep = buildReport(db, { metric: metric as ChannelMetric | undefined, minSample: n('minSample', 1000), overdueDays: n('overdueDays', 60), asOf });
-        if (url.pathname === '/api/report') return send(res, 200, { ...rep, mailDraft: renderMailDraft(rep) });
+        if (url.pathname === '/api/report') return send(res, 200, { ...rep, mailDraft: renderMailDraft(rep), charts: reportCharts(rep), chartCss: CHART_CSS }); // 圖與主管版 HTML 同一份（2026-12-16）
         // 主管版：只有彙總數字，沒有姓名與聯絡資料
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         return res.end(renderManagerHtml(rep));
@@ -466,7 +528,7 @@ const PAGE = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><m
 body{font-family:"Microsoft JhengHei",sans-serif;margin:16px;color:#222}h1{font-size:20px;margin:0 0 8px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0 12px}select,input,button,textarea{font:inherit;padding:4px 6px}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 8px;font-size:13px;vertical-align:top;text-align:left}th{background:#2f5d8a;color:#fff;position:sticky;top:0}
-.od{color:#b00020;font-weight:bold}.pendc{font-size:11px;color:#a15c00;margin-top:3px;line-height:1.35}.warn{color:#a15c00;cursor:pointer}.nbadge{margin-left:6px;padding:0 7px;border-radius:9px;background:#475569;color:#fff;font-size:11px;font-weight:bold;line-height:18px;display:inline-block}.nbadge.hot{background:#dc2626}.wact{color:#b00020;font-weight:bold;cursor:pointer}.winfo{color:#8a94a3;cursor:pointer}.tipbtn{border-radius:4px;padding:0 2px}.tipbtn:hover,.tipbtn.on{background:#fff1d6}.pop{position:fixed;z-index:50;max-width:480px;max-height:60vh;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 14px;font-size:14.5px;line-height:1.65}.pop b{font-size:15px}.pop.wide{max-width:min(760px,calc(100vw - 32px));max-height:70vh}.pop .mailtext,.pop .draft{max-height:none}.poplink{color:#2f5d8a;cursor:pointer;border-radius:4px;padding:0 2px}.poplink:hover,.poplink.on{background:#fff1d6}.pop ul{margin:6px 0 0;padding-left:20px}.pop li{margin-bottom:4px;white-space:pre-wrap;overflow-wrap:anywhere}.cellpop{display:block;cursor:pointer}.cellpop .pv{max-width:100%}.pvw{text-decoration:underline dotted #94a3b8;text-underline-offset:3px}.sec{color:#b00020;cursor:pointer}.msg{min-height:1.2em;font-size:13px}.ok{color:#1b7a2b}.err{color:#b00020}
+.od{color:#b00020;font-weight:bold}.pendc{font-size:11px;color:#a15c00;margin-top:3px;line-height:1.35}.warn{color:#a15c00;cursor:pointer}.nbadge{margin-left:6px;padding:0 7px;border-radius:9px;background:#475569;color:#fff;font-size:11px;font-weight:bold;line-height:18px;display:inline-block}.nbadge.hot{background:#dc2626}.nbadge[hidden]{display:none}.wact{color:#b00020;font-weight:bold;cursor:pointer}.winfo{color:#8a94a3;cursor:pointer}.tipbtn{border-radius:4px;padding:0 2px}.tipbtn:hover,.tipbtn.on{background:#fff1d6}.pop{position:fixed;z-index:50;max-width:480px;max-height:60vh;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 14px;font-size:14.5px;line-height:1.65}.pop b{font-size:15px}.pop.wide{max-width:min(760px,calc(100vw - 32px));max-height:70vh}.pop .mailtext,.pop .draft{max-height:none}.poplink{color:#2f5d8a;cursor:pointer;border-radius:4px;padding:0 2px}.poplink:hover,.poplink.on{background:#fff1d6}.pop ul{margin:6px 0 0;padding-left:20px}.pop li{margin-bottom:4px;white-space:pre-wrap;overflow-wrap:anywhere}.cellpop{display:block;cursor:pointer}.cellpop .pv{max-width:100%}.pvw{text-decoration:underline dotted #94a3b8;text-underline-offset:3px}.sec{color:#b00020;cursor:pointer}.msg{min-height:1.2em;font-size:13px}.ok{color:#1b7a2b}.err{color:#b00020}
 .danger{border-top:1px dashed #b00020;padding-top:8px;color:#b00020}.clr{border:1px solid #b00020;color:#b00020;background:#fff}.syscard{border:1px solid #e2e8f0;border-radius:12px;padding:16px 20px;margin:14px 0}.syscard h2{margin:0 0 10px;font-size:17px}.syscard h2.dz{color:#b00020}.paths{display:grid;grid-template-columns:140px 1fr;gap:10px 16px;margin:0}.paths dt{color:#64748b}.paths dd{margin:0;font-family:Consolas,monospace;overflow-wrap:anywhere}#syslog:empty{display:none}.ops{border:1px solid #2f5d8a;border-radius:6px;margin-bottom:16px}.ops legend{font-weight:bold;color:#2f5d8a}.primary{background:#2f5d8a;color:#fff}.log{white-space:pre-wrap;font-size:13px;background:#f7f7f7;border:1px solid #ddd;padding:8px;min-height:1.5em}.log:empty{display:none}button:disabled{opacity:.5}
 .filters{background:#f4f7fb;border:1px solid #d6e0ee;border-radius:6px;padding:8px}.tabs{display:flex;gap:8px;margin-bottom:14px}.tab{padding:8px 14px;border:1px solid #2f5d8a;background:#fff;color:#2f5d8a;cursor:pointer}.tab.on{background:#2f5d8a;color:#fff}.page[hidden]{display:none}
 h2{font-size:16px;margin:14px 0 6px}.wrap{max-height:70vh;overflow-x:hidden;overflow-y:auto;margin-bottom:16px;border:1px solid #ccc}#rtable{table-layout:fixed;width:100%}#rtable td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}
@@ -546,7 +608,7 @@ select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:ho
 .rkpi{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:9px 14px;min-width:0}
 .rkpi span{display:block;color:var(--muted);font-size:13px}.rkpi strong{display:block;font-size:24px;line-height:1.25;color:var(--ink)}.rkpi small{display:block;color:var(--muted);font-size:11.5px;overflow-wrap:anywhere}
 .wb{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.wbmain,.wbside{min-width:0}
-@media (min-width:1600px){.wb{grid-template-columns:minmax(0,1fr) 330px}.wbside{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
+dialog.rddlg{width:min(760px,94vw);max-height:90vh;padding:0;border:0;border-radius:14px;background:transparent;overflow:auto}dialog.rddlg::backdrop{background:rgba(15,23,42,.35)}dialog.rddlg .rdcard{border:0;padding:18px 22px}dialog.rddlg .rdx{position:sticky;top:8px;float:right;margin:8px 10px -40px 0;z-index:2;border-radius:50%;width:32px;height:32px;padding:0;font-size:15px}
 .rdcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:13.5px}
 .rdcard h3{margin:0 0 2px;font-size:18px;color:var(--ink)}.rdcard .dim{color:var(--muted)}
 .rdsec{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.rdsec h4{margin:0 0 6px;font-size:14px;color:var(--accent)}
@@ -565,11 +627,13 @@ select,input,textarea,button{border-color:var(--line);color:var(--ink)}button:ho
 .wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}.wrap > table.fx{min-width:720px}#rtable{min-width:980px}}
 /* 釘選上方選單（2026-12-10 依使用者要求）：只在選單改成上方一排（寬度小於 1280）時出現；釘選後選單固定在頂端。層級低於彈出視窗（.pop 50），不會蓋住提示 */
 .pinbtn{display:none}
+.authbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:18px 6px 0;padding-top:12px;border-top:1px solid #2d5a49;font-size:13px;color:#cfe3d7}.authbar .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.authbar .logout{background:transparent;color:#e3f3ea;border:1px solid #3d6e5a;border-radius:8px;padding:3px 12px;cursor:pointer;flex:none}.authbar .logout:hover{background:#21503f}
+@media (max-width:1279px){.authbar{margin:0 0 0 auto;padding:0;border:0}}
 @media (max-width:1279px){.brand{flex:none}.pinbtn{display:inline-flex;align-items:center;gap:4px;margin-left:10px;background:transparent;color:#e3f3ea;border:1px solid #3d6e5a;border-radius:8px;padding:4px 10px;font-size:13px;white-space:nowrap;cursor:pointer}.pinbtn:hover{background:#21503f}.pinbtn[aria-pressed="true"]{background:#2f6d53;color:#fff;border-color:#a6e3c2}
 body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}html:has(body.pinned){scroll-padding-top:130px}}
 .aibtn{display:none;border:1px dashed var(--accent);color:var(--accent);background:#f3faf5;white-space:nowrap}body.ai-on .aibtn{display:inline-block}body.ai-off-resume-fields .aibtn-resume-fields,body.ai-off-ocr .aibtn-ocr,body.ai-off-mail-class .aibtn-mail-class,body.ai-off-evidence .aibtn-evidence,body.ai-off-employment-type .aibtn-employment-type,body.ai-off-summary .aibtn-summary,body.ai-off-mail-polish .aibtn-mail-polish,body.ai-off-template-draft .aibtn-template-draft,body.ai-off-search-query .aibtn-search-query,body.ai-off-talent-similar .aibtn-talent-similar,body.ai-off-rules-draft .aibtn-rules-draft,body.ai-off-synonyms .aibtn-synonyms{display:none!important}.ainote{color:#5b4a9e;font-size:12px;margin:4px 0}.aibox{border:1px dashed #b9a7e6;border-radius:8px;padding:6px 10px;margin:6px 0;background:#faf8ff}details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);padding:4px 0}details.sfold[open]>summary{margin-bottom:6px;border-bottom:1px solid var(--line,#CBDED2)}</style></head><body>
 <aside class="side"><div class="brand"><button type="button" class="homebtn" data-go="p19" title="回首頁"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span></button><button type="button" class="pinbtn" id="pinbtn" aria-pressed="false" title="選單在上方時，讓選單固定在畫面頂端，往下捲也看得到">📌 釘選選單</button></div>
-<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝上方切換匯入資料／無法判別／人工履歷／履歷修正／垃圾桶；處理與修正紀錄在「系統」組的操作紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><div class="grp">設定</div><button class="tab" data-p="p8">評分設定</button><button class="tab" data-p="p13">規則設定</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p20">操作紀錄</button><button class="tab" data-p="p17">Q&amp;A</button></nav></aside>
+<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝上方切換匯入資料／無法判別／人工履歷／履歷修正／垃圾桶；處理與修正紀錄在「系統」組的操作紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><div class="grp">設定</div><button class="tab" data-p="p8">評分設定</button><button class="tab" data-p="p13">規則設定</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p20">操作紀錄</button><button class="tab" data-p="p17">Q&amp;A</button></nav><div class="authbar" id="authbar" hidden></div></aside>
 <main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
 <div class="card">
 <div id="p19" class="page">
@@ -591,7 +655,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div class="rkpis" id="rkpis" aria-label="統計"></div>
 <div class="wb"><div class="wbmain">
 <!-- 2026-12-11 依使用者要求：原本的搜尋框與下方「進階搜尋」合併成一個多行關鍵字框，結果就在這張表（多一欄「命中」，點開看原文）。id 仍叫 p7，舊的 showPage('p7') 會捲到這裡 -->
-<details id="p7" class="rsq" open><summary>搜尋與篩選</summary>
+<details id="p7" class="rsq"><summary>搜尋與篩選</summary>
 <div class="rsqgrid">
 <label>職缺<select id="rjob"><option value="">全部</option></select></label>
 <label>管道<select id="rch"><option value="">全部</option></select></label>
@@ -616,7 +680,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div id="p3" class="page" hidden>
 <h1>郵件匣</h1>
 <!-- 2026-12-07 依使用者要求：郵件匣＝匯入資料＋無法判別郵件＋履歷修正（容器 p3，履歷修正仍是 #p6） -->
-<div class="bar subtabs" id="mailsw"><button type="button" data-mail="imp">匯入資料</button><button type="button" data-mail="unk" data-ai="mail-class,resume-fields,ocr">無法判別</button><button type="button" data-mail="conv">人工履歷</button><button type="button" data-mail="fix">履歷修正</button><button type="button" data-mail="trash">垃圾桶</button></div>
+<div class="bar subtabs" id="mailsw"><button type="button" data-mail="imp">匯入資料</button><button type="button" data-mail="unk" data-ai="mail-class,resume-fields,ocr">無法判別</button><button type="button" data-mail="conv">人工履歷</button><button type="button" data-mail="fix">履歷修正<span class="nbadge hot" id="nbfix" hidden></span></button><button type="button" data-mail="trash">垃圾桶</button></div>
 <div class="mailpane" data-mail="imp">
 <div id="status" class="msg"></div>
 <input type="file" id="pick" multiple accept=".eml,.pdf,.docx" hidden>

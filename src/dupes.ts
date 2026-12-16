@@ -183,7 +183,7 @@ interface Side {
   residence: string; education: string; latestExp: string; expKeys: Set<string>;
 }
 export interface SideInfo { name: string; phone: string; email: string; jobCode: string; channel: string; receivedAt: string; residence: string; education: string; latestExp: string }
-export interface Suggestion { shaA: string; shaB: string; level: 'high' | 'medium' | 'name_only'; basis: string[]; conflicts: string[]; sameJob: boolean; a: SideInfo; b: SideInfo }
+export interface Suggestion { shaA: string; shaB: string; level: 'high' | 'medium'; basis: string[]; conflicts: string[]; sameJob: boolean; a: SideInfo; b: SideInfo }
 const nz = (s: string): string => (s ?? '').normalize('NFKC').trim().toLowerCase();
 export const normName = (s: string): string => nz(s).replace(/[（(].*?[）)]/g, '').replace(/\s+/g, '');
 
@@ -201,7 +201,7 @@ export function compareSides(a: Side, b: Side): Omit<Suggestion, 'shaA' | 'shaB'
   if (sameEdu) basis.push('學歷相同（學校、科系、畢業年）'); else if (a.education && b.education) conflicts.push('學歷不同');
   const common = [...a.expKeys].filter((k) => b.expKeys.has(k));
   if (common.length) basis.push(`有 ${common.length} 段相同的工作經歷（公司與起始年月）`);
-  const level = sameEmail || samePhone ? 'high' : sameName && (sameEdu || common.length) ? 'medium' : sameName ? 'name_only' : null;
+  const level = sameEmail || samePhone ? 'high' : sameName && (sameEdu || common.length) ? 'medium' : null; // 「僅姓名相同」已依使用者要求不再建議（2026-12-16）
   return level ? { level, basis, conflicts, sameJob: !!a.jobCode && a.jobCode === b.jobCode } : null;
 }
 
@@ -267,11 +267,11 @@ export function suggestions(db: DatabaseSync): Suggestion[] {
     const c = compareSides(a, b);
     if (c) out.push({ shaA: a.sha, shaB: b.sha, ...c, a: info(a), b: info(b) });
   }
-  const order = { high: 0, medium: 1, name_only: 2 };
+  const order = { high: 0, medium: 1 };
   return out.sort((x, y) => order[x.level] - order[y.level] || x.a.name.localeCompare(y.a.name));
 }
 
-export function pendingSuggestionCount(db: DatabaseSync): number { return suggestions(db).filter((s) => s.level !== 'name_only').length; }
+export function pendingSuggestionCount(db: DatabaseSync): number { return suggestions(db).length; }
 
 // ---------------------------------------------------------------- 判定（合併／不是同一人）
 export interface DecisionRow { id: number; decision: 'same' | 'different'; shaA: string; shaB: string; a: string; b: string; note: string; decidedAt: string }

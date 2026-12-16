@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { openDb } from '../src/db.ts';
 import { ROOT, importInbox, inboxDirOf } from '../src/pipeline.ts';
-import { buildReport, mailLines, renderMailDraft, renderManagerHtml } from '../src/report.ts';
+import { buildReport, mailLines, renderMailDraft, renderManagerHtml, reportCharts } from '../src/report.ts';
 import { createReviewServer } from '../src/server.ts';
 
 mkdirSync(join(ROOT, 'data'), { recursive: true });
@@ -166,6 +166,15 @@ describe('給主管的信與主管版', () => {
     assert.match(renderMailDraft(r), /不會自動寄送/);
     assert.match(renderManagerHtml(r), /待決事項[\s\S]*到期下架|待決事項[\s\S]*職缺/);
   });
+  it('週報頁的圖與主管版 HTML 同一份，且不含姓名與聯絡資料（2026-12-16）', () => {
+    const c = reportCharts(r);
+    assert.equal(c.channels.length, r.channelGroups.length);
+    const html = renderManagerHtml(r);
+    for (const h of [c.overview, c.jobs, ...c.channels]) { assert.match(h, /^<div class="rpchart">[\s\S]*<svg/); assert.ok(html.includes(h)); }
+    const all = c.overview + c.jobs + c.channels.join('');
+    for (const n of ['甲一', '甲二', '乙一', '重複人', '前端一']) assert.ok(!all.includes(n), `不應含姓名 ${n}`);
+    assert.ok(!/0911\d{6}|0988777666|@example\.com/.test(all));
+  });
   it('暫定定義寫在報告裡', () => assert.ok(r.provisional.length >= 3 && r.provisional.every((p) => p.includes('暫定'))));
 });
 
@@ -178,9 +187,9 @@ describe('網頁 API', () => {
     assert.match(html, /<h1>招募週報<\/h1>/);
     assert.doesNotMatch(html, /主管版/);
     // 一＝圓餅圖、二／三＝各管道／各職缺的橫向柱狀圖（內嵌 SVG、不連外），數字明細表收在圖下
-    assert.match(html, /一、收信量與人數<\/h2><div class="ov"><svg class="ring"/);
+    assert.match(html, /一、收信量與人數<\/h2><div class="rpchart"><div class="ov"><svg class="ring"/);
     assert.match(html, /二、各管道[\s\S]*?<div class="hbars"><div class="hrow">/);
-    assert.match(html, /三、各職缺<\/h2><div class="legend">[\s\S]*?<div class="hbars"><div class="hrow">/);
+    assert.match(html, /三、各職缺<\/h2><div class="rpchart"><div class="legend">[\s\S]*?<div class="hbars"><div class="hrow">/);
     assert.ok((html.match(/<summary>數字明細<\/summary><table>/g) ?? []).length >= 3);
     assert.doesNotMatch(html, /<script|https?:\/\//);
     assert.ok(!html.includes('乙一'));

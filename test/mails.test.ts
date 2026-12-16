@@ -60,7 +60,7 @@ describe('無法判斷郵件頁', () => {
     assert.match(html, /id="doImport"[\s\S]*id="mrows"[\s\S]*id="crows"[\s\S]*id="p6"[\s\S]*id="trows"/);
     assert.ok(!html.includes('郵件紀錄</h1>'), '郵件紀錄併入操作紀錄');
     // 2026-12-11：進階搜尋併入履歷資料庫的多行關鍵字框（仍是 #p7，舊的 showPage('p7') 會捲到這裡），search.js 已刪；履歷覆核（p4）由 judge.js 畫
-    assert.match(html, /<div id="p1" class="page" hidden>\s*<h1>履歷資料庫<\/h1>[\s\S]*<details id="p7" class="rsq" open><summary>搜尋與篩選<\/summary>\s*<div class="rsqgrid">[\s\S]*<div class="bar rsqopt">[\s\S]*<div class="rsqtop"><textarea id="rq"/);
+    assert.match(html, /<div id="p1" class="page" hidden>\s*<h1>履歷資料庫<\/h1>[\s\S]*<details id="p7" class="rsq"><summary>搜尋與篩選<\/summary>\s*<div class="rsqgrid">[\s\S]*<div class="bar rsqopt">[\s\S]*<div class="rsqtop"><textarea id="rq"/);
     assert.ok(!html.includes('/web/search.js'));
     assert.match(html, /<div id="p4" class="page" hidden><div id="p4main"><\/div>/);
     assert.doesNotMatch(html, /id="rdlist"|開啟給主管的面試名單/);
