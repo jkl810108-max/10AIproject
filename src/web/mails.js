@@ -2,7 +2,8 @@
 // 2026-12-07 從 server.ts 的 PAGE 拆出。三頁共用 .mmsg 訊息；看原信用彈出視窗；「轉成履歷」是表單，仍在該列下方展開。
 (function () {
 const below=(row,c)=>{let n=row.nextElementSibling;while(n&&(n.classList.contains('mailrow')||n.classList.contains('convrow'))){if(n.classList.contains(c))return n;n=n.nextElementSibling}return null};
-function mmsg(x){document.querySelectorAll('.mmsg').forEach(m=>{m.className='msg mmsg '+(x.ok?'ok':'err');m.textContent=x.ok?x.message:x.error})}
+// 成功訊息改用幾秒後自動消失的提示（2026-12-16 依使用者要求：原本留在三頁共用的位置，切子分頁後還在）；錯誤照舊留在頁面上
+function mmsg(x){document.querySelectorAll('.mmsg').forEach(m=>{m.className='msg mmsg '+(x.ok?'ok':'err');m.textContent=x.ok?'':x.error});if(x.ok&&x.message)window.toast(x.message,true)}
 async function loadMails(){const j=await (await fetch('/api/mails')).json();if(window.refreshBadges)window.refreshBadges();const MJ=Array.isArray(j.jobs)?j.jobs:[],MC=Array.isArray(j.channels)?j.channels:[],cv=Array.isArray(j.converted)?j.converted:[];const say3=(x)=>{mmsg(x)};const box=Array.isArray(j.inbox)?j.inbox:[],tr=Array.isArray(j.trash)?j.trash:[];
 const act=(m,a,t)=>el('button',{textContent:t,onclick:async()=>{if(a==='delete'&&!await ask('永久刪除這封信？專案內的信件副本也會刪除，無法復原。'))return;const r=await fetch('/api/mail-move',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({sha256:m.sha256,action:a})});const x=await r.json();mmsg(x);await loadMails();await status()}});
 const view=(m)=>window.mailViewer(m.sha256);

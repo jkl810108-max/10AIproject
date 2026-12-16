@@ -27,7 +27,7 @@ export interface Dashboard {
   kpi: { people: number; resumes: number; pass: number; undecided: number; overdue: number; overdueWeek: number; overdueBacklog: number };
   jobs: DashJob[];
   /** 目前狀態（全部資料），不受期間切換影響。 */
-  todo: { overdue: number; overdueWeek: number; overdueBacklog: number; undecided: number; reviewQueue: number; dupPending: number; unknownMails: number; retention?: { months: number; count: number } };
+  todo: { overdue: number; overdueWeek: number; overdueBacklog: number; undecided: number; reviewQueue: number; unreplied: Record<string, number>; dupPending: number; unknownMails: number; retention?: { months: number; count: number } };
   channelGroups: ChannelGroup[]; minSample: number; metricLabel: string; overdueDays: number;
 }
 
@@ -73,7 +73,7 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all', opt: 
     },
     jobs,
     todo: {
-      overdue: all.overdue.length, ...odAll, undecided: undecidedOf(all.jobs), reviewQueue: reviewQueueOf(db), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length,
+      overdue: all.overdue.length, ...odAll, undecided: undecidedOf(all.jobs), reviewQueue: reviewQueueOf(db), unreplied: unrepliedOf(db), dupPending: all.overview.dupPending, unknownMails: listMails(db).inbox.length,
       // 規則設定（第 5 題 a）：有設保存期限才列
       ...(POLICY.retention.months ? { retention: { months: POLICY.retention.months, count: retentionDue(db).length } } : {}),
     },
@@ -82,6 +82,14 @@ export function buildDashboard(db: DatabaseSync, scope: DashScope = 'all', opt: 
 }
 
 /** 履歷覆核頁要處理的人數（左側徽章）：所有待覆核的人，含系統判定未達者（2026-12-15 依使用者要求；未達列在履歷覆核的另一張表）。 */
+/** 已標決定、還沒勾「已回覆」的人數（依決定分）：履歷覆核的面試／備取／不適合子分頁的紅色數字，左側「履歷覆核」的數字也加上它（2026-12-16 依使用者要求：勾了已回覆才減少）。 */
+export function unrepliedOf(db: DatabaseSync): Record<string, number> {
+  const out: Record<string, number> = { 面試: 0, 備取: 0, 不適合: 0 };
+  const rows = db.prepare(`SELECT m.decision d, COUNT(*) n FROM candidates c JOIN manual_review m ON m.candidate_key = c.candidate_key
+    WHERE m.decision IN ('面試','備取','不適合') AND (m.replied_at IS NULL OR m.replied_at = '') GROUP BY m.decision`).all() as Array<{ d: string; n: number }>;
+  for (const r of rows) out[r.d] = r.n;
+  return out;
+}
 export function reviewQueueOf(db: DatabaseSync): number {
   const r = db.prepare(`SELECT COUNT(*) n FROM candidates c
     LEFT JOIN manual_review m ON m.candidate_key = c.candidate_key

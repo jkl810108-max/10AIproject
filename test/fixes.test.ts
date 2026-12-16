@@ -160,7 +160,7 @@ describe('婉拒草稿：複製全部預設只複製尚未回覆的人', () => {
   it('信件草稿按鈕下方有「已回覆」勾選，只送已回覆、不動決定', async () => {
     const { readFileSync } = await import('node:fs');
     const js = readFileSync(new URL('../src/web/judge.js', import.meta.url), 'utf8');
-    assert.match(js, /\[draftBtn\(c, v\), repliedBox\(c\)\]/);
+    assert.match(js, /\[draftBtn\(c, c\.decision\), repliedBox\(c\)\]/);
     assert.doesNotMatch(js, /function sendBtn/); // 每列寄信移除，只留草稿視窗裡的寄信（2026-12-16）
     // 寄信＝mailto 開本機郵件程式，系統不寄信（2026-12-16）
     assert.match(js, /'mailto:' \+ encodeURIComponent\(x\.to\)/);

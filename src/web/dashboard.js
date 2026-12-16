@@ -195,7 +195,13 @@
   function setBadges(t) {
     if (!t) return;
     const put = (id, n) => { const b = document.getElementById(id); if (!b) return; b.hidden = !n; b.textContent = n > 999 ? '999+' : String(n); };
-    put('nb2', t.reviewQueue ?? t.undecided); put('nb3', t.unknownMails); put('nbfix', t.dupPending);
+    // 提醒數字（2026-12-16 依使用者要求統一）：一律紅色、0 不顯示；左側選單的數字＝底下各子分頁需要處理的合計
+    window.lastTodo = t;
+    // 履歷覆核：待覆核＋面試／備取／不適合還沒勾「已回覆」的人；勾了已回覆才減少（2026-12-16）
+    const q = t.reviewQueue ?? t.undecided, u = t.unreplied || {};
+    put('nb2', q + (u['面試'] || 0) + (u['備取'] || 0) + (u['不適合'] || 0));
+    document.querySelectorAll('.nbd').forEach((b) => { const n = u[b.dataset.dec] || 0; b.hidden = !n; b.textContent = n > 999 ? '999+' : String(n); }); put('nb3', (t.unknownMails || 0) + (t.dupPending || 0)); put('nbunk', t.unknownMails); put('nbfix', t.dupPending);
+    document.querySelectorAll('.nbq').forEach((b) => { b.hidden = !q; b.textContent = q > 999 ? '999+' : String(q); });
   }
   let badgeSeq = 0;
   window.refreshBadges = async () => {

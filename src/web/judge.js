@@ -15,6 +15,9 @@
   let cand = new Map(); // 候選人鍵 → 覆核資料（決定、理由、備註、已回覆、逾期、提醒、聯絡資料）
   let cur = 'p4'; // 目前顯示的分頁：p4＝履歷覆核；p14／p15／p16＝面試／備取／不適合
   const DEC = { p14: '面試', p15: '備取', p16: '不適合' };
+  // 已回覆（p21，2026-12-16 依使用者要求）：面試／備取／不適合勾了「已回覆」的人移到這個子分頁；取消勾選就回到原本的決定分頁
+  const REP = 'p21';
+  const DPAGES = [...Object.keys(DEC), REP];
   const DEC_LABEL = { 面試: '面試', 備取: '備取', 不適合: '不適合' };
   // 各頁的信件草稿（2026-12-11 依使用者要求：面試、備取頁也有，和不適合的婉拒信一樣；範本在規則設定→範本）
   const MAIL = { 面試: '面試信', 備取: '備取信', 不適合: '婉拒信' };
@@ -133,7 +136,7 @@
 
   // 履歷覆核的批次標決定（2026-12-11）：勾選多位，一次標面試／備取／不適合（各列備註框的內容一起存）
   // 每個分頁各自的勾選（履歷覆核、面試、備取、不適合；2026-12-11 依使用者要求三個決定分頁也能批次改決定或退回履歷覆核）
-  const BATCH = { p4: new Set(), p14: new Set(), p15: new Set(), p16: new Set() };
+  const BATCH = { p4: new Set(), p14: new Set(), p15: new Set(), p16: new Set(), p21: new Set() };
   const bset = () => BATCH[cur];
   const RECPICK = new Map(); // 跨職缺推薦的勾選：「候選人鍵|推薦職缺」→ { key, jobCode, name }
   let shownKeys = [];
@@ -220,7 +223,7 @@
     const v = DEC[cur];
     const btn = (label, decision, tip) => { const b = el('button', { type: 'button', className: decision === null ? '' : 'primary', textContent: label, disabled: !selCount(), title: tip || '把勾選的人標為「' + label + '」', onclick: () => (decision && p4rec() ? recInterview(decision) : batchSave(decision)) }); b.dataset.dec = decision || ''; return b; };
     return el('div', { className: 'bar jbatch' }, ...['面試', '備取', '不適合'].filter((d) => d !== v).map((d) => btn(d, d)),
-      ...(v ? [btn('退回履歷覆核', null, '拿掉決定，回到「履歷覆核」的待覆核')] : []), el('span', { className: 'msg jbmsg' }));
+      ...(v || cur === REP ? [btn('退回履歷覆核', null, '拿掉決定，回到「履歷覆核」的待覆核')] : []), el('span', { className: 'msg jbmsg' }));
   }
   const headRow = (head, ...right) => el('div', { className: 'jhead' }, head, ...right);
   function batchMsg() {
@@ -476,9 +479,13 @@
   // 面試／備取／不適合三個分頁（2026-12-11）：各職缺一張表；每列沒有決定欄，改決定用上方批次列（勾選 → 標為其他決定或退回履歷覆核），可寫該階段備註、不適合頁有婉拒信草稿。
   // 面試＝加分高到低（同分先投遞者先）；備取、不適合＝投遞先後。面試頁可勾 2–4 位並排比較、可切換給主管的名單。
   // 履歷覆核／面試／備取／不適合改成同一組子分頁（2026-12-14 依使用者要求），左側選單只留「履歷覆核」
+  // 「待覆核」子分頁旁的紅色數字＝左側「履歷覆核」的數字（2026-12-16 依使用者要求統一提醒；dashboard.js 的 setBadges() 更新 .nbq）
+  function qBadge() { const t = window.lastTodo, q = t ? (t.reviewQueue ?? t.undecided) : 0; return el('span', { className: 'nbadge hot nbq', hidden: !q, textContent: String(q || 0) }); }
+  // 面試／備取／不適合子分頁旁的紅色數字＝該決定還沒勾「已回覆」的人數（class nbd，setBadges() 更新）
+  function decBadge(d) { const n = ((window.lastTodo || {}).unreplied || {})[d] || 0; const b = el('span', { className: 'nbadge hot nbd', hidden: !n, textContent: String(n) }); b.dataset.dec = d; return b; }
   function subTabs(on) {
-    return el('div', { className: 'bar subtabs' }, ...[['p4', '待覆核'], ['p14', '面試'], ['p15', '備取'], ['p16', '不適合']].map(([id, name]) =>
-      el('button', { type: 'button', textContent: name, className: id === on ? 'primary' : '', ariaPressed: String(id === on), onclick: () => window.showPage(id), 'data-ai': { p4: 'evidence,talent-similar', p14: 'summary,mail-polish', p15: 'mail-polish', p16: 'mail-polish' }[id] })));
+    return el('div', { className: 'bar subtabs' }, ...[['p4', '待覆核'], ['p14', '面試'], ['p15', '備取'], ['p16', '不適合'], ['p21', '已回覆']].map(([id, name]) =>
+      el('button', { type: 'button', textContent: name, className: id === on ? 'primary' : '', ariaPressed: String(id === on), onclick: () => window.showPage(id), 'data-ai': { p4: 'evidence,talent-similar', p14: 'summary,mail-polish', p15: 'mail-polish', p16: 'mail-polish' }[id] }, ...(id === 'p4' ? [qBadge()] : DEC[id] ? [decBadge(DEC[id])] : []))));
   }
   function buildDecisionPage(pid) {
     const v = DEC[pid], label = DEC_LABEL[v];
@@ -528,15 +535,19 @@
       root.append(el('p', { className: 'msg', style: 'font-size:16px', textContent: PICK_HINT }));
       return;
     }
-    for (const k of [...BATCH[cur]]) if (!cand.has(k) || cand.get(k).decision !== v) BATCH[cur].delete(k);
+    const rep = cur === REP;
+    // 規則設定（第 1 題 c）：給主管的面試名單可含「備取」；給主管的名單不分是否已回覆
+    const inView = (c) => rep ? !!(c.decision && c.repliedAt)
+      : (c.decision === v && (!c.repliedAt || P.mgr)) || (P.mgr && (window.POL || {}).managerBackup && c.decision === '備取');
+    for (const k of [...BATCH[cur]]) if (!cand.has(k) || !inView(cand.get(k))) BATCH[cur].delete(k);
     batchMsg();
     if (P.cmpbar) { P.cmpbar.style.display = P.mgr ? 'none' : ''; P.cmpout.style.display = P.mgr ? 'none' : ''; /* .bar 的 display 會蓋過 hidden */ P.mgrBtn.classList.toggle('primary', P.mgr); pickMsg(); }
     const jrow = new Map(data.jobs.flatMap((j) => j.rows.map((r) => [r.key, r])));
     const f = { q: P.q.value, qKeys };
     const keep = (c) => { const d = byKey.get(c.key); return d ? window.matchResume(d, f) : !P.q.value.trim(); };
-    // 規則設定（第 1 題 c）：給主管的面試名單可含「備取」
-    const inView = (c) => c.decision === v || (P.mgr && (window.POL || {}).managerBackup && c.decision === '備取');
     const allOf = [...cand.values()].filter(inView);
+    // 清單是空的：有輸入搜尋才說「沒有符合搜尋條件」，否則說這個職缺目前沒有人（2026-12-16 測試時發現）
+    const noneMsg = () => P.q.value.trim() ? '沒有符合搜尋條件的人' : '這個職缺目前沒有' + (rep ? '已回覆的人' : '尚未回覆、標「' + v + '」的人');
     const list = allOf.filter((c) => (!P.job.value || c.jobCode === P.job.value) && keep(c));
     const score = (c) => (jrow.get(c.key) || {}).bonusCount ?? -1;
     const order = (a, b) => (v === '面試' ? score(b) - score(a) : 0) || (a.firstReceivedAt || '').localeCompare(b.firstReceivedAt || '');
@@ -547,7 +558,7 @@
       return el('td', {}, window.popOn(el('span', { className: 'poplink', textContent: r.bonusCount + '/' + r.bonusTotal }), () => [el('b', { textContent: c.name + '｜加分與逐條理由' }), detail(r)], true),
         ...r.bonus.map((b) => el('div', { className: 'dim', style: 'font-size:12px', textContent: '＋' + (b.weight || 1) + ' ' + b.label })));
     };
-    if (!allOf.length) { root.append(el('p', { className: 'msg', textContent: '目前沒有標「' + v + '」的人。在「履歷覆核」標決定後會移到這裡。' })); return; }
+    if (!allOf.length) { root.append(el('p', { className: 'msg', textContent: rep ? '目前沒有已回覆的人。在面試、備取、不適合頁勾「已回覆」後會移到這裡。' : '目前沒有尚未回覆、標「' + v + '」的人。在「履歷覆核」標決定後會移到這裡；勾了「已回覆」的人在「已回覆」子分頁。' })); return; }
 
     if (P.mgr) { // 給主管的名單（不含電話、Email），沿用原本的面試名單欄位
       const bk = !!(window.POL || {}).managerBackup, pf = (window.POL || {}).managerPortfolio !== false;
@@ -559,7 +570,7 @@
         tb.append(el('tr', {}, ...[c.jobTitle || '未對應職缺', c.name, ...(bk ? [c.decision] : []), stTxt(c), r.bonusTotal ? r.bonusCount + '/' + r.bonusTotal : '—', (d.education || []).join('；') || '未提供', d.fulltime || '—', c.reason, ...(pf ? [(d.portfolioUrls || []).join('\n') || '—'] : [])]
           .map((x) => el('td', { textContent: String(x ?? ''), style: 'white-space:pre-line' }))));
       }
-      if (!list.length) tb.append(el('tr', {}, el('td', { colSpan: heads.length, textContent: '沒有符合搜尋條件的人' })));
+      if (!list.length) tb.append(el('tr', {}, el('td', { colSpan: heads.length, textContent: P.q.value.trim() ? '沒有符合搜尋條件的人' : '這個職缺目前沒有標「面試」的人' })));
       // 下載檔案（2026-12-16 依使用者要求）：表上顯示的人與欄位存成 CSV（UTF-8 含 BOM，Excel 直接開），內容與畫面相同、不含電話 Email
       const dl = el('button', { type: 'button', className: 'primary', textContent: '下載檔案', title: '把表上的人存成檔案（Excel 可開），可直接寄給用人主管', disabled: !list.length, onclick: () => {
         const q = (x) => '"' + String(x ?? '').replace(/"/g, '""') + '"';
@@ -599,17 +610,17 @@
         const r = jrow.get(c.key), d = byKey.get(c.key) || {};
         const nm = r ? nameCell(r, c, false) : el('td', {}, c.name, el('br'), el('small', { className: 'dim', textContent: [c.phone, c.email].filter(Boolean).join(' ') }));
         tb.append(el('tr', {}, el('td', { title: interview ? '加分高到低，同分先投遞者先' : '依投遞先後' }, batchBox(c), String(i + 1)), nm,
-          bonusTd(c), otherJobsCell(c),
-          warnCell(c, r ? r.flags : []), stageNotesCell(c, v),
-          el('td', {}, ...(c.decision === v ? [draftBtn(c, v), repliedBox(c)] : []))));
+          ...(rep ? [el('td', { textContent: c.decision })] : []), bonusTd(c), otherJobsCell(c),
+          warnCell(c, r ? r.flags : []), stageNotesCell(c, v || c.decision),
+          el('td', {}, ...(c.decision === (v || c.decision) ? [draftBtn(c, c.decision), repliedBox(c)] : []))));
       });
       // 三頁欄位相同（2026-12-11 依使用者要求：先改面試頁，備取、不適合比照）：拿掉「判定·管道·首投」「學歷／正職年資」，
       // 多「符合的其他職缺」與該頁的信件草稿欄（面試信／備取信／婉拒信）
-      const heads = ['#', '姓名／聯絡', '加分', '符合的其他職缺', '提醒', '各階段備註', '信件'];
-      const widths = [5, 17, 14, 16, 12, 22, 14];
+      const heads = rep ? ['#', '姓名／聯絡', '決定', '加分', '符合的其他職缺', '提醒', '各階段備註', '信件'] : ['#', '姓名／聯絡', '加分', '符合的其他職缺', '提醒', '各階段備註', '信件'];
+      const widths = rep ? [5, 15, 7, 12, 15, 12, 20, 14] : [5, 17, 14, 16, 12, 22, 14];
       root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, el('th', {}, allBox(rows.map((c) => c.key)), '#'), ...heads.slice(1).map((t) => el('th', { textContent: t })))), tb))));
     }
-    if (!list.length) root.append(el('p', { className: 'msg', textContent: '沒有符合搜尋條件的人' }));
+    if (!list.length) root.append(el('p', { className: 'msg', textContent: noneMsg() }));
   }
   const draftText = (x) => '收件人：' + x.to + '\n主旨：' + x.subject + '\n\n' + x.body;
   // 寄信（2026-12-16 依使用者要求）：用 mailto 開啟這台電腦的郵件程式，帶入收件人、主旨與內文（去掉草稿標示行）；
@@ -726,7 +737,16 @@
     pickMsg();
     const sel = $('#jjob'), known = (v) => v === NOPICK || (data && data.jobs.some((x) => x.code === v));
     let selv = sel.options.length ? sel.value : NOPICK;
-    if (wantFirst) { selv = data && data.jobs[0] ? data.jobs[0].code : NOPICK; wantFirst = false; } else if (!known(selv)) selv = NOPICK;
+    if (wantFirst) {
+      // 有逾期篩選時（儀表板的待辦）改選第一個「有逾期的人」的職缺，才不會跳過去看到空表（2026-12-16 測試發現）
+      // 先找符合／條件待確認裡有逾期的職缺，沒有再找不符合的，並切到該子分頁
+      const od = (x, fail) => x.rows.some((r) => (r.status === 'fail') === fail && !(cand.get(r.key) || {}).decision && reviewKeep(cand.get(r.key)));
+      const hitMain = $('#jrv').value && data && data.jobs.find((x) => od(x, false));
+      const hitFail = !hitMain && $('#jrv').value && data && data.jobs.find((x) => od(x, true));
+      if (hitFail) p4Tab = 'fail';
+      const hit = hitMain || hitFail;
+      selv = hit ? hit.code : data && data.jobs[0] ? data.jobs[0].code : NOPICK; wantFirst = false;
+    } else if (!known(selv)) selv = NOPICK;
     sel.replaceChildren(new Option('請選擇職缺', NOPICK));
     if (data) data.jobs.forEach((x) => sel.add(new Option(x.title, x.code)));
     sel.value = selv;
@@ -741,11 +761,11 @@
       el('label', {}, '逾期 ', el('select', { id: 'jrv', onchange: render }, new Option('全部', ''), new Option('逾期未回覆（全部）', 'od'), new Option('逾期：本週收件', 'odw'), new Option('逾期積件：上週以前收件', 'odb'))),
       el('span', { className: 'msg', id: 'jmsg' })),
     el('div', { id: 'p4body' }));
-  for (const pid of Object.keys(DEC)) buildDecisionPage(pid);
+  for (const pid of DPAGES) buildDecisionPage(pid);
   pickMsg();
   window.pageHooks = window.pageHooks || {};
   window.pageHooks.p4 = () => { cur = 'p4'; return load(); };
-  for (const pid of Object.keys(DEC)) window.pageHooks[pid] = () => { cur = pid; return load(); };
+  for (const pid of DPAGES) window.pageHooks[pid] = () => { cur = pid; return load(); };
   window.reloadJudge = load;
   window.openNote = noteDialog;
   // 由其他頁指定職缺（''＝不指定，改選第一個職缺）；第一次進本頁前選單還沒載入，先放一個選項，load() 會保留
@@ -761,6 +781,7 @@
     const pid = Object.keys(DEC).find((k) => DEC[k] === rv);
     if (pid) { pickJob(''); if (window.showPage) window.showPage(pid); return; }
     $('#jrv').value = ['od', 'odw', 'odb'].includes(rv) ? rv : '';
+    p4Tab = 'main'; // 逾期的人在「符合條件／不符合」表，不在推薦子分頁
     pickJob(''); // 從儀表板過來：選第一個職缺（職缺選單沒有「全部」）
     if (window.showPage) window.showPage('p4');
   };
@@ -771,7 +792,7 @@
     $('#jrv').value = ''; $('#jst').value = ''; focusName = name || '';
     // 已標決定的人在該決定的分頁
     const c = [...cand.values()].find((x) => x.name === name && (!job || x.jobCode === job));
-    const pid = c && Object.keys(DEC).find((k) => DEC[k] === c.decision);
+    const pid = c && (c.decision && c.repliedAt ? REP : Object.keys(DEC).find((k) => DEC[k] === c.decision));
     if (pid) { PG[pid].q.value = name || ''; }
     if (window.showPage) window.showPage(pid || 'p4');
   };

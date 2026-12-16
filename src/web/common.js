@@ -56,7 +56,7 @@ const ALIAS={p7:'p1',p6:'p3',p2:'p4',p11:'p3',p12:'p3',p3u:'p3',p18:'p20'},SUBS=
 const MAILTAB={p6:'fix',p11:'conv',p12:'trash',p3u:'unk'};let mailShown='imp';
 window.showMail=(name)=>{mailShown=name;for(const b of document.querySelectorAll('#mailsw button')){const on=b.dataset.mail===name;b.classList.toggle('primary',on);b.setAttribute('aria-pressed',String(on));if(on&&!$('#p3').hidden)$('#crumb').textContent='郵件匣 / '+b.firstChild.textContent}for(const x of document.querySelectorAll('.mailpane'))x.hidden=x.dataset.mail!==name};
 document.querySelectorAll('#mailsw button').forEach(b=>b.onclick=()=>window.showMail(b.dataset.mail));
-const RVTAB={p14:'面試',p15:'備取',p16:'不適合'}; // 履歷覆核的子分頁
+const RVTAB={p14:'面試',p15:'備取',p16:'不適合',p21:'已回覆'}; // 履歷覆核的子分頁
 function showPage(id){if(id==='p6'){const f=document.getElementById('tab-fold-dup');if(f)f.click()}const mt=MAILTAB[id];const sec=id==='p7'?id:null;if(ALIAS[id])id=ALIAS[id];document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===(RVTAB[id]?'p4':id)));const ct=document.querySelector('.tab[data-p="'+id+'"]');if(ct)$('#crumb').textContent=ct.firstChild.textContent;else if(id==='p19')$('#crumb').textContent='首頁';if(RVTAB[id])$('#crumb').textContent='履歷覆核 / '+RVTAB[id];history.replaceState(null,'','#'+id);if(id==='p3')window.showMail(mt||mailShown);const H2=window.pageHooks||{};const ps=[id,...(SUBS[id]||[])].map(x=>H2[x]?Promise.resolve(H2[x]()).catch(()=>{}):null);if(sec)Promise.all(ps).then(()=>{const s=document.getElementById(sec);if(s.tagName==='DETAILS')s.open=true;s.scrollIntoView({block:'start'})})}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.p));
 // 首頁（p19，2026-12-14 依使用者要求）：由左上角標誌進入；教學步驟點一下只跳出說明，不換頁
@@ -85,7 +85,7 @@ window.mailViewer=(sha,label)=>{const b=el('button',{type:'button',textContent:l
 window.initAuthBar=initAuthBar;async function initAuthBar(){const box=document.getElementById('authbar');if(!box)return;let j={};try{j=await (await fetch('/api/auth-state')).json()}catch{}
 if(!j.user){box.hidden=true;return}box.hidden=false;box.replaceChildren(el('span',{className:'who',title:'目前登入的帳號',textContent:'👤 '+j.user}),
 el('button',{type:'button',className:'logout',textContent:'登出',onclick:async()=>{if(!await ask('確定要登出嗎？'))return;try{await fetch('/api/logout',{method:'POST',headers:{'X-Requested-By':'recruit-ui'}})}catch{}location.href='/login'}}))}
-function startApp(){initAuthBar();notifyOnce();window.loadAiStatus();showPage(/^#p([1-9]|1[0-9]|20)$/.test(location.hash)?location.hash.slice(1):'p19');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}
+function startApp(){initAuthBar();notifyOnce();window.loadAiStatus();showPage(/^#p([1-9]|1[0-9]|2[01])$/.test(location.hash)?location.hash.slice(1):'p19');if(window.loadMails)window.loadMails();if(window.refreshStatus)window.refreshStatus()}
 
 // 釘選上方選單（2026-12-10）：選單在上方時可固定在頂端；記在這個瀏覽器（localStorage），下次打開沿用
 (function(){const b=document.getElementById('pinbtn');if(!b)return;const set=(on)=>{document.body.classList.toggle('pinned',on);b.setAttribute('aria-pressed',String(on));b.textContent=on?'📌 取消釘選':'📌 釘選選單';try{localStorage.setItem('pinTop',on?'1':'0')}catch(e){}};let on=false;try{on=localStorage.getItem('pinTop')==='1'}catch(e){}set(on);b.onclick=(e)=>{e.stopPropagation();set(!document.body.classList.contains('pinned'))}})();

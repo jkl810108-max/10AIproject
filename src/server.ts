@@ -633,7 +633,7 @@ dialog.rddlg{width:min(760px,94vw);max-height:90vh;padding:0;border:0;border-rad
 body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}html:has(body.pinned){scroll-padding-top:130px}}
 .aibtn{display:none;border:1px dashed var(--accent);color:var(--accent);background:#f3faf5;white-space:nowrap}body.ai-on .aibtn{display:inline-block}body.ai-off-resume-fields .aibtn-resume-fields,body.ai-off-ocr .aibtn-ocr,body.ai-off-mail-class .aibtn-mail-class,body.ai-off-evidence .aibtn-evidence,body.ai-off-employment-type .aibtn-employment-type,body.ai-off-summary .aibtn-summary,body.ai-off-mail-polish .aibtn-mail-polish,body.ai-off-template-draft .aibtn-template-draft,body.ai-off-search-query .aibtn-search-query,body.ai-off-talent-similar .aibtn-talent-similar,body.ai-off-rules-draft .aibtn-rules-draft,body.ai-off-synonyms .aibtn-synonyms{display:none!important}.ainote{color:#5b4a9e;font-size:12px;margin:4px 0}.aibox{border:1px dashed #b9a7e6;border-radius:8px;padding:6px 10px;margin:6px 0;background:#faf8ff}details.sfold>summary{cursor:pointer;font-weight:bold;color:var(--ink,#213D33);padding:4px 0}details.sfold[open]>summary{margin-bottom:6px;border-bottom:1px solid var(--line,#CBDED2)}</style></head><body>
 <aside class="side"><div class="brand"><button type="button" class="homebtn" data-go="p19" title="回首頁"><span class="logo"></span><span><b>履歷篩選系統</b><small>Recruiting Console・本機</small></span></button><button type="button" class="pinbtn" id="pinbtn" aria-pressed="false" title="選單在上方時，讓選單固定在畫面頂端，往下捲也看得到">📌 釘選選單</button></div>
-<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝上方切換匯入資料／無法判別／人工履歷／履歷修正／垃圾桶；處理與修正紀錄在「系統」組的操作紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge" id="nb3" hidden></span></button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><div class="grp">設定</div><button class="tab" data-p="p8">評分設定</button><button class="tab" data-p="p13">規則設定</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p20">操作紀錄</button><button class="tab" data-p="p17">Q&amp;A</button></nav><div class="authbar" id="authbar" hidden></div></aside>
+<!-- 左側選單（2026-12-07 依使用者指定改版）：儀表板／信件（郵件匣＝上方切換匯入資料／無法判別／人工履歷／履歷修正／垃圾桶；處理與修正紀錄在「系統」組的操作紀錄）／履歷（履歷資料庫、履歷覆核＝判定結果與覆核整合、週報）／維護。以下為舊註記：儀表板＝p10；容器 id p1–p9 不變；2026-12-07 進階搜尋（#p7）併入履歷資料庫頁下方、匯入資料併入 p3「信件匯入」，按鈕順序與容器順序無關。 --><nav class="tabs"><div class="grp">信件</div><button class="tab" data-p="p3">郵件匣<span class="nbadge hot" id="nb3" hidden></span></button><div class="grp">履歷</div><button class="tab" data-p="p4">履歷覆核<span class="nbadge hot" id="nb2" hidden></span></button><button class="tab" data-p="p5">週報</button><button class="tab" data-p="p10">儀表板</button><button class="tab" data-p="p1">履歷資料庫</button><div class="grp">設定</div><button class="tab" data-p="p8">評分設定</button><button class="tab" data-p="p13">規則設定</button><button class="tab" data-p="p9">系統</button><button class="tab" data-p="p20">操作紀錄</button><button class="tab" data-p="p17">Q&amp;A</button></nav><div class="authbar" id="authbar" hidden></div></aside>
 <main class="main"><div class="crumb">履歷篩選系統<span>/</span><b id="crumb"></b></div>
 <div class="card">
 <div id="p19" class="page">
@@ -680,7 +680,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div id="p3" class="page" hidden>
 <h1>郵件匣</h1>
 <!-- 2026-12-07 依使用者要求：郵件匣＝匯入資料＋無法判別郵件＋履歷修正（容器 p3，履歷修正仍是 #p6） -->
-<div class="bar subtabs" id="mailsw"><button type="button" data-mail="imp">匯入資料</button><button type="button" data-mail="unk" data-ai="mail-class,resume-fields,ocr">無法判別</button><button type="button" data-mail="conv">人工履歷</button><button type="button" data-mail="fix">履歷修正<span class="nbadge hot" id="nbfix" hidden></span></button><button type="button" data-mail="trash">垃圾桶</button></div>
+<div class="bar subtabs" id="mailsw"><button type="button" data-mail="imp">匯入資料</button><button type="button" data-mail="unk" data-ai="mail-class,resume-fields,ocr">無法判別<span class="nbadge hot" id="nbunk" hidden></span></button><button type="button" data-mail="conv">人工履歷</button><button type="button" data-mail="fix">履歷修正<span class="nbadge hot" id="nbfix" hidden></span></button><button type="button" data-mail="trash">垃圾桶</button></div>
 <div class="mailpane" data-mail="imp">
 <div id="status" class="msg"></div>
 <input type="file" id="pick" multiple accept=".eml,.pdf,.docx" hidden>
@@ -709,6 +709,7 @@ body.pinned .side{position:sticky;top:0;z-index:40;box-shadow:0 2px 8px #0003}ht
 <div id="p14" class="page" hidden></div>
 <div id="p15" class="page" hidden></div>
 <div id="p16" class="page" hidden></div>
+<div id="p21" class="page" hidden></div>
 <div id="p17" class="page" hidden></div>
 <div id="p20" class="page" hidden></div>
 <div id="p5" class="page" hidden></div>

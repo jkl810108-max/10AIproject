@@ -26,7 +26,8 @@
   pick(fDup);
   page.append(msg, el('div', { className: 'bar subtabs' }, ...tabs.map((t) => t.sum)), ...tabs.map((t) => t.box));
 
-  function say(t, ok) { msg.textContent = t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); }
+  // 成功訊息改用幾秒後自動消失的提示，和郵件匣其他子分頁一樣（2026-12-16）；錯誤照舊留在頁面上
+  function say(t, ok) { msg.textContent = ok ? '' : t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); if (ok && t && window.toast) window.toast(t, true); }
   // 2026-12-09 驗收第 3 項：修正區的錯誤寫在該列（欄位旁），游標移到要補的欄位；上方訊息只放成功訊息
   function rowErr(cell, text, focusEl) {
     let m = cell.querySelector(':scope > .rowmsg');
