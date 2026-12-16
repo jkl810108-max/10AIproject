@@ -10,6 +10,70 @@
   const LABEL = { pass: '符合', pending: '條件待確認', fail: '未達' };
   const COLOR = { pass: '#1b7a2b', pending: '#a15c00', fail: '#b00020' };
   const ICON = { pass: '✔', pending: '？', fail: '✘' };
+
+  // 表格存成 PDF（給主管的名單用，2026-12-16）：每頁用 canvas 畫成 A4 橫式圖片（中文用電腦內建字型），
+  // 再組成只含圖片的 PDF。不用外部套件、不連網路。表頭每頁重畫，頁尾寫頁碼。
+  function tablePdf(title, sub, heads, rows, widths) {
+    const W = 1754, H = 1240, M = 70, S = 2; // A4 橫式 150dpi；S＝畫面放大倍數（字比較清楚）
+    const FONT = '"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
+    const cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext('2d'); g.scale(S, S);
+    const tw = W - M * 2, sum = widths.reduce((a, b) => a + b, 0), colW = widths.map((x) => x / sum * tw);
+    const PAD = 8, LH = 26, top0 = M + 90, bottom = H - M - 30;
+    const wrap = (txt, w, font) => { // 依寬度斷行（中文一字一字量）
+      g.font = font; const out = [];
+      for (const para of String(txt ?? '').split('\n')) {
+        let line = '';
+        for (const ch of para) { if (line && g.measureText(line + ch).width > w - PAD * 2) { out.push(line); line = ch; } else line += ch; }
+        out.push(line);
+      }
+      return out;
+    };
+    const BODY = '18px ' + FONT, HEAD = 'bold 18px ' + FONT;
+    const headLines = heads.map((h, i) => wrap(h, colW[i], HEAD)), headH = Math.max(...headLines.map((l) => l.length)) * LH + PAD * 2;
+    const laid = rows.map((r) => { const ls = r.map((x, i) => wrap(x, colW[i], BODY)); return { ls, h: Math.max(1, ...ls.map((l) => l.length)) * LH + PAD * 2 }; });
+    const pages = [[]]; let y = top0 + headH;
+    for (const r of laid) { if (y + r.h > bottom && pages[pages.length - 1].length) { pages.push([]); y = top0 + headH; } pages[pages.length - 1].push(r); y += r.h; }
+    const jpgs = pages.map((pg, pi) => {
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#236C4D'; g.font = 'bold 30px ' + FONT; g.textBaseline = 'top'; g.fillText(title, M, M);
+      g.fillStyle = '#4C6658'; g.font = '18px ' + FONT; g.fillText(sub, M, M + 46);
+      const row = (lines, h, yy, head, odd) => {
+        let x = M;
+        lines.forEach((ls, i) => {
+          g.fillStyle = head ? '#236C4D' : odd ? '#F4F9F5' : '#fff'; g.fillRect(x, yy, colW[i], h);
+          g.strokeStyle = '#CBDED2'; g.lineWidth = 1; g.strokeRect(x + 0.5, yy + 0.5, colW[i], h);
+          g.fillStyle = head ? '#fff' : '#213D33'; g.font = head ? HEAD : BODY;
+          ls.forEach((t, k) => g.fillText(t, x + PAD, yy + PAD + k * LH + 3));
+          x += colW[i];
+        });
+      };
+      let yy = top0; row(headLines, headH, yy, true); yy += headH;
+      pg.forEach((r, k) => { row(r.ls, r.h, yy, false, k % 2); yy += r.h; });
+      g.fillStyle = '#4C6658'; g.font = '16px ' + FONT; g.textAlign = 'center'; g.fillText('第 ' + (pi + 1) + ' / ' + pages.length + ' 頁', W / 2, H - M); g.textAlign = 'left';
+      const b64 = cv.toDataURL('image/jpeg', 0.9).split(',')[1], bin = atob(b64), u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return u;
+    });
+    // 組 PDF：1 目錄、2 頁面樹，每頁 3 個物件（頁、內容、圖片）
+    const enc = new TextEncoder(), parts = [], offs = [];
+    let len = 0; const put = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const PW = 842, PH = 595, n = jpgs.length;
+    put('%PDF-1.4\n%âã\n');
+    const obj = (no, body) => { offs[no] = len; put(no + ' 0 obj\n'); for (const b of [].concat(body)) put(b); put('\nendobj\n'); };
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, '<< /Type /Pages /Count ' + n + ' /Kids [' + jpgs.map((_, i) => (3 + i * 3) + ' 0 R').join(' ') + '] >>');
+    jpgs.forEach((jpg, i) => {
+      const p = 3 + i * 3, c = p + 1, im = p + 2, draw = 'q ' + PW + ' 0 0 ' + PH + ' 0 0 cm /Im0 Do Q';
+      obj(p, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW + ' ' + PH + '] /Resources << /XObject << /Im0 ' + im + ' 0 R >> >> /Contents ' + c + ' 0 R >>');
+      obj(c, ['<< /Length ' + draw.length + ' >>\nstream\n', draw, '\nendstream']);
+      obj(im, ['<< /Type /XObject /Subtype /Image /Width ' + W * S + ' /Height ' + H * S + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpg.length + ' >>\nstream\n', jpg, '\nendstream']);
+    });
+    const total = 3 + n * 3, xref = len;
+    put('xref\n0 ' + total + '\n0000000000 65535 f \n' + offs.slice(1, total).map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join(''));
+    put('trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+    return new Blob(parts, { type: 'application/pdf' });
+  }
   let data = null;
   let byKey = new Map(); // 候選人鍵（職缺:電話）→ 履歷資料庫那一列（同一套篩選條件）
   let cand = new Map(); // 候選人鍵 → 覆核資料（決定、理由、備註、已回覆、逾期、提醒、聯絡資料）
@@ -571,15 +635,16 @@
           .map((x) => el('td', { textContent: String(x ?? ''), style: 'white-space:pre-line' }))));
       }
       if (!list.length) tb.append(el('tr', {}, el('td', { colSpan: heads.length, textContent: P.q.value.trim() ? '沒有符合搜尋條件的人' : '這個職缺目前沒有標「面試」的人' })));
-      // 下載檔案（2026-12-16 依使用者要求）：表上顯示的人與欄位存成 CSV（UTF-8 含 BOM，Excel 直接開），內容與畫面相同、不含電話 Email
-      const dl = el('button', { type: 'button', className: 'primary', textContent: '下載檔案', title: '把表上的人存成檔案（Excel 可開），可直接寄給用人主管', disabled: !list.length, onclick: () => {
-        const q = (x) => '"' + String(x ?? '').replace(/"/g, '""') + '"';
-        const lines = [heads.map(q).join(',')].concat([...tb.rows].map((tr) => [...tr.cells].map((td) => q(td.textContent)).join(',')));
+      // 下載檔案（2026-12-16 依使用者要求改成 PDF，原本是 CSV）：表上顯示的人與欄位，內容與畫面相同、不含電話 Email；
+      // 在瀏覽器裡用 canvas 畫成 A4 橫式頁面再包成 PDF（tablePdf），不連外、不需安裝套件
+      const dl = el('button', { type: 'button', className: 'primary', textContent: '下載檔案', title: '把表上的人存成 PDF，可直接寄給用人主管', disabled: !list.length, onclick: () => {
         const day = new Date(); const ymd = day.getFullYear() + '-' + String(day.getMonth() + 1).padStart(2, '0') + '-' + String(day.getDate()).padStart(2, '0');
-        const job = P.job.value ? window.jobName(P.job.value) + '_' : '';
-        const a = el('a', { href: URL.createObjectURL(new Blob([String.fromCharCode(0xFEFF) + lines.join(String.fromCharCode(13, 10))], { type: 'text/csv;charset=utf-8' })), download: '給主管的名單_' + job + ymd + '.csv' });
+        const jn = P.job.value ? window.jobName(P.job.value) : '';
+        const rows = [...tb.rows].map((tr) => [...tr.cells].map((td) => td.textContent));
+        const blob = tablePdf('給主管的名單' + (jn ? '｜' + jn : ''), '製表日 ' + ymd + '　共 ' + list.length + ' 位　（不含電話、Email）', heads, rows, widths);
+        const a = el('a', { href: URL.createObjectURL(blob), download: '給主管的名單_' + (jn ? jn + '_' : '') + ymd + '.pdf' });
         document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        if (window.toast) window.toast('已下載給主管的名單（' + list.length + ' 位）', true);
+        if (window.toast) window.toast('已下載給主管的名單 PDF（' + list.length + ' 位）', true);
       } });
       root.append(el('div', { className: 'bar' }, dl));
       root.append(window.fit8(el('div', { className: 'wrap' }, window.fxTable(widths, el('thead', {}, el('tr', {}, ...heads.map((t) => el('th', { textContent: t })))), tb))));

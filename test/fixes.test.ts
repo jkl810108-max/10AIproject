@@ -171,6 +171,13 @@ describe('婉拒草稿：複製全部預設只複製尚未回覆的人', () => {
     assert.match(js, /async function mailAndMark\(c, x\)[\s\S]*?JSON\.stringify\(\{ key: c\.key, replied: true \}\)/);
     assert.match(js, /JSON\.stringify\(\{ key: c\.key, replied: cb\.checked \}\)/);
   });
+  it('給主管的名單「下載檔案」存成 PDF、不是 CSV（2026-12-16）', async () => {
+    const js = await (await fetch(`${base}/web/judge.js`)).text();
+    assert.match(js, /function tablePdf\(/);
+    assert.match(js, /type: 'application\/pdf'/);
+    assert.match(js, /'給主管的名單_' \+ [^\n]*'\.pdf'/);
+    assert.doesNotMatch(js, /text\/csv/);
+  });
   it('「複製全部…草稿」與人數已依使用者要求移除（2026-12-16）', async () => {
     const js = await (await fetch(`${base}/web/judge.js`)).text();
     assert.doesNotMatch(js, /textContent: '複製全部'/);
