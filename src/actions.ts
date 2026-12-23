@@ -1,5 +1,5 @@
 // 各項功能的共用動作：終端機指令（cli.ts）與網頁按鈕（server.ts）呼叫同一套，結果一致。
-import { copyFileSync, existsSync, readdirSync, rmSync, statSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { logSystem, openDb, rebuildMachineTables } from './db.ts';
 import { backfillPersonKeys, personGroupsOf } from './dupes.ts';
@@ -77,7 +77,8 @@ export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
   let db;
   try {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-    const backup = join(dirname(ctx.dbPath), `backup-${stamp}.db`);
+    let backup = join(dirname(ctx.dbPath), `backup-${stamp}.db`);
+    for (let i = 2; existsSync(backup) || existsSync(inboxBackupOf(backup)); i++) backup = join(dirname(ctx.dbPath), `backup-${stamp}-${i}.db`); // 同一秒內不可蓋掉既有備份
     db = openDb(ctx.dbPath);
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     db.close();
@@ -85,13 +86,16 @@ export function runClear(ctx: Ctx, includeReview: boolean): ActionResult {
     copyFileSync(ctx.dbPath, backup);
     db = openDb(ctx.dbPath);
     rebuildMachineTables(db);
-    rmSync(inboxDirOf(ctx.dbPath), { recursive: true, force: true }); // 一併清掉專案內的信件副本，否則下次匯入會把資料救回來
+    // 專案內的信件副本要清掉，否則下次匯入會把資料救回來；但不直接刪：搬到備份旁（backup-時間.inbox），
+    // 還原這份備份時一起放回，之後重新匯入才不會只剩新的人（2026-12-23 修正：原本直接刪除，還原後再匯入會少人）
+    moveDir(inboxDirOf(ctx.dbPath), inboxBackupOf(backup));
+    mkdirSync(inboxBackupOf(backup), { recursive: true }); // 沒有信件副本時也留空資料夾，代表「這份備份有記錄信件副本（0 封）」
     // 全部刪除＝所有含應徵者個資的人工紀錄都清掉（覆核、垃圾桶、轉成履歷、重複判定、欄位修正及其歷史），否則重新匯入時會自動套回。
     // 不刪：評分設定（只有關鍵字，不含個資）；修改紀錄裡的人名（名次變動、人才庫提醒）要清掉。
     if (includeReview) for (const t of PERSONAL_MANUAL_TABLES) db.exec(`DELETE FROM ${t}`);
     if (includeReview) stripNames(join(dirname(ctx.dbPath), 'rules-history', 'log.jsonl'));
     logSystem(db, '刪除全部資料', `刪除前備份：${backup.replace(/^.*[\\/]/, '')}`);
-    return { ok: true, files: [], message: `已清除${includeReview ? '全部資料（含人工覆核、重複判定與欄位修正紀錄；評分設定保留）' : '匯入資料（人工覆核紀錄保留）'}，專案內的信件副本也已刪除（原始信件不受影響）。刪除前已備份資料庫：${backup}（內含個資，不需要時請自行刪除）。` };
+    return { ok: true, files: [], message: `已清除${includeReview ? '全部資料（含人工覆核、重複判定與欄位修正紀錄；評分設定保留）' : '匯入資料（人工覆核紀錄保留）'}，專案內的信件副本也已移出（原始信件不受影響）。刪除前已備份資料庫與信件副本：${backup}（內含個資，不需要時請自行刪除，同名的 .inbox 資料夾是信件副本）。` };
   } catch (e) { return fail(`清除失敗：${msg(e)}`); } finally { db?.close(); }
 }
 
@@ -113,7 +117,19 @@ export function getStatus(ctx: Ctx): Status {
 }
 
 // ---------------------------------------------------------------- 備份還原（系統頁）
-export interface BackupFile { file: string; size: number; at: string }
+export interface BackupFile { file: string; size: number; at: string; hasMail: boolean }
+
+/** 資料庫備份 backup-時間.db 的信件副本放在同一資料夾的 backup-時間.inbox。 */
+export const inboxBackupOf = (backupDb: string): string => backupDb.replace(/\.db$/, '.inbox');
+
+const isDir = (p: string): boolean => existsSync(p) && statSync(p).isDirectory();
+
+/** 搬移資料夾（同一磁碟用 rename；不行就複製後刪除）。來源不存在時什麼都不做。 */
+function moveDir(from: string, to: string): void {
+  if (!isDir(from)) return;
+  rmSync(to, { recursive: true, force: true });
+  try { renameSync(from, to); } catch { cpSync(from, to, { recursive: true }); rmSync(from, { recursive: true, force: true }); }
+}
 
 /** data 資料夾內的資料庫備份（刪除前備份、還原前備份），新的在前。 */
 export function listBackups(ctx: Ctx): BackupFile[] {
@@ -121,13 +137,13 @@ export function listBackups(ctx: Ctx): BackupFile[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => /^backup-[\w-]+\.db$/.test(f)).map((f) => {
     const st = statSync(join(dir, f));
-    return { file: f, size: st.size, at: st.mtime.toISOString() };
+    return { file: f, size: st.size, at: st.mtime.toISOString(), hasMail: isDir(inboxBackupOf(join(dir, f))) };
   }).sort((a, b) => b.at.localeCompare(a.at));
 }
 
 /**
  * 從備份還原：先把目前的資料庫再備份一份（backup-before-restore-時間.db），再把備份檔裡的資料表內容整批換進來（同一個交易，失敗就整個還原）。
- * 用正在使用中的連線做（不覆蓋檔案），網頁不必重開。備份不含信件副本：之後要重新匯入時需重新上傳原信。
+ * 用正在使用中的連線做（不覆蓋檔案），網頁不必重開。備份旁有信件副本（backup-時間.inbox）就一起放回；舊版備份沒有，目前的信件副本保留不動。
  */
 export function runRestore(ctx: Ctx, db: import('node:sqlite').DatabaseSync, file: string): ActionResult {
   if (!/^backup-[\w-]+\.db$/.test(file ?? '')) return fail('備份檔名不正確');
@@ -135,8 +151,14 @@ export function runRestore(ctx: Ctx, db: import('node:sqlite').DatabaseSync, fil
   const src = join(dir, file);
   if (!existsSync(src)) return fail('找不到這個備份檔');
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  const before = join(dir, `backup-before-restore-${stamp}.db`);
+  // 同一秒內再還原一次時檔名會相同：加序號，不可蓋掉既有備份（可能正是這次要還原的那份）
+  let before = join(dir, `backup-before-restore-${stamp}.db`);
+  for (let i = 2; existsSync(before) || existsSync(inboxBackupOf(before)); i++) before = join(dir, `backup-before-restore-${stamp}-${i}.db`);
+  // 信件副本：這份備份有 .inbox 就先複製到暫存資料夾（備份本身留著，可以再還原一次）；資料庫換好後才放進 inbox
+  const inbox = inboxDirOf(ctx.dbPath), bkMail = inboxBackupOf(src), staging = inbox + '.restoring';
+  const withMail = isDir(bkMail);
   try {
+    if (withMail) { rmSync(staging, { recursive: true, force: true }); cpSync(bkMail, staging, { recursive: true }); }
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     copyFileSync(ctx.dbPath, before);
     db.prepare('ATTACH DATABASE ? AS bk').run(src);
@@ -156,10 +178,15 @@ export function runRestore(ctx: Ctx, db: import('node:sqlite').DatabaseSync, fil
         db.exec('COMMIT');
       } catch (e) { db.exec('ROLLBACK'); throw e; }
     } finally { db.exec('DETACH DATABASE bk'); }
+    // 目前的信件副本跟著「還原前備份」保存；這份備份有信件副本就換上，沒有（舊版備份）就保留目前的
+    if (withMail) { moveDir(inbox, inboxBackupOf(before)); renameSync(staging, inbox); }
+    else if (isDir(inbox)) cpSync(inbox, inboxBackupOf(before), { recursive: true });
+    mkdirSync(inboxBackupOf(before), { recursive: true }); // 當時沒有信件也要留空資料夾：之後還原這份才會清成沒有信件，而不是被當成舊版備份
     // 舊版備份可能沒有「人」的鍵、判定是舊規則算的：補上並依目前規則重算判定（人工表不動）
     if ((db.prepare("SELECT COUNT(*) n FROM candidates WHERE person_key = ''").get() as { n: number }).n) backfillPersonKeys(db);
     rescore(db, loadRules());
     logSystem(db, '從備份還原', `還原 ${file}；還原前另存 ${before.replace(/^.*[\\/]/, '')}`);
-    return { ok: true, files: [before], message: `已從 ${file} 還原。還原前的資料已另存：${before}（內含個資，不需要時請自行刪除）。備份不含信件副本，之後若要重新匯入，請重新上傳原始信件。` };
-  } catch (e) { return fail(`還原失敗，資料未變更：${msg(e)}`); }
+    const mailNote = withMail ? '信件副本也一併放回，之後可以照常匯入。' : '這份是舊版備份，不含信件副本：還原後若重新匯入，只會剩下目前信件副本裡的人，請先重新上傳原始信件。';
+    return { ok: true, files: [before], message: `已從 ${file} 還原。${mailNote}還原前的資料已另存：${before}（內含個資，不需要時請自行刪除）。` };
+  } catch (e) { rmSync(staging, { recursive: true, force: true }); return fail(`還原失敗，資料未變更：${msg(e)}`); }
 }

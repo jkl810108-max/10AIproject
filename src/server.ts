@@ -303,6 +303,7 @@ export function createReviewServer(opts: string | Ctx): Server {
         const body = JSON.parse(await readBody(req)) as { file?: unknown; confirm?: unknown };
         if (body.confirm !== 'restore') return send(res, 400, { ok: false, message: '需輸入 restore 確認' });
         const r = runRestore(ctx, db, String(body.file ?? ''));
+        if (r.ok) resetMailboxState(ctx.dbPath); // 信件副本換過了：信箱從最近幾天重抓（同內容的信靠 sha256 不重複）
         return send(res, r.ok ? 200 : 400, r);
       }
       if (req.method === 'GET' && url.pathname === '/api/mails') return send(res, 200, { ...listMails(db), converted: listManualResumes(db), jobs: JOBS.map((j) => ({ code: j.code, title: j.title })), channels: CHANNELS });

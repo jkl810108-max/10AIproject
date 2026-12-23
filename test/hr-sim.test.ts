@@ -1,7 +1,7 @@
 // 2026-12-04 人資模擬測試報告（HR-01～HR-14）與補充測試 1–6 的回歸測試。自製虛構信件，不依賴範例信件。
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { openDb } from '../src/db.ts';
@@ -132,7 +132,7 @@ import { JOBS } from '../src/lib/jobs.ts';
 import { makeExperience } from '../src/parsers/common.ts';
 import { tenure, tenureKind } from '../src/lib/exp.ts';
 import { ingestFile } from '../src/ingest.ts';
-import { runClear } from '../src/actions.ts';
+import { listBackups, runClear, runRestore } from '../src/actions.ts';
 import { createReviewServer } from '../src/server.ts';
 import type { AddressInfo } from 'node:net';
 
@@ -421,5 +421,66 @@ describe('HR-13：系統頁可從備份還原', () => {
       const after2 = (await (await fetch(base + '/api/system')).json()) as { backups: Array<{ file: string }> };
       assert.ok(after2.backups.some((b) => b.file.startsWith('backup-before-restore-')), '還原前另存');
     } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
+  });
+
+  // 2026-12-23 修正：原本「刪除全部資料」直接刪信件副本、備份只有資料庫，還原後再匯入（或改了會重新匯入的設定）只剩新匯入的人
+  it('刪除全部資料 → 匯入新信 → 還原刪除前備份 → 再匯入：原本的人與覆核都在；還原前的信件副本另存', () => {
+    const s = sandbox();
+    s.put('r1.eml', '應徵Java 後端工程師－子', resume({ phone: '0912000111', email: 'r1@example.com' }));
+    s.put('r2.eml', '應徵Java 後端工程師－丑', resume({ phone: '0912000222', email: 'r2@example.com' }));
+    s.imp();
+    s.withDb((db) => assert.equal(saveReview(db, { key: listCandidates(db).find((c) => c.name === '子')!.key, decision: '面試', reason: '還原後再匯入' }).ok, true));
+    assert.equal(runClear({ dbPath: s.dbPath }, true).ok, true);
+    const inbox = inboxDirOf(s.dbPath);
+    assert.equal(existsSync(inbox), false, '刪除全部資料後專案內沒有信件副本');
+    const [bk] = listBackups({ dbPath: s.dbPath });
+    assert.equal(bk.hasMail, true, '刪除前備份含信件副本');
+    // 刪除後又匯入一封新信
+    mkdirSync(join(inbox, '20261003000000'), { recursive: true });
+    writeFileSync(join(inbox, '20261003000000', 'n.eml'), readFileSync(join(s.tmp, bk.file.replace(/\.db$/, '.inbox'), '20261001000000', 'r1.eml'), 'utf8').replace(/子/g, '寅').replace('0912000111', '0912000333').replace('r1@', 'n@'));
+    s.imp();
+    assert.deepEqual(s.withDb((db) => listCandidates(db).map((c) => c.name)), ['寅']);
+    const r = s.withDb((db) => runRestore({ dbPath: s.dbPath }, db, bk.file));
+    assert.equal(r.ok, true, r.message);
+    assert.match(r.message, /信件副本也一併放回/);
+    s.imp(); // 還原後重新匯入：原本會只剩信件副本裡的人
+    const after = s.withDb((db) => listCandidates(db));
+    assert.deepEqual(after.map((c) => c.name).sort(), ['丑', '子']);
+    assert.equal(after.find((c) => c.name === '子')!.decision, '面試', '覆核還在');
+    assert.equal(existsSync(join(s.tmp, bk.file.replace(/\.db$/, '.inbox'))), true, '備份的信件副本留著，可以再還原一次');
+    const before = listBackups({ dbPath: s.dbPath }).find((b) => b.file.startsWith('backup-before-restore-'))!;
+    assert.equal(before.hasMail, true, '還原前的信件副本（寅）跟著還原前備份另存');
+    assert.deepEqual(readdirSync(join(s.tmp, before.file.replace(/\.db$/, '.inbox'), '20261003000000')), ['n.eml']);
+    assert.equal(existsSync(inbox + '.restoring'), false, '暫存資料夾已清掉');
+  });
+
+  it('還原當時專案內沒有信件 → 還原前備份仍標「有信件副本」（0 封）；拿它還原會清成沒有信件', () => {
+    const s = sandbox();
+    s.put('r1.eml', '應徵Java 後端工程師－辰', resume({ phone: '0912000555', email: 'r5@example.com' }));
+    s.imp();
+    assert.equal(runClear({ dbPath: s.dbPath }, true).ok, true);
+    const bk = listBackups({ dbPath: s.dbPath })[0].file;
+    assert.equal(s.withDb((db) => runRestore({ dbPath: s.dbPath }, db, bk)).ok, true); // 還原當時 inbox 不存在
+    const before = listBackups({ dbPath: s.dbPath }).find((b) => b.file.startsWith('backup-before-restore-'))!;
+    assert.equal(before.hasMail, true);
+    assert.equal(s.withDb((db) => runRestore({ dbPath: s.dbPath }, db, before.file)).ok, true);
+    assert.deepEqual(readdirSync(inboxDirOf(s.dbPath)), [], '回到刪除後的狀態：沒有信件副本');
+    assert.equal(s.withDb((db) => listCandidates(db).length), 0);
+  });
+
+  it('舊版備份（沒有信件副本）還原時，目前的信件副本保留不動，並提醒先重新上傳原信', () => {
+    const s = sandbox();
+    s.put('r1.eml', '應徵Java 後端工程師－卯', resume({ phone: '0912000444', email: 'r4@example.com' }));
+    s.imp();
+    assert.equal(runClear({ dbPath: s.dbPath }, true).ok, true);
+    const [bk] = listBackups({ dbPath: s.dbPath });
+    rmSync(join(s.tmp, bk.file.replace(/\.db$/, '.inbox')), { recursive: true }); // 模擬舊版備份
+    assert.equal(listBackups({ dbPath: s.dbPath })[0].hasMail, false);
+    mkdirSync(join(inboxDirOf(s.dbPath), '20261003000000'), { recursive: true });
+    writeFileSync(join(inboxDirOf(s.dbPath), '20261003000000', 'keep.eml'), 'x');
+    const r = s.withDb((db) => runRestore({ dbPath: s.dbPath }, db, bk.file));
+    assert.equal(r.ok, true, r.message);
+    assert.match(r.message, /舊版備份，不含信件副本/);
+    assert.deepEqual(readdirSync(join(inboxDirOf(s.dbPath), '20261003000000')), ['keep.eml']);
   });
 });
